@@ -1,0 +1,80 @@
+export type SpaceType = 'personal' | 'couple' | 'circle';
+
+export interface Profile {
+  id: string;
+  username: string;
+  full_name: string | null;
+  avatar_url: string | null;
+  tagline: string | null;
+  created_at: string;
+}
+
+export interface Space {
+  id: string;
+  name: string;
+  space_type: SpaceType;
+  invite_code?: string;
+  created_by?: string;
+  partner_name?: string;
+}
+
+export type CommitmentStatus = 'locked' | 'soft' | 'pending';
+export type CommitmentVisibility = 'private' | 'busy_only' | 'space' | 'public';
+export type CommitmentCategory = 'date' | 'solo' | 'circle' | 'work' | 'health' | 'chore';
+
+export interface Commitment {
+  id: string;
+  user_id: string;
+  space_id: string;
+  title: string;
+  notes?: string;
+  location?: string;
+  start_time: string; // ISO string
+  end_time: string;   // ISO string
+  status: CommitmentStatus;
+  visibility: CommitmentVisibility;
+  category: CommitmentCategory;
+  streak_count?: number;
+  partner_approved?: boolean;
+}
+
+export type RestockCategory = 'produce' | 'fridge' | 'pantry' | 'household' | 'snacks' | 'personal';
+
+export interface RestockItem {
+  id: string;
+  space_id: string;
+  name: string;
+  category: RestockCategory;
+  quantity?: string;
+  is_low: boolean;
+  is_completed: boolean;
+}
+
+export interface MealPlan {
+  id: string;
+  space_id: string;
+  plan_date: string; // YYYY-MM-DD
+  meal_type: 'breakfast' | 'lunch' | 'dinner' | 'prep' | 'snack';
+  title: string;
+  notes?: string;
+}
+
+export interface WishlistItem {
+  id: string;
+  space_id: string;
+  user_id?: string;
+  title: string;
+  url?: string;
+  target_amount: number;
+  current_amount: number;
+  cooling_hours: number;
+  cooling_until?: string; // ISO string
+  is_purchased: boolean;
+}
+
+export interface ConflictAlert {
+  hasConflict: boolean;
+  conflictingCommitment?: Commitment;
+  spaceName?: string;
+  message?: string;
+}

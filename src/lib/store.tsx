@@ -1,0 +1,284 @@
+'use client';
+
+import React, { createContext, useContext, useState, useEffect } from 'react';
+import { Space, Commitment, RestockItem, MealPlan, WishlistItem, Profile, ConflictAlert } from '@/types';
+import { INITIAL_USER, INITIAL_SPACES, INITIAL_COMMITMENTS, INITIAL_RESTOCK, INITIAL_MEALS, INITIAL_WISHLIST } from './mock-data';
+import { checkCommitmentClash } from './clash-detector';
+
+interface SynkContextType {
+  currentUser: Profile;
+  spaces: Space[];
+  activeSpaceId: string;
+  setActiveSpaceId: (id: string) => void;
+  activeSpace: Space | undefined;
+  commitments: Commitment[];
+  restockItems: RestockItem[];
+  mealPlans: MealPlan[];
+  wishlistItems: WishlistItem[];
+  streakCount: number;
+  addCommitment: (commitment: Omit<Commitment, 'id' | 'user_id'>, force?: boolean) => { success: boolean; conflict?: ConflictAlert };
+  deleteCommitment: (id: string) => void;
+  toggleCommitmentStatus: (id: string) => void;
+  addRestockItem: (item: Omit<RestockItem, 'id'>) => void;
+  toggleRestockLow: (id: string) => void;
+  toggleRestockComplete: (id: string) => void;
+  deleteRestockItem: (id: string) => void;
+  addMealPlan: (meal: Omit<MealPlan, 'id'>) => void;
+  deleteMealPlan: (id: string) => void;
+  addWishlistItem: (item: Omit<WishlistItem, 'id'>) => void;
+  contributeToWishlist: (id: string, amount: number) => void;
+  createSpace: (name: string, spaceType: 'couple' | 'circle', partnerName?: string) => Space;
+  getUserBusySlots: (dateStr: string) => { start: string; end: string; status: 'BUSY' }[];
+}
+
+const SynkContext = createContext<SynkContextType | null>(null);
+
+const STORAGE_KEYS = {
+  SPACES: 'synk_spaces_v1',
+  COMMITMENTS: 'synk_commitments_v1',
+  RESTOCK: 'synk_restock_v1',
+  MEALS: 'synk_meals_v1',
+  WISHLIST: 'synk_wishlist_v1',
+  ACTIVE_SPACE: 'synk_active_space_v1',
+};
+
+export function SynkProvider({ children }: { children: React.ReactNode }) {
+  const [currentUser] = useState<Profile>(INITIAL_USER);
+  const [spaces, setSpaces] = useState<Space[]>(INITIAL_SPACES);
+  const [activeSpaceId, setActiveSpaceId] = useState<string>('space-couple');
+  const [commitments, setCommitments] = useState<Commitment[]>(INITIAL_COMMITMENTS);
+  const [restockItems, setRestockItems] = useState<RestockItem[]>(INITIAL_RESTOCK);
+  const [mealPlans, setMealPlans] = useState<MealPlan[]>(INITIAL_MEALS);
+  const [wishlistItems, setWishlistItems] = useState<WishlistItem[]>(INITIAL_WISHLIST);
+
+  // Load from localStorage on mount
+  useEffect(() => {
+    try {
+      const storedSpaces = localStorage.getItem(STORAGE_KEYS.SPACES);
+      const storedCommitments = localStorage.getItem(STORAGE_KEYS.COMMITMENTS);
+      const storedRestock = localStorage.getItem(STORAGE_KEYS.RESTOCK);
+      const storedMeals = localStorage.getItem(STORAGE_KEYS.MEALS);
+      const storedWishlist = localStorage.getItem(STORAGE_KEYS.WISHLIST);
+      const storedActiveSpace = localStorage.getItem(STORAGE_KEYS.ACTIVE_SPACE);
+
+      if (storedSpaces) setSpaces(JSON.parse(storedSpaces));
+      if (storedCommitments) setCommitments(JSON.parse(storedCommitments));
+      if (storedRestock) setRestockItems(JSON.parse(storedRestock));
+      if (storedMeals) setMealPlans(JSON.parse(storedMeals));
+      if (storedWishlist) setWishlistItems(JSON.parse(storedWishlist));
+      if (storedActiveSpace) setActiveSpaceId(storedActiveSpace);
+    } catch {
+      // Local storage read error or private browsing
+    }
+  }, []);
+
+  // Save changes
+  const saveState = (key: string, data: unknown) => {
+    try {
+      localStorage.setItem(key, JSON.stringify(data));
+    } catch {
+      // Ignore write errors
+    }
+  };
+
+  const handleSetActiveSpaceId = (id: string) => {
+    setActiveSpaceId(id);
+    saveState(STORAGE_KEYS.ACTIVE_SPACE, id);
+  };
+
+  const activeSpace = spaces.find((s) => s.id === activeSpaceId);
+
+  // Calculate couple/commitment streak
+  const lockedCount = commitments.filter((c) => c.status === 'locked').length;
+  const streakCount = Math.max(lockedCount + 1, 3);
+
+  const addCommitment = (commitmentData: Omit<Commitment, 'id' | 'user_id'>, force = false) => {
+    const proposedStart = new Date(commitmentData.start_time);
+    const proposedEnd = new Date(commitmentData.end_time);
+
+    // Clash detection against ALL user spaces (to prevent double booking anywhere)
+    const clash = checkCommitmentClash(proposedStart, proposedEnd, commitments, spaces);
+    if (clash.hasConflict && !force) {
+      return { success: false, conflict: clash };
+    }
+
+    const newCommitment: Commitment = {
+      ...commitmentData,
+      id: `c-${Date.now()}`,
+      user_id: currentUser.id,
+      streak_count: streakCount,
+    };
+
+    const updated = [newCommitment, ...commitments];
+    setCommitments(updated);
+    saveState(STORAGE_KEYS.COMMITMENTS, updated);
+    return { success: true };
+  };
+
+  const deleteCommitment = (id: string) => {
+    const updated = commitments.filter((c) => c.id !== id);
+    setCommitments(updated);
+    saveState(STORAGE_KEYS.COMMITMENTS, updated);
+  };
+
+  const toggleCommitmentStatus = (id: string) => {
+    const updated = commitments.map((c) => {
+      if (c.id === id) {
+        const nextStatus = c.status === 'locked' ? 'soft' : 'locked';
+        return { ...c, status: nextStatus as Commitment['status'] };
+      }
+      return c;
+    });
+    setCommitments(updated);
+    saveState(STORAGE_KEYS.COMMITMENTS, updated);
+  };
+
+  const addRestockItem = (itemData: Omit<RestockItem, 'id'>) => {
+    const newItem: RestockItem = {
+      ...itemData,
+      id: `r-${Date.now()}`,
+    };
+    const updated = [newItem, ...restockItems];
+    setRestockItems(updated);
+    saveState(STORAGE_KEYS.RESTOCK, updated);
+  };
+
+  const toggleRestockLow = (id: string) => {
+    const updated = restockItems.map((item) =>
+      item.id === id ? { ...item, is_low: !item.is_low } : item
+    );
+    setRestockItems(updated);
+    saveState(STORAGE_KEYS.RESTOCK, updated);
+  };
+
+  const toggleRestockComplete = (id: string) => {
+    const updated = restockItems.map((item) =>
+      item.id === id ? { ...item, is_completed: !item.is_completed } : item
+    );
+    setRestockItems(updated);
+    saveState(STORAGE_KEYS.RESTOCK, updated);
+  };
+
+  const deleteRestockItem = (id: string) => {
+    const updated = restockItems.filter((i) => i.id !== id);
+    setRestockItems(updated);
+    saveState(STORAGE_KEYS.RESTOCK, updated);
+  };
+
+  const addMealPlan = (mealData: Omit<MealPlan, 'id'>) => {
+    const newMeal: MealPlan = {
+      ...mealData,
+      id: `m-${Date.now()}`,
+    };
+    const updated = [newMeal, ...mealPlans];
+    setMealPlans(updated);
+    saveState(STORAGE_KEYS.MEALS, updated);
+  };
+
+  const deleteMealPlan = (id: string) => {
+    const updated = mealPlans.filter((m) => m.id !== id);
+    setMealPlans(updated);
+    saveState(STORAGE_KEYS.MEALS, updated);
+  };
+
+  const addWishlistItem = (itemData: Omit<WishlistItem, 'id'>) => {
+    const newItem: WishlistItem = {
+      ...itemData,
+      id: `w-${Date.now()}`,
+    };
+    const updated = [newItem, ...wishlistItems];
+    setWishlistItems(updated);
+    saveState(STORAGE_KEYS.WISHLIST, updated);
+  };
+
+  const contributeToWishlist = (id: string, amount: number) => {
+    const updated = wishlistItems.map((item) => {
+      if (item.id === id) {
+        const nextAmount = Math.min(item.current_amount + amount, item.target_amount);
+        return {
+          ...item,
+          current_amount: nextAmount,
+          is_purchased: nextAmount >= item.target_amount,
+        };
+      }
+      return item;
+    });
+    setWishlistItems(updated);
+    saveState(STORAGE_KEYS.WISHLIST, updated);
+  };
+
+  const createSpace = (name: string, spaceType: 'couple' | 'circle', partnerName?: string): Space => {
+    const code = Math.random().toString(36).substring(2, 8).toUpperCase();
+    const newSpace: Space = {
+      id: `space-${Date.now()}`,
+      name,
+      space_type: spaceType,
+      partner_name: partnerName,
+      invite_code: code,
+    };
+    const updated = [...spaces, newSpace];
+    setSpaces(updated);
+    saveState(STORAGE_KEYS.SPACES, updated);
+    handleSetActiveSpaceId(newSpace.id);
+    return newSpace;
+  };
+
+  // Availability / Busy Shield: returns only start/end time and "BUSY", hiding titles and notes
+  const getUserBusySlots = (dateStr: string) => {
+    const dayStart = new Date(`${dateStr}T00:00:00.000Z`).getTime();
+    const dayEnd = new Date(`${dateStr}T23:59:59.999Z`).getTime();
+
+    return commitments
+      .filter((c) => {
+        const start = new Date(c.start_time).getTime();
+        const end = new Date(c.end_time).getTime();
+        const overlapsDay = start <= dayEnd && end >= dayStart;
+        return overlapsDay && (c.status === 'locked' || c.status === 'pending');
+      })
+      .map((c) => ({
+        start: c.start_time,
+        end: c.end_time,
+        status: 'BUSY' as const,
+      }));
+  };
+
+  return (
+    <SynkContext.Provider
+      value={{
+        currentUser,
+        spaces,
+        activeSpaceId,
+        setActiveSpaceId: handleSetActiveSpaceId,
+        activeSpace,
+        commitments,
+        restockItems,
+        mealPlans,
+        wishlistItems,
+        streakCount,
+        addCommitment,
+        deleteCommitment,
+        toggleCommitmentStatus,
+        addRestockItem,
+        toggleRestockLow,
+        toggleRestockComplete,
+        deleteRestockItem,
+        addMealPlan,
+        deleteMealPlan,
+        addWishlistItem,
+        contributeToWishlist,
+        createSpace,
+        getUserBusySlots,
+      }}
+    >
+      {children}
+    </SynkContext.Provider>
+  );
+}
+
+export function useSynk() {
+  const context = useContext(SynkContext);
+  if (!context) {
+    throw new Error('useSynk must be used within a SynkProvider');
+  }
+  return context;
+}
