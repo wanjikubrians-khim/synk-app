@@ -411,7 +411,7 @@ export function CommitmentTimeline() {
                 <Plus className="w-3.5 h-3.5 stroke-[3]" />
                 <span>Add First Plan</span>
               </button>
-              {activeSpaceId !== 'space-couple' && (
+              {spaces.some((s) => s.space_type === 'couple') && activeSpace?.space_type !== 'couple' && (
                 <button
                   onClick={() => {
                     const coupleSpace = spaces.find((s) => s.space_type === 'couple');
