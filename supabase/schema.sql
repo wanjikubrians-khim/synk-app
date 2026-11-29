@@ -196,7 +196,7 @@ create policy "Users can create spaces" on public.spaces for insert
 
 -- Space members
 create policy "Members can view space memberships" on public.space_members for select
-  using (exists (select 1 from public.space_members sm where sm.space_id = public.space_members.space_id and sm.user_id = auth.uid()));
+  using (user_id = auth.uid());
 
 create policy "Users can join spaces" on public.space_members for insert
   with check (auth.uid() = user_id);
