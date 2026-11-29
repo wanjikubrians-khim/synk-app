@@ -1,11 +1,11 @@
 import { Space, Commitment, RestockItem, MealPlan, WishlistItem, Profile } from '@/types';
 
 export const INITIAL_USER: Profile = {
-  id: 'user-brian-01',
+  id: 'user-01',
   username: 'brian',
-  full_name: 'Brian Khim',
+  full_name: 'Brian',
   avatar_url: null,
-  tagline: 'Defending our calendar from accidental double-booking',
+  tagline: 'Life, dates & availability protected from accidental clashes',
   created_at: new Date().toISOString(),
 };
 
@@ -14,196 +14,25 @@ export const INITIAL_SPACES: Space[] = [
     id: 'space-couple',
     name: 'Us (Date & Life)',
     space_type: 'couple',
-    partner_name: 'Sarah',
-    invite_code: 'PAIR99',
+    partner_name: 'Partner',
+    invite_code: 'PAIR01',
   },
   {
     id: 'space-personal',
-    name: 'My Solo Space',
+    name: 'Personal Space',
     space_type: 'personal',
   },
-  {
-    id: 'space-crew',
-    name: 'Weekend Circle',
-    space_type: 'circle',
-    invite_code: 'CRW204',
-  },
 ];
 
-// Current local time: 2026-11-29T02:31:38+03:00 (Saturday/Sunday weekend)
-export const INITIAL_COMMITMENTS: Commitment[] = [
-  {
-    id: 'c-1',
-    user_id: 'user-brian-01',
-    space_id: 'space-couple',
-    title: 'Sunset Dinner & Gelato Walk',
-    location: 'Trattoria Bella',
-    start_time: '2026-11-29T18:30:00.000Z',
-    end_time: '2026-11-29T21:30:00.000Z',
-    status: 'locked',
-    visibility: 'space',
-    category: 'date',
-    streak_count: 4,
-    notes: 'Reservations made under Brian. Casual chic attire.',
-    partner_approved: true,
-  },
-  {
-    id: 'c-2',
-    user_id: 'user-brian-01',
-    space_id: 'space-personal',
-    title: 'Gym & Mobility Session',
-    location: 'Metro Fitness',
-    start_time: '2026-11-30T07:00:00.000Z',
-    end_time: '2026-11-30T08:30:00.000Z',
-    status: 'locked',
-    visibility: 'busy_only',
-    category: 'health',
-    notes: 'Leg day focus + 15 min sauna.',
-  },
-  {
-    id: 'c-3',
-    user_id: 'user-brian-01',
-    space_id: 'space-couple',
-    title: 'Movie Marathon & Homemade Pizza',
-    location: 'Home Living Room',
-    start_time: '2026-12-05T19:00:00.000Z',
-    end_time: '2026-12-05T22:30:00.000Z',
-    status: 'locked',
-    visibility: 'space',
-    category: 'date',
-    streak_count: 5,
-    notes: 'Pick up San Marzano tomatoes and fresh mozzarella.',
-    partner_approved: true,
-  },
-  {
-    id: 'c-4',
-    user_id: 'user-brian-01',
-    space_id: 'space-crew',
-    title: 'Board Game Saturday',
-    location: 'Apex Gaming Lounge',
-    start_time: '2026-12-06T15:00:00.000Z',
-    end_time: '2026-12-06T18:00:00.000Z',
-    status: 'soft',
-    visibility: 'space',
-    category: 'circle',
-    notes: 'Checking if everyone is in town first.',
-  },
-];
+// Clean empty states: ready for real user commitments
+export const INITIAL_COMMITMENTS: Commitment[] = [];
 
-export const INITIAL_RESTOCK: RestockItem[] = [
-  {
-    id: 'r-1',
-    space_id: 'space-couple',
-    name: 'Oat Milk (Barista Blend)',
-    category: 'fridge',
-    quantity: '2 cartons',
-    is_low: true,
-    is_completed: false,
-  },
-  {
-    id: 'r-2',
-    space_id: 'space-couple',
-    name: 'Fresh Basil & Cherry Tomatoes',
-    category: 'produce',
-    quantity: '1 basket',
-    is_low: true,
-    is_completed: false,
-  },
-  {
-    id: 'r-3',
-    space_id: 'space-couple',
-    name: 'Dark Roast Coffee Beans',
-    category: 'pantry',
-    quantity: '1 bag',
-    is_low: false,
-    is_completed: true,
-  },
-  {
-    id: 'r-4',
-    space_id: 'space-personal',
-    name: 'Whey Protein Isolate (Vanilla)',
-    category: 'personal',
-    quantity: '1 tub',
-    is_low: true,
-    is_completed: false,
-  },
-  {
-    id: 'r-5',
-    space_id: 'space-couple',
-    name: 'Dishwasher Pods',
-    category: 'household',
-    quantity: '30 pack',
-    is_low: false,
-    is_completed: false,
-  },
-];
+// Clean empty states: ready for real user groceries & pantry
+export const INITIAL_RESTOCK: RestockItem[] = [];
 
-export const INITIAL_MEALS: MealPlan[] = [
-  {
-    id: 'm-1',
-    space_id: 'space-couple',
-    plan_date: '2026-11-29',
-    meal_type: 'dinner',
-    title: 'Sunset Dinner at Trattoria Bella',
-    notes: 'Date night - no cooking needed',
-  },
-  {
-    id: 'm-2',
-    space_id: 'space-couple',
-    plan_date: '2026-11-30',
-    meal_type: 'dinner',
-    title: 'Grilled Salmon with Roasted Asparagus',
-    notes: 'High protein, 25 mins cook time',
-  },
-  {
-    id: 'm-3',
-    space_id: 'space-personal',
-    plan_date: '2026-12-01',
-    meal_type: 'prep',
-    title: 'Batch Cooked Chicken & Quinoa Bowls',
-    notes: '3 lunch containers for workday fuel',
-  },
-  {
-    id: 'm-4',
-    space_id: 'space-couple',
-    plan_date: '2026-12-05',
-    meal_type: 'dinner',
-    title: 'Artisanal Neapolitan Pizza Night',
-    notes: 'Dough proofing 24 hours in advance',
-  },
-];
+// Clean empty states: ready for real user meals
+export const INITIAL_MEALS: MealPlan[] = [];
 
-export const INITIAL_WISHLIST: WishlistItem[] = [
-  {
-    id: 'w-1',
-    space_id: 'space-couple',
-    title: 'Weekend Cabin Escapade Fund',
-    url: '',
-    target_amount: 450,
-    current_amount: 320,
-    cooling_hours: 0,
-    is_purchased: false,
-  },
-  {
-    id: 'w-2',
-    space_id: 'space-personal',
-    title: 'Noise Cancelling Headphones',
-    url: 'https://example.com/headphones',
-    target_amount: 280,
-    current_amount: 280,
-    cooling_hours: 48,
-    cooling_until: new Date(Date.now() + 1000 * 60 * 60 * 18).toISOString(),
-    is_purchased: false,
-  },
-  {
-    id: 'w-3',
-    space_id: 'space-couple',
-    title: 'Cast Iron Dutch Oven',
-    url: '',
-    target_amount: 110,
-    current_amount: 110,
-    cooling_hours: 24,
-    cooling_until: new Date(Date.now() - 1000 * 60 * 60 * 2).toISOString(), // Cooled down!
-    is_purchased: false,
-  },
-];
+// Clean empty states: ready for real user wishlist & goals
+export const INITIAL_WISHLIST: WishlistItem[] = [];
+

@@ -209,8 +209,23 @@ export function RestockModule() {
         </div>
 
         {regularItems.length === 0 && lowStockItems.length === 0 ? (
-          <div className="text-center py-12 rounded-[28px] bg-white shadow-soft text-[#7E8695] text-xs">
-            No pantry items tracked. Tap Add Restock Item above.
+          <div className="text-center py-12 px-4 rounded-[32px] bg-white shadow-card border border-black/[0.02] text-[#7E8695] space-y-4">
+            <div className="w-12 h-12 rounded-2xl bg-[#E6F8F3] flex items-center justify-center text-[#00BA88] mx-auto">
+              <ShoppingBag className="w-6 h-6 stroke-[2]" />
+            </div>
+            <div>
+              <p className="text-sm font-extrabold text-[#111315]">Your restock list is empty</p>
+              <p className="text-xs mt-1 text-[#7E8695] max-w-xs mx-auto">
+                Add groceries, pantry staples, or household items to keep everything in sync before your next supermarket run.
+              </p>
+            </div>
+            <button
+              onClick={() => setShowAddSheet(true)}
+              className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#181A1D] text-white text-xs font-bold active:scale-95 transition-transform shadow-soft"
+            >
+              <Plus className="w-3.5 h-3.5 stroke-[3]" />
+              <span>Add First Item</span>
+            </button>
           </div>
         ) : (
           <div className="space-y-2">

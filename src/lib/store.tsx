@@ -16,6 +16,8 @@ interface SynkContextType {
   mealPlans: MealPlan[];
   wishlistItems: WishlistItem[];
   streakCount: number;
+  updateUser: (profile: Partial<Profile>) => void;
+  updateSpace: (id: string, updates: Partial<Space>) => void;
   addCommitment: (commitment: Omit<Commitment, 'id' | 'user_id'>, force?: boolean) => { success: boolean; conflict?: ConflictAlert };
   deleteCommitment: (id: string) => void;
   toggleCommitmentStatus: (id: string) => void;
@@ -34,16 +36,17 @@ interface SynkContextType {
 const SynkContext = createContext<SynkContextType | null>(null);
 
 const STORAGE_KEYS = {
-  SPACES: 'synk_spaces_v1',
-  COMMITMENTS: 'synk_commitments_v1',
-  RESTOCK: 'synk_restock_v1',
-  MEALS: 'synk_meals_v1',
-  WISHLIST: 'synk_wishlist_v1',
-  ACTIVE_SPACE: 'synk_active_space_v1',
+  USER: 'synk_user_v2',
+  SPACES: 'synk_spaces_v2',
+  COMMITMENTS: 'synk_commitments_v2',
+  RESTOCK: 'synk_restock_v2',
+  MEALS: 'synk_meals_v2',
+  WISHLIST: 'synk_wishlist_v2',
+  ACTIVE_SPACE: 'synk_active_space_v2',
 };
 
 export function SynkProvider({ children }: { children: React.ReactNode }) {
-  const [currentUser] = useState<Profile>(INITIAL_USER);
+  const [currentUser, setCurrentUser] = useState<Profile>(INITIAL_USER);
   const [spaces, setSpaces] = useState<Space[]>(INITIAL_SPACES);
   const [activeSpaceId, setActiveSpaceId] = useState<string>('space-couple');
   const [commitments, setCommitments] = useState<Commitment[]>(INITIAL_COMMITMENTS);
@@ -51,9 +54,15 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
   const [mealPlans, setMealPlans] = useState<MealPlan[]>(INITIAL_MEALS);
   const [wishlistItems, setWishlistItems] = useState<WishlistItem[]>(INITIAL_WISHLIST);
 
-  // Load from localStorage on mount
+  // Load from localStorage on mount & clean up legacy mock v1 caches
   useEffect(() => {
     try {
+      // Purge legacy mock data cache if present
+      ['synk_commitments_v1', 'synk_restock_v1', 'synk_meals_v1', 'synk_wishlist_v1', 'synk_spaces_v1', 'synk_active_space_v1'].forEach((key) => {
+        localStorage.removeItem(key);
+      });
+
+      const storedUser = localStorage.getItem(STORAGE_KEYS.USER);
       const storedSpaces = localStorage.getItem(STORAGE_KEYS.SPACES);
       const storedCommitments = localStorage.getItem(STORAGE_KEYS.COMMITMENTS);
       const storedRestock = localStorage.getItem(STORAGE_KEYS.RESTOCK);
@@ -61,6 +70,7 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
       const storedWishlist = localStorage.getItem(STORAGE_KEYS.WISHLIST);
       const storedActiveSpace = localStorage.getItem(STORAGE_KEYS.ACTIVE_SPACE);
 
+      if (storedUser) setCurrentUser(JSON.parse(storedUser));
       if (storedSpaces) setSpaces(JSON.parse(storedSpaces));
       if (storedCommitments) setCommitments(JSON.parse(storedCommitments));
       if (storedRestock) setRestockItems(JSON.parse(storedRestock));
@@ -81,6 +91,18 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const updateUser = (updates: Partial<Profile>) => {
+    const updated = { ...currentUser, ...updates };
+    setCurrentUser(updated);
+    saveState(STORAGE_KEYS.USER, updated);
+  };
+
+  const updateSpace = (id: string, updates: Partial<Space>) => {
+    const updated = spaces.map((s) => (s.id === id ? { ...s, ...updates } : s));
+    setSpaces(updated);
+    saveState(STORAGE_KEYS.SPACES, updated);
+  };
+
   const handleSetActiveSpaceId = (id: string) => {
     setActiveSpaceId(id);
     saveState(STORAGE_KEYS.ACTIVE_SPACE, id);
@@ -88,9 +110,8 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
 
   const activeSpace = spaces.find((s) => s.id === activeSpaceId);
 
-  // Calculate couple/commitment streak
-  const lockedCount = commitments.filter((c) => c.status === 'locked').length;
-  const streakCount = Math.max(lockedCount + 1, 3);
+  // Real commitment streak (only counts actual locked commitments)
+  const streakCount = commitments.filter((c) => c.status === 'locked').length;
 
   const addCommitment = (commitmentData: Omit<Commitment, 'id' | 'user_id'>, force = false) => {
     const proposedStart = new Date(commitmentData.start_time);
@@ -255,6 +276,8 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
         mealPlans,
         wishlistItems,
         streakCount,
+        updateUser,
+        updateSpace,
         addCommitment,
         deleteCommitment,
         toggleCommitmentStatus,

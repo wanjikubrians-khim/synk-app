@@ -84,10 +84,23 @@ export function WishlistFinancesModule() {
       {/* Wishlist Feed */}
       <div className="space-y-3">
         {filteredItems.length === 0 ? (
-          <div className="text-center py-14 px-4 rounded-[32px] bg-white shadow-soft text-[#7E8695]">
-            <PiggyBank className="w-8 h-8 mx-auto mb-2 text-[#A3AAB8]" />
-            <p className="text-sm font-bold text-[#111315]">No goals or wishes saved</p>
-            <p className="text-xs mt-1 text-[#7E8695]">Add a shared trip fund or personal wish.</p>
+          <div className="text-center py-12 px-4 rounded-[32px] bg-white shadow-card border border-black/[0.02] text-[#7E8695] space-y-4">
+            <div className="w-12 h-12 rounded-2xl bg-[#E6F8F3] flex items-center justify-center text-[#00BA88] mx-auto">
+              <PiggyBank className="w-6 h-6 stroke-[2]" />
+            </div>
+            <div>
+              <p className="text-sm font-extrabold text-[#111315]">No goals or wishes saved yet</p>
+              <p className="text-xs mt-1 text-[#7E8695] max-w-xs mx-auto">
+                Add a shared getaway fund, home purchase, or personal wish with impulse cooldown timers.
+              </p>
+            </div>
+            <button
+              onClick={() => setShowAddSheet(true)}
+              className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#181A1D] text-white text-xs font-bold active:scale-95 transition-transform shadow-soft"
+            >
+              <Plus className="w-3.5 h-3.5 stroke-[3]" />
+              <span>Add First Goal</span>
+            </button>
           </div>
         ) : (
           filteredItems.map((item) => {

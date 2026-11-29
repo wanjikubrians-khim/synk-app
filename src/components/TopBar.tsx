@@ -5,9 +5,13 @@ import { useSynk } from '@/lib/store';
 import { MapPin, ChevronDown, Check, Share2, Flame, Copy, Plus, HeartHandshake, Users } from 'lucide-react';
 
 export function TopBar() {
-  const { spaces, activeSpaceId, setActiveSpaceId, activeSpace, streakCount, currentUser, createSpace } = useSynk();
+  const { spaces, activeSpaceId, setActiveSpaceId, activeSpace, streakCount, currentUser, updateUser, updateSpace, createSpace } = useSynk();
   const [showSpaceSheet, setShowSpaceSheet] = useState(false);
   const [showAddSpace, setShowAddSpace] = useState(false);
+  const [showEditProfile, setShowEditProfile] = useState(false);
+  const [editFullName, setEditFullName] = useState(currentUser.full_name || '');
+  const [editUsername, setEditUsername] = useState(currentUser.username || '');
+  const [editPartnerName, setEditPartnerName] = useState(activeSpace?.partner_name || '');
   const [newSpaceName, setNewSpaceName] = useState('');
   const [newSpaceType, setNewSpaceType] = useState<'couple' | 'circle'>('couple');
   const [newPartnerName, setNewPartnerName] = useState('');
@@ -35,6 +39,18 @@ export function TopBar() {
     setNewPartnerName('');
     setShowAddSpace(false);
     setShowSpaceSheet(false);
+  };
+
+  const handleSaveProfile = (e: React.FormEvent) => {
+    e.preventDefault();
+    updateUser({
+      full_name: editFullName.trim() || 'You',
+      username: editUsername.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '') || 'user',
+    });
+    if (activeSpace && activeSpace.space_type === 'couple' && editPartnerName.trim()) {
+      updateSpace(activeSpace.id, { partner_name: editPartnerName.trim() });
+    }
+    setShowEditProfile(false);
   };
 
   return (
@@ -95,12 +111,20 @@ export function TopBar() {
                 <h3 className="text-base font-extrabold text-[#111315]">Spaces & Settings</h3>
                 <p className="text-xs text-[#7E8695]">Manage your shared and personal spaces</p>
               </div>
-              <button
-                onClick={() => setShowAddSpace(!showAddSpace)}
-                className="text-xs font-bold text-[#00BA88] hover:underline"
-              >
-                {showAddSpace ? 'Cancel' : '+ New Space'}
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => { setShowEditProfile(!showEditProfile); setShowAddSpace(false); }}
+                  className="text-xs font-bold text-[#7E8695] hover:text-[#111315]"
+                >
+                  {showEditProfile ? 'Close' : 'Profile'}
+                </button>
+                <button
+                  onClick={() => { setShowAddSpace(!showAddSpace); setShowEditProfile(false); }}
+                  className="text-xs font-bold text-[#00BA88] hover:underline"
+                >
+                  {showAddSpace ? 'Cancel' : '+ Space'}
+                </button>
+              </div>
             </div>
 
             {/* Quick Share Link & Pair Code Section */}
@@ -130,7 +154,50 @@ export function TopBar() {
               )}
             </div>
 
-            {showAddSpace ? (
+            {showEditProfile ? (
+              <form onSubmit={handleSaveProfile} className="space-y-3 pt-2 border-t border-[#F4F6F8]">
+                <div>
+                  <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Your Name</label>
+                  <input
+                    type="text"
+                    value={editFullName}
+                    onChange={(e) => setEditFullName(e.target.value)}
+                    className="w-full bg-[#F4F6F8] rounded-2xl px-4 py-2.5 text-xs text-[#111315] focus:outline-none"
+                    placeholder="Your name"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Booking Handle</label>
+                  <input
+                    type="text"
+                    value={editUsername}
+                    onChange={(e) => setEditUsername(e.target.value)}
+                    className="w-full bg-[#F4F6F8] rounded-2xl px-4 py-2.5 text-xs text-[#111315] focus:outline-none font-mono"
+                    placeholder="username"
+                    required
+                  />
+                </div>
+                {activeSpace?.space_type === 'couple' && (
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Partner's Name</label>
+                    <input
+                      type="text"
+                      value={editPartnerName}
+                      onChange={(e) => setEditPartnerName(e.target.value)}
+                      className="w-full bg-[#F4F6F8] rounded-2xl px-4 py-2.5 text-xs text-[#111315] focus:outline-none"
+                      placeholder="Partner name"
+                    />
+                  </div>
+                )}
+                <button
+                  type="submit"
+                  className="w-full py-3.5 rounded-full bg-[#181A1D] text-white text-xs font-bold active:scale-98 transition-transform shadow-lg"
+                >
+                  Save Profile
+                </button>
+              </form>
+            ) : showAddSpace ? (
               <form onSubmit={handleCreateSpaceSubmit} className="space-y-3 pt-2 border-t border-[#F4F6F8]">
                 <div className="grid grid-cols-2 gap-2">
                   <button

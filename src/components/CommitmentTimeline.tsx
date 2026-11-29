@@ -355,28 +355,39 @@ export function CommitmentTimeline() {
       {/* COMMITMENTS LIST (Clean, calm, airy) */}
       <div className="space-y-3">
         {sortedCommitments.length === 0 ? (
-          <div className="text-center py-12 px-5 rounded-[32px] bg-white shadow-card border border-black/[0.02] text-[#7E8695] space-y-3">
-            <Calendar className="w-8 h-8 mx-auto text-[#A3AAB8]" />
+          <div className="text-center py-12 px-5 rounded-[32px] bg-white shadow-card border border-black/[0.02] text-[#7E8695] space-y-4">
+            <div className="w-12 h-12 rounded-2xl bg-[#E6F8F3] flex items-center justify-center text-[#00BA88] mx-auto">
+              <Calendar className="w-6 h-6 stroke-[2]" />
+            </div>
             <div>
-              <p className="text-sm font-bold text-[#111315]">No commitments in this space</p>
-              <p className="text-xs mt-1 text-[#7E8695]">
+              <p className="text-sm font-extrabold text-[#111315]">No commitments yet</p>
+              <p className="text-xs mt-1 text-[#7E8695] max-w-xs mx-auto">
                 {activeSpace?.space_type === 'couple'
-                  ? 'Plan a date night with your partner.'
-                  : 'Switch to your couple space to view shared dates.'}
+                  ? 'Lock in your first date night to activate your double-booking shield.'
+                  : 'Lock in your first schedule commitment or personal plan.'}
               </p>
             </div>
-            {activeSpaceId !== 'space-couple' && (
+            <div className="flex flex-col items-center gap-2 pt-1">
               <button
-                onClick={() => {
-                  const coupleSpace = spaces.find((s) => s.space_type === 'couple');
-                  if (coupleSpace) setActiveSpaceId(coupleSpace.id);
-                  else setActiveSpaceId('all');
-                }}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#E6F8F3] text-[#00BA88] text-xs font-bold active:scale-95 transition-transform"
+                onClick={() => setShowAddSheet(true)}
+                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#181A1D] text-white text-xs font-bold active:scale-95 transition-transform shadow-soft"
               >
-                <span>Switch to Date Space</span>
+                <Plus className="w-3.5 h-3.5 stroke-[3]" />
+                <span>Lock In First Plan</span>
               </button>
-            )}
+              {activeSpaceId !== 'space-couple' && (
+                <button
+                  onClick={() => {
+                    const coupleSpace = spaces.find((s) => s.space_type === 'couple');
+                    if (coupleSpace) setActiveSpaceId(coupleSpace.id);
+                    else setActiveSpaceId('all');
+                  }}
+                  className="text-[11px] font-bold text-[#00BA88] hover:underline"
+                >
+                  Switch to Date Space
+                </button>
+              )}
+            </div>
           </div>
         ) : (
           /* Skip the first one if schedule view, since it is highlighted in the Hero Card, or show all in calendar mode */
