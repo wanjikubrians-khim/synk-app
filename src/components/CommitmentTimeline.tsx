@@ -7,24 +7,22 @@ import {
   Lock, 
   Clock, 
   MapPin, 
-  Calendar, 
-  ShieldAlert, 
   Plus, 
   Sparkles, 
   Trash2, 
-  CheckCircle2, 
-  Flame, 
-  AlertCircle 
+  ShieldAlert, 
+  Calendar,
+  AlertCircle
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
 const SPONTANEOUS_IDEAS = [
-  { title: 'Night Market & Street Food Crawl', category: 'date' as const, duration: '2 hours' },
-  { title: 'Cook a 3-Course Meal from Scratch', category: 'date' as const, duration: '2.5 hours' },
-  { title: 'Scenic Sunset Walk & Coffee Run', category: 'date' as const, duration: '1 hour' },
-  { title: 'Living Room Board Game Championship', category: 'date' as const, duration: '1.5 hours' },
-  { title: 'Spontaneous Bookstore & Dessert Hunt', category: 'date' as const, duration: '2 hours' },
-  { title: 'Digital Detox Stargazing Session', category: 'date' as const, duration: '1.5 hours' },
+  { title: 'Night Market & Street Food Crawl', category: 'date' as const },
+  { title: 'Cook a 3-Course Dinner from Scratch', category: 'date' as const },
+  { title: 'Sunset Walk & Coffee Catch-Up', category: 'date' as const },
+  { title: 'Living Room Board Game Championship', category: 'date' as const },
+  { title: 'Spontaneous Bookstore & Dessert Hunt', category: 'date' as const },
+  { title: 'Digital Detox Stargazing Session', category: 'date' as const },
 ];
 
 export function CommitmentTimeline() {
@@ -37,7 +35,7 @@ export function CommitmentTimeline() {
     toggleCommitmentStatus 
   } = useSynk();
 
-  const [showAddModal, setShowAddModal] = useState(false);
+  const [showAddSheet, setShowAddSheet] = useState(false);
   const [conflictWarning, setConflictWarning] = useState<ConflictAlert | null>(null);
   const [pendingCommitment, setPendingCommitment] = useState<Omit<Commitment, 'id' | 'user_id'> | null>(null);
 
@@ -49,16 +47,13 @@ export function CommitmentTimeline() {
   const [endTime, setEndTime] = useState('2026-11-29T21:00');
   const [category, setCategory] = useState<Commitment['category']>('date');
   const [status, setStatus] = useState<Commitment['status']>('locked');
-  const [visibility, setVisibility] = useState<Commitment['visibility']>('space');
   const [targetSpaceId, setTargetSpaceId] = useState(activeSpaceId !== 'all' ? activeSpaceId : spaces[0]?.id || '');
 
-  // Filter commitments based on selected space
   const filteredCommitments = commitments.filter((c) => {
     if (activeSpaceId === 'all') return true;
     return c.space_id === activeSpaceId;
   });
 
-  // Sort by start time ascending
   const sortedCommitments = [...filteredCommitments].sort(
     (a, b) => new Date(a.start_time).getTime() - new Date(b.start_time).getTime()
   );
@@ -74,7 +69,7 @@ export function CommitmentTimeline() {
       end_time: new Date(endTime).toISOString(),
       category,
       status,
-      visibility,
+      visibility: 'space',
     };
 
     const result = addCommitment(data);
@@ -84,30 +79,22 @@ export function CommitmentTimeline() {
       return;
     }
 
-    // Success celebration
-    triggerConfetti();
+    try {
+      confetti({ particleCount: 40, spread: 55, origin: { y: 0.85 } });
+    } catch {}
+
     resetForm();
   };
 
   const handleForceCommitment = () => {
     if (pendingCommitment) {
       addCommitment(pendingCommitment, true);
-      triggerConfetti();
+      try {
+        confetti({ particleCount: 40, spread: 55, origin: { y: 0.85 } });
+      } catch {}
       setConflictWarning(null);
       setPendingCommitment(null);
       resetForm();
-    }
-  };
-
-  const triggerConfetti = () => {
-    try {
-      confetti({
-        particleCount: 50,
-        spread: 60,
-        origin: { y: 0.8 },
-      });
-    } catch {
-      // Ignore if unavailable
     }
   };
 
@@ -115,14 +102,14 @@ export function CommitmentTimeline() {
     setTitle('');
     setLocation('');
     setNotes('');
-    setShowAddModal(false);
+    setShowAddSheet(false);
   };
 
   const handlePickSpontaneous = () => {
     const random = SPONTANEOUS_IDEAS[Math.floor(Math.random() * SPONTANEOUS_IDEAS.length)];
     setTitle(random.title);
     setCategory(random.category);
-    setShowAddModal(true);
+    setShowAddSheet(true);
   };
 
   const formatDateTime = (isoString: string) => {
@@ -134,45 +121,33 @@ export function CommitmentTimeline() {
   };
 
   return (
-    <div className="space-y-6">
-      {/* Top Controls & Spontaneous Card */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-zinc-900/60 border border-zinc-800 p-4 rounded-2xl">
-        <div>
-          <h2 className="text-lg font-bold text-zinc-100 flex items-center gap-2">
-            <Lock className="w-5 h-5 text-rose-500" />
-            Commitment Timeline
-          </h2>
-          <p className="text-xs text-zinc-400">
-            Protected dates and commitments. Accidental double-booking is actively prevented.
-          </p>
-        </div>
+    <div className="space-y-4">
+      {/* Action Row: Native pill buttons */}
+      <div className="flex items-center gap-2">
+        <button
+          onClick={() => setShowAddSheet(true)}
+          className="flex-1 flex items-center justify-center gap-2 py-3 px-4 rounded-2xl bg-[#ff375f] active:bg-[#e03153] text-white text-xs font-bold shadow-sm transition-transform active:scale-98"
+        >
+          <Plus className="w-4 h-4 stroke-[2.5]" />
+          <span>Lock In Plan</span>
+        </button>
 
-        <div className="flex items-center gap-2">
-          <button
-            onClick={handlePickSpontaneous}
-            className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-violet-600/10 border border-violet-500/30 text-violet-300 hover:bg-violet-600/20 text-xs font-semibold transition-colors"
-          >
-            <Sparkles className="w-4 h-4 text-violet-400" />
-            <span>Date Deck Roulette</span>
-          </button>
-
-          <button
-            onClick={() => setShowAddModal(true)}
-            className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold shadow-lg shadow-rose-600/20 transition-all"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Lock In Plan</span>
-          </button>
-        </div>
+        <button
+          onClick={handlePickSpontaneous}
+          className="flex items-center justify-center gap-1.5 py-3 px-4 rounded-2xl bg-[#1c1c1e] active:bg-[#2c2c2e] border border-[#2c2c2e] text-[#d1d1d6] text-xs font-semibold transition-transform active:scale-98"
+        >
+          <Sparkles className="w-4 h-4 text-[#ffd60a]" />
+          <span>Random Idea</span>
+        </button>
       </div>
 
-      {/* Commitments List */}
-      <div className="space-y-3">
+      {/* Commitments Feed */}
+      <div className="space-y-2.5">
         {sortedCommitments.length === 0 ? (
-          <div className="text-center py-12 px-4 rounded-2xl border border-dashed border-zinc-800 text-zinc-500">
-            <Calendar className="w-8 h-8 mx-auto mb-2 opacity-40 text-zinc-400" />
-            <p className="text-sm font-medium">No commitments currently scheduled</p>
-            <p className="text-xs mt-1 text-zinc-600">Lock in your next date night or focus routine above.</p>
+          <div className="text-center py-14 px-4 rounded-3xl bg-[#121214] border border-[#262629] text-[#8e8e93]">
+            <Calendar className="w-8 h-8 mx-auto mb-2 text-[#48484a]" />
+            <p className="text-sm font-semibold text-white">No plans locked in</p>
+            <p className="text-xs mt-1 text-[#8e8e93]">Tap 'Lock In Plan' above to set your next date.</p>
           </div>
         ) : (
           sortedCommitments.map((c) => {
@@ -184,91 +159,69 @@ export function CommitmentTimeline() {
             return (
               <div
                 key={c.id}
-                className={`group p-4 rounded-2xl border transition-all ${
-                  isLocked
-                    ? 'bg-zinc-900/90 border-zinc-800 hover:border-zinc-700'
-                    : 'bg-zinc-900/40 border-zinc-800/60 opacity-80'
-                }`}
+                className="bg-[#121214] border border-[#262629] rounded-2xl p-4 transition-transform active:scale-[0.99]"
               >
-                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-                  <div className="space-y-1.5">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="space-y-1.5 flex-1 min-w-0">
+                    {/* Header tags */}
                     <div className="flex items-center gap-2 flex-wrap">
                       <span
-                        className={`text-xs px-2.5 py-0.5 rounded-full font-semibold flex items-center gap-1 ${
+                        className={`text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full flex items-center gap-1 ${
                           isLocked
-                            ? 'bg-rose-500/10 text-rose-300 border border-rose-500/30'
-                            : 'bg-amber-500/10 text-amber-300 border border-amber-500/30'
+                            ? 'bg-[#ff375f]/15 text-[#ff375f] border border-[#ff375f]/30'
+                            : 'bg-[#ffd60a]/15 text-[#ffd60a] border border-[#ffd60a]/30'
                         }`}
                       >
-                        {isLocked ? (
-                          <>
-                            <Lock className="w-3 h-3 text-rose-400" />
-                            LOCKED IN
-                          </>
-                        ) : (
-                          <>
-                            <Clock className="w-3 h-3 text-amber-400" />
-                            SOFT PLAN
-                          </>
-                        )}
+                        <Lock className="w-2.5 h-2.5 stroke-[2.5]" />
+                        {isLocked ? 'Locked' : 'Soft'}
                       </span>
 
-                      <span className="text-[11px] px-2 py-0.5 rounded-md bg-zinc-800 text-zinc-400 border border-zinc-700/50 uppercase tracking-wider font-mono">
+                      <span className="text-[10px] px-2 py-0.5 rounded-md bg-[#1c1c1e] text-[#8e8e93] font-medium">
                         {space?.name || 'Space'}
                       </span>
-
-                      {c.streak_count && c.streak_count > 0 && (
-                        <span className="text-[11px] px-2 py-0.5 rounded-md bg-orange-500/10 text-orange-400 border border-orange-500/20 flex items-center gap-1">
-                          <Flame className="w-3 h-3" />
-                          Streak {c.streak_count}
-                        </span>
-                      )}
                     </div>
 
-                    <h3 className="text-base font-bold text-zinc-100 group-hover:text-white">
+                    <h3 className="text-base font-bold text-white tracking-tight leading-snug">
                       {c.title}
                     </h3>
 
                     {c.location && (
-                      <p className="text-xs text-zinc-400 flex items-center gap-1">
-                        <MapPin className="w-3.5 h-3.5 text-zinc-500" />
-                        {c.location}
+                      <p className="text-xs text-[#8e8e93] flex items-center gap-1">
+                        <MapPin className="w-3.5 h-3.5 text-[#ff375f] shrink-0" />
+                        <span className="truncate">{c.location}</span>
                       </p>
                     )}
 
                     {c.notes && (
-                      <p className="text-xs text-zinc-400 italic bg-zinc-950/60 px-3 py-1.5 rounded-lg border border-zinc-800/80 inline-block">
+                      <p className="text-xs text-[#aeaeb2] bg-[#1c1c1e] p-2 rounded-xl mt-1 leading-relaxed">
                         {c.notes}
                       </p>
                     )}
                   </div>
 
-                  {/* Timing & Action Buttons */}
-                  <div className="flex sm:flex-col items-center sm:items-end justify-between w-full sm:w-auto gap-2 pt-2 sm:pt-0 border-t sm:border-t-0 border-zinc-800">
+                  {/* Right side: Time & Quick Action */}
+                  <div className="flex flex-col items-end justify-between shrink-0 h-full gap-3">
                     <div className="text-right">
-                      <div className="text-xs font-semibold text-zinc-200">
-                        {startFmt.date}
-                      </div>
-                      <div className="text-xs text-zinc-400">
-                        {startFmt.time} - {endFmt.time}
+                      <div className="text-xs font-bold text-white">{startFmt.date}</div>
+                      <div className="text-[11px] text-[#8e8e93] font-mono mt-0.5">
+                        {startFmt.time}
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5">
                       <button
                         onClick={() => toggleCommitmentStatus(c.id)}
-                        className="text-xs px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 transition-colors"
-                        title={isLocked ? "Change to soft plan" : "Lock in commitment"}
+                        className="text-[11px] font-semibold px-2 py-1 rounded-lg bg-[#1c1c1e] text-[#d1d1d6] active:bg-[#2c2c2e]"
                       >
-                        {isLocked ? "Mark Soft" : "Lock In"}
+                        {isLocked ? 'Soft' : 'Lock'}
                       </button>
 
                       <button
                         onClick={() => deleteCommitment(c.id)}
-                        className="p-1 rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
-                        title="Delete commitment"
+                        className="p-1 rounded-lg text-[#8e8e93] hover:text-[#ff453a]"
+                        title="Remove"
                       >
-                        <Trash2 className="w-4 h-4" />
+                        <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
                   </div>
@@ -279,80 +232,71 @@ export function CommitmentTimeline() {
         )}
       </div>
 
-      {/* CLASH WARNING MODAL (The Double-Booking Shield) */}
+      {/* CLASH ALERT BOTTOM SHEET */}
       {conflictWarning && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-zinc-900 border border-rose-500/40 rounded-2xl max-w-lg w-full p-6 shadow-2xl text-zinc-100">
-            <div className="flex items-center gap-3 mb-4">
-              <div className="w-10 h-10 rounded-full bg-rose-500/20 border border-rose-500/40 flex items-center justify-center text-rose-400">
-                <ShieldAlert className="w-6 h-6" />
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex flex-col justify-end p-4">
+          <div className="bg-[#1c1c1e] border border-[#ff375f]/50 rounded-3xl p-5 shadow-2xl max-w-md w-full mx-auto space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-[#ff375f]/20 flex items-center justify-center text-[#ff375f] shrink-0">
+                <ShieldAlert className="w-5 h-5 stroke-[2.5]" />
               </div>
               <div>
-                <h3 className="text-base font-bold text-rose-400">
-                  Double-Booking Conflict Detected
-                </h3>
-                <p className="text-xs text-zinc-400">
-                  Synk Shield intercepted an accidental overlap
-                </p>
+                <h3 className="text-sm font-bold text-white">Double-Booking Shield</h3>
+                <p className="text-xs text-[#8e8e93]">Conflict intercepted</p>
               </div>
             </div>
 
-            <div className="bg-zinc-950 p-4 rounded-xl border border-zinc-800 mb-5 space-y-2">
-              <p className="text-xs leading-relaxed text-zinc-200 font-medium">
-                {conflictWarning.message}
-              </p>
-              {conflictWarning.conflictingCommitment && (
-                <div className="text-[11px] text-zinc-400 pt-2 border-t border-zinc-800 flex items-center justify-between">
-                  <span>Existing Plan: {conflictWarning.conflictingCommitment.title}</span>
-                  <span className="font-semibold text-rose-300">
-                    {formatDateTime(conflictWarning.conflictingCommitment.start_time).time}
-                  </span>
-                </div>
-              )}
+            <div className="p-3.5 rounded-2xl bg-[#000000] border border-[#2c2c2e] text-xs leading-relaxed text-[#d1d1d6]">
+              {conflictWarning.message}
             </div>
 
-            <div className="flex items-center justify-end gap-2">
+            <div className="grid grid-cols-2 gap-2 pt-1">
               <button
                 onClick={() => {
                   setConflictWarning(null);
                   setPendingCommitment(null);
                 }}
-                className="px-4 py-2 rounded-xl text-xs font-semibold bg-zinc-800 hover:bg-zinc-700 text-zinc-200 transition-colors"
+                className="w-full py-3 rounded-xl bg-[#2c2c2e] text-white text-xs font-bold active:scale-98"
               >
-                Keep Existing Commitment (Cancel)
+                Keep Existing (Cancel)
               </button>
               <button
                 onClick={handleForceCommitment}
-                className="px-4 py-2 rounded-xl text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white transition-colors"
+                className="w-full py-3 rounded-xl bg-[#ff375f] text-white text-xs font-bold active:scale-98"
               >
-                Override & Double-Book Anyway
+                Double-Book Anyway
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* ADD COMMITMENT MODAL */}
-      {showAddModal && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-zinc-900 border border-zinc-800 rounded-2xl max-w-md w-full p-6 shadow-2xl text-zinc-100">
-            <h3 className="text-lg font-bold mb-1 flex items-center gap-2">
-              <Lock className="w-5 h-5 text-rose-500" />
-              Lock In A Commitment
-            </h3>
-            <p className="text-xs text-zinc-400 mb-4">
-              Add your date night, solo block, or circle gathering.
-            </p>
+      {/* ADD PLAN BOTTOM SHEET */}
+      {showAddSheet && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex flex-col justify-end">
+          <div className="absolute inset-0" onClick={() => setShowAddSheet(false)} />
 
-            <form onSubmit={handleFormSubmit} className="space-y-4">
+          <div className="relative bg-[#1c1c1e] border-t border-[#2c2c2e] rounded-t-3xl p-5 pb-safe max-w-md w-full mx-auto shadow-2xl space-y-4">
+            <div className="w-10 h-1 rounded-full bg-[#3a3a3c] mx-auto -mt-1 mb-2" />
+
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-white tracking-tight">Lock In A Plan</h3>
+              <button
+                type="button"
+                onClick={() => setShowAddSheet(false)}
+                className="text-xs font-semibold text-[#8e8e93]"
+              >
+                Cancel
+              </button>
+            </div>
+
+            <form onSubmit={handleFormSubmit} className="space-y-3 pt-1">
               <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1">
-                  Space / Context
-                </label>
+                <label className="block text-[11px] font-semibold text-[#8e8e93] mb-1">Context</label>
                 <select
                   value={targetSpaceId}
                   onChange={(e) => setTargetSpaceId(e.target.value)}
-                  className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-100 focus:outline-none focus:ring-2 focus:ring-rose-500"
+                  className="w-full bg-[#2c2c2e] border border-[#3a3a3c] rounded-xl px-3 py-2 text-xs text-white focus:outline-none"
                 >
                   {spaces.map((s) => (
                     <option key={s.id} value={s.id}>
@@ -363,117 +307,85 @@ export function CommitmentTimeline() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1">
-                  Plan Title
-                </label>
+                <label className="block text-[11px] font-semibold text-[#8e8e93] mb-1">Plan Title</label>
                 <input
                   type="text"
-                  placeholder="e.g., Sunset Sushi & Boardwalk Walk"
+                  placeholder="e.g. Sunset Sushi & Walk"
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-rose-500"
+                  className="w-full bg-[#2c2c2e] border border-[#3a3a3c] rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-[#8e8e93] focus:outline-none"
                   required
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-xs font-semibold text-zinc-300 mb-1">
-                    Start Time
-                  </label>
+                  <label className="block text-[11px] font-semibold text-[#8e8e93] mb-1">Start Time</label>
                   <input
                     type="datetime-local"
                     value={startTime}
                     onChange={(e) => setStartTime(e.target.value)}
-                    className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-xs text-zinc-100 focus:outline-none focus:ring-2 focus:ring-rose-500"
+                    className="w-full bg-[#2c2c2e] border border-[#3a3a3c] rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none"
                     required
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-zinc-300 mb-1">
-                    End Time
-                  </label>
+                  <label className="block text-[11px] font-semibold text-[#8e8e93] mb-1">End Time</label>
                   <input
                     type="datetime-local"
                     value={endTime}
                     onChange={(e) => setEndTime(e.target.value)}
-                    className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-xs text-zinc-100 focus:outline-none focus:ring-2 focus:ring-rose-500"
+                    className="w-full bg-[#2c2c2e] border border-[#3a3a3c] rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none"
                     required
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1">
-                  Location (Optional)
-                </label>
+                <label className="block text-[11px] font-semibold text-[#8e8e93] mb-1">Location</label>
                 <input
                   type="text"
-                  placeholder="e.g., Trattoria Bella"
+                  placeholder="e.g. Trattoria Bella"
                   value={location}
                   onChange={(e) => setLocation(e.target.value)}
-                  className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-rose-500"
+                  className="w-full bg-[#2c2c2e] border border-[#3a3a3c] rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-[#8e8e93] focus:outline-none"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1">
-                  Commitment Level
-                </label>
+                <label className="block text-[11px] font-semibold text-[#8e8e93] mb-1">Status</label>
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
                     onClick={() => setStatus('locked')}
-                    className={`py-2 px-3 rounded-lg border text-xs font-medium transition-colors ${
+                    className={`py-2 px-3 rounded-xl border text-xs font-semibold ${
                       status === 'locked'
-                        ? 'border-rose-500 bg-rose-500/10 text-rose-300'
-                        : 'border-zinc-700 bg-zinc-800 text-zinc-400'
+                        ? 'border-[#ff375f] bg-[#ff375f]/15 text-[#ff375f]'
+                        : 'border-[#2c2c2e] bg-[#2c2c2e] text-[#8e8e93]'
                     }`}
                   >
-                    Locked In (Active Shield)
+                    Locked In
                   </button>
                   <button
                     type="button"
                     onClick={() => setStatus('soft')}
-                    className={`py-2 px-3 rounded-lg border text-xs font-medium transition-colors ${
+                    className={`py-2 px-3 rounded-xl border text-xs font-semibold ${
                       status === 'soft'
-                        ? 'border-amber-500 bg-amber-500/10 text-amber-300'
-                        : 'border-zinc-700 bg-zinc-800 text-zinc-400'
+                        ? 'border-[#ffd60a] bg-[#ffd60a]/15 text-[#ffd60a]'
+                        : 'border-[#2c2c2e] bg-[#2c2c2e] text-[#8e8e93]'
                     }`}
                   >
-                    Soft Plan (Flexible)
+                    Soft Plan
                   </button>
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1">
-                  Notes / Prep
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g., Dress code: casual comfortable"
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-rose-500"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-zinc-800">
-                <button
-                  type="button"
-                  onClick={() => setShowAddModal(false)}
-                  className="px-4 py-2 rounded-lg text-xs font-medium text-zinc-400 hover:text-zinc-200"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 rounded-lg text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white transition-colors"
-                >
-                  Confirm & Protect Slot
-                </button>
-              </div>
+              <button
+                type="submit"
+                className="w-full py-3 rounded-xl bg-[#ff375f] text-white text-xs font-bold active:scale-98 transition-transform mt-2"
+              >
+                Confirm & Shield
+              </button>
             </form>
           </div>
         </div>

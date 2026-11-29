@@ -19,7 +19,6 @@ function PublicBookingContent() {
   const [bookingSent, setBookingSent] = useState(false);
   const [conflictWarning, setConflictWarning] = useState<string | null>(null);
 
-  // Filter busy slots for the selected date
   const selectedDayStart = new Date(`${selectedDate}T00:00:00.000Z`).getTime();
   const selectedDayEnd = new Date(`${selectedDate}T23:59:59.999Z`).getTime();
 
@@ -48,7 +47,6 @@ function PublicBookingContent() {
     const pStart = fullStartTime.getTime();
     const pEnd = fullEndTime.getTime();
 
-    // Check if the proposed slot overlaps ANY existing commitment
     const hasOverlap = dayCommitments.some((c) => {
       const cStart = new Date(c.start_time).getTime();
       const cEnd = new Date(c.end_time).getTime();
@@ -56,11 +54,10 @@ function PublicBookingContent() {
     });
 
     if (hasOverlap) {
-      setConflictWarning(`${currentUser.full_name || username} is already committed during this window. Please select an open time slot.`);
+      setConflictWarning(`${currentUser.full_name || username} is already committed during this window. Please select an open slot.`);
       return;
     }
 
-    // Add as pending commitment
     addCommitment({
       space_id: spaces[0]?.id || 'space-personal',
       title: `${proposedTitle} (with ${proposerName})`,
@@ -69,43 +66,41 @@ function PublicBookingContent() {
       status: 'pending',
       visibility: 'space',
       category: 'circle',
-      notes: `Requested via Public Booking link by ${proposerName}.`,
+      notes: `Proposal received via booking link from ${proposerName}.`,
     }, true);
 
     setBookingSent(true);
   };
 
   return (
-    <div className="min-h-screen bg-zinc-950 text-zinc-100 p-4 sm:p-6 flex flex-col items-center">
-      <div className="max-w-xl w-full space-y-6">
+    <div className="min-h-screen bg-[#000000] text-white p-4 pt-safe flex flex-col items-center font-sans">
+      <div className="max-w-md w-full space-y-4">
         {/* Back Link */}
         <Link
           href="/"
-          className="inline-flex items-center gap-1.5 text-xs text-zinc-400 hover:text-zinc-200 transition-colors"
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#8e8e93] hover:text-white transition-colors"
         >
           <ArrowLeft className="w-4 h-4" />
-          <span>Back to App Dashboard</span>
+          <span>Back to App</span>
         </Link>
 
-        {/* Public Profile Card */}
-        <div className="bg-zinc-900 border border-zinc-800 rounded-3xl p-6 shadow-2xl relative overflow-hidden">
-          <div className="absolute top-0 right-0 w-32 h-32 bg-violet-500/10 rounded-full blur-2xl pointer-events-none" />
-          
-          <div className="flex items-center gap-4">
-            <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-violet-600 to-rose-500 flex items-center justify-center font-bold text-xl text-white shadow-lg shadow-rose-500/20">
-              {currentUser.full_name?.[0] || 'U'}
+        {/* Profile Card */}
+        <div className="bg-[#121214] border border-[#262629] rounded-3xl p-5 space-y-3">
+          <div className="flex items-center gap-3.5">
+            <div className="w-12 h-12 rounded-full bg-[#1c1c1e] border-2 border-[#ff375f] flex items-center justify-center font-bold text-base text-white">
+              {currentUser.full_name?.[0] || username[0].toUpperCase()}
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h1 className="text-xl font-bold text-white">
+                <h1 className="text-lg font-bold text-white tracking-tight">
                   {currentUser.full_name || `@${username}`}
                 </h1>
-                <span className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 flex items-center gap-1">
+                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#30d158]/15 text-[#30d158] border border-[#30d158]/30 flex items-center gap-1">
                   <ShieldCheck className="w-3 h-3" />
                   Shield Active
                 </span>
               </div>
-              <p className="text-xs text-zinc-400 mt-1">
+              <p className="text-xs text-[#8e8e93] mt-0.5">
                 {currentUser.tagline || 'Availability & Commitment Schedule'}
               </p>
             </div>
@@ -113,10 +108,10 @@ function PublicBookingContent() {
         </div>
 
         {/* Date Selector */}
-        <div className="bg-zinc-900/60 border border-zinc-800 rounded-2xl p-4 flex items-center justify-between gap-3">
+        <div className="bg-[#121214] border border-[#262629] rounded-2xl p-3.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <Calendar className="w-4 h-4 text-zinc-400" />
-            <span className="text-xs font-semibold text-zinc-300">Select Date to Check:</span>
+            <Calendar className="w-4 h-4 text-[#8e8e93]" />
+            <span className="text-xs font-semibold text-[#d1d1d6]">Date:</span>
           </div>
           <input
             type="date"
@@ -126,52 +121,48 @@ function PublicBookingContent() {
               setBookingSent(false);
               setConflictWarning(null);
             }}
-            className="bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-1.5 text-xs text-zinc-100 focus:outline-none focus:ring-2 focus:ring-rose-500"
+            className="bg-[#1c1c1e] border border-[#2c2c2e] rounded-xl px-3 py-1.5 text-xs text-white focus:outline-none"
           />
         </div>
 
         {/* Schedule Availability Slots */}
-        <div className="bg-zinc-900/60 border border-zinc-800 rounded-2xl p-5 space-y-4">
+        <div className="bg-[#121214] border border-[#262629] rounded-3xl p-5 space-y-3">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold text-zinc-200 uppercase tracking-wider">
-              Schedule for {new Date(selectedDate).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}
+            <h2 className="text-xs font-bold uppercase tracking-wider text-[#8e8e93]">
+              {new Date(selectedDate).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}
             </h2>
-            <span className="text-xs text-zinc-500 font-mono">
-              Privacy Mode Enabled
+            <span className="text-[10px] text-[#ff375f] font-bold uppercase tracking-wider">
+              Privacy Protected
             </span>
           </div>
 
-          <p className="text-xs text-zinc-400">
-            Committed slots are protected to prevent accidental double-booking. Private event details remain confidential.
-          </p>
-
-          <div className="space-y-2.5">
+          <div className="space-y-2">
             {sortedBusySlots.length === 0 ? (
-              <div className="p-4 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-300 text-xs flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span>Entire day is currently open for proposals.</span>
+              <div className="p-3.5 rounded-2xl bg-[#30d158]/10 border border-[#30d158]/30 text-[#30d158] text-xs flex items-center gap-2 font-medium">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>Entire day is open for proposals.</span>
               </div>
             ) : (
               sortedBusySlots.map((slot, idx) => (
                 <div
                   key={idx}
-                  className="p-3.5 rounded-xl border border-rose-500/30 bg-rose-500/10 flex items-center justify-between gap-3"
+                  className="p-3.5 rounded-2xl bg-[#1c1c1e] border border-[#ff375f]/30 flex items-center justify-between gap-3"
                 >
-                  <div className="flex items-center gap-3">
-                    <div className="w-7 h-7 rounded-lg bg-rose-500/20 border border-rose-500/40 flex items-center justify-center text-rose-400">
-                      <Lock className="w-3.5 h-3.5" />
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-6 h-6 rounded-lg bg-[#ff375f]/20 flex items-center justify-center text-[#ff375f]">
+                      <Lock className="w-3.5 h-3.5 stroke-[2.5]" />
                     </div>
                     <div>
-                      <div className="text-xs font-bold text-rose-200">
+                      <div className="text-xs font-bold text-white">
                         BUSY · COMMITTED SLOT
                       </div>
-                      <div className="text-[11px] text-zinc-400">
-                        Details confidential · Slot unavailable
+                      <div className="text-[10px] text-[#8e8e93]">
+                        Details confidential · Unavailable
                       </div>
                     </div>
                   </div>
 
-                  <div className="text-right text-xs font-mono font-semibold text-rose-300">
+                  <div className="text-xs font-bold text-[#ff375f] font-mono">
                     {formatTimeOnly(slot.start_time)} - {formatTimeOnly(slot.end_time)}
                   </div>
                 </div>
@@ -180,82 +171,74 @@ function PublicBookingContent() {
           </div>
         </div>
 
-        {/* Propose a Slot Form */}
-        <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-5 space-y-4 shadow-xl">
-          <h2 className="text-sm font-bold text-zinc-200 flex items-center gap-2">
-            <Clock className="w-4 h-4 text-violet-400" />
-            Propose a Gathering or Plan
+        {/* Propose a Gathering / Meeting Form */}
+        <div className="bg-[#121214] border border-[#262629] rounded-3xl p-5 space-y-3">
+          <h2 className="text-sm font-bold text-white flex items-center gap-2">
+            <Clock className="w-4 h-4 text-[#0a84ff]" />
+            <span>Propose A Plan</span>
           </h2>
 
           {bookingSent ? (
-            <div className="p-4 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-300 text-xs flex items-center gap-2">
-              <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
+            <div className="p-3.5 rounded-2xl bg-[#30d158]/15 border border-[#30d158]/30 text-[#30d158] text-xs flex items-center gap-2">
+              <CheckCircle2 className="w-5 h-5 shrink-0" />
               <div>
-                <p className="font-bold">Proposal Sent Successfully!</p>
-                <p className="text-[11px] text-zinc-300 mt-0.5">
-                  It has been logged to their dashboard for review. They will get back to you!
+                <p className="font-bold">Proposal Sent!</p>
+                <p className="text-[11px] text-[#d1d1d6] mt-0.5">
+                  Logged directly to their dashboard for review.
                 </p>
               </div>
             </div>
           ) : (
-            <form onSubmit={handleProposeSlot} className="space-y-3.5">
+            <form onSubmit={handleProposeSlot} className="space-y-3">
               {conflictWarning && (
-                <div className="p-3 rounded-xl border border-rose-500/40 bg-rose-500/10 text-rose-300 text-xs flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                <div className="p-3 rounded-xl bg-[#ff375f]/15 border border-[#ff375f]/40 text-[#ff375f] text-xs flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
                   <span>{conflictWarning}</span>
                 </div>
               )}
 
               <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1">
-                  Your Name
-                </label>
+                <label className="block text-[11px] font-semibold text-[#8e8e93] mb-1">Your Name</label>
                 <input
                   type="text"
-                  placeholder="e.g., Alex or Dave"
+                  placeholder="e.g. Alex"
                   value={proposerName}
                   onChange={(e) => setProposerName(e.target.value)}
-                  className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-violet-500"
+                  className="w-full bg-[#1c1c1e] border border-[#2c2c2e] rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-[#8e8e93] focus:outline-none"
                   required
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1">
-                  Plan Description
-                </label>
+                <label className="block text-[11px] font-semibold text-[#8e8e93] mb-1">Plan Description</label>
                 <input
                   type="text"
-                  placeholder="e.g., Coffee catch-up or Basketball run"
+                  placeholder="e.g. Quick coffee catch-up"
                   value={proposedTitle}
                   onChange={(e) => setProposedTitle(e.target.value)}
-                  className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-violet-500"
+                  className="w-full bg-[#1c1c1e] border border-[#2c2c2e] rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-[#8e8e93] focus:outline-none"
                   required
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-xs font-semibold text-zinc-300 mb-1">
-                    Proposed Start Time
-                  </label>
+                  <label className="block text-[11px] font-semibold text-[#8e8e93] mb-1">Start Time</label>
                   <input
                     type="time"
                     value={proposedStart}
                     onChange={(e) => setProposedStart(e.target.value)}
-                    className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-xs text-zinc-100 focus:outline-none focus:ring-2 focus:ring-violet-500"
+                    className="w-full bg-[#1c1c1e] border border-[#2c2c2e] rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none"
                     required
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-zinc-300 mb-1">
-                    Proposed End Time
-                  </label>
+                  <label className="block text-[11px] font-semibold text-[#8e8e93] mb-1">End Time</label>
                   <input
                     type="time"
                     value={proposedEnd}
                     onChange={(e) => setProposedEnd(e.target.value)}
-                    className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-xs text-zinc-100 focus:outline-none focus:ring-2 focus:ring-violet-500"
+                    className="w-full bg-[#1c1c1e] border border-[#2c2c2e] rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none"
                     required
                   />
                 </div>
@@ -263,10 +246,10 @@ function PublicBookingContent() {
 
               <button
                 type="submit"
-                className="w-full py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold flex items-center justify-center gap-2 shadow-lg shadow-violet-600/20 transition-all"
+                className="w-full py-3 rounded-xl bg-[#0a84ff] text-white text-xs font-bold active:scale-98 transition-transform mt-2 flex items-center justify-center gap-1.5"
               >
                 <Send className="w-3.5 h-3.5" />
-                <span>Submit Proposal</span>
+                <span>Send Proposal</span>
               </button>
             </form>
           )}
@@ -280,7 +263,7 @@ export default function PublicBookingPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-zinc-950 flex items-center justify-center text-zinc-500 text-xs">
+        <div className="min-h-screen bg-black flex items-center justify-center text-[#8e8e93] text-xs">
           Loading availability...
         </div>
       }

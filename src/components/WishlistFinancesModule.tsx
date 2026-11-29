@@ -3,15 +3,20 @@
 import React, { useState, useEffect } from 'react';
 import { useSynk } from '@/lib/store';
 import { WishlistItem } from '@/types';
-import { PiggyBank, Clock, Plus, CheckCircle2, ShieldCheck, DollarSign, ExternalLink } from 'lucide-react';
+import { PiggyBank, Clock, Plus, CheckCircle2, ShieldCheck, ExternalLink } from 'lucide-react';
 
 export function WishlistFinancesModule() {
   const { wishlistItems, activeSpaceId, spaces, addWishlistItem, contributeToWishlist } = useSynk();
-  const [showAddModal, setShowAddModal] = useState(false);
+  const [showAddSheet, setShowAddSheet] = useState(false);
   const [title, setTitle] = useState('');
   const [targetAmount, setTargetAmount] = useState('100');
   const [coolingHours, setCoolingHours] = useState('48');
   const [url, setUrl] = useState('');
+  const [now, setNow] = useState<number>(0);
+
+  useEffect(() => {
+    setNow(Date.now());
+  }, []);
 
   const filteredItems = wishlistItems.filter((w) => {
     if (activeSpaceId === 'all') return true;
@@ -41,52 +46,39 @@ export function WishlistFinancesModule() {
     setTitle('');
     setTargetAmount('100');
     setUrl('');
-    setShowAddModal(false);
+    setShowAddSheet(false);
   };
 
-  const [now, setNow] = useState<number>(0);
-
-  useEffect(() => {
-    setNow(Date.now());
-  }, []);
-
   const getCoolingStatus = (item: WishlistItem) => {
-    if (!item.cooling_until) return null;
-    const diff = new Date(item.cooling_until).getTime() - (now || Date.now());
+    if (!item.cooling_until || !now) return null;
+    const diff = new Date(item.cooling_until).getTime() - now;
     if (diff <= 0) {
-      return { cooled: true, label: 'Cooldown Complete (Safe to Buy)' };
+      return { cooled: true, label: 'Cooldown Complete (Safe)' };
     }
     const hoursLeft = Math.ceil(diff / (1000 * 60 * 60));
-    return { cooled: false, label: `${hoursLeft}h Impulse Cooldown Remaining` };
+    return { cooled: false, label: `${hoursLeft}h Impulse Cooldown` };
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-zinc-900/60 border border-zinc-800 p-4 rounded-2xl">
-        <div>
-          <h2 className="text-lg font-bold text-zinc-100 flex items-center gap-2">
-            <PiggyBank className="w-5 h-5 text-indigo-400" />
-            Wishlist & Savings Goals
-          </h2>
-          <p className="text-xs text-zinc-400">
-            Pool funds for date getaways and curb impulse buys with cooldown timers.
-          </p>
-        </div>
-
+    <div className="space-y-4">
+      {/* Action Row */}
+      <div className="flex items-center gap-2">
         <button
-          onClick={() => setShowAddModal(true)}
-          className="flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-lg shadow-indigo-600/20 transition-all"
+          onClick={() => setShowAddSheet(true)}
+          className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-2xl bg-[#0a84ff] active:bg-[#0071e3] text-white text-xs font-bold shadow-sm transition-transform active:scale-98"
         >
-          <Plus className="w-4 h-4" />
-          <span>New Goal / Wish</span>
+          <Plus className="w-4 h-4 stroke-[3]" />
+          <span>New Goal or Wish</span>
         </button>
       </div>
 
-      {/* Wishlist Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      {/* Wishlist Feed */}
+      <div className="space-y-2.5">
         {filteredItems.length === 0 ? (
-          <div className="col-span-full text-center py-12 rounded-2xl border border-dashed border-zinc-800 text-zinc-500 text-xs">
-            No items in this space. Add shared trip pots or personal wishlist goals.
+          <div className="text-center py-14 px-4 rounded-3xl bg-[#121214] border border-[#262629] text-[#8e8e93]">
+            <PiggyBank className="w-8 h-8 mx-auto mb-2 text-[#48484a]" />
+            <p className="text-sm font-semibold text-white">No goals or wishes saved</p>
+            <p className="text-xs mt-1 text-[#8e8e93]">Add a shared trip fund or personal wish.</p>
           </div>
         ) : (
           filteredItems.map((item) => {
@@ -98,92 +90,87 @@ export function WishlistFinancesModule() {
             return (
               <div
                 key={item.id}
-                className="p-4 rounded-2xl border border-zinc-800 bg-zinc-900/80 hover:border-zinc-700 transition-all space-y-4"
+                className="bg-[#121214] border border-[#262629] rounded-2xl p-4 space-y-3"
               >
                 <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <h3 className="text-base font-bold text-zinc-100 flex items-center gap-2">
+                  <div className="min-w-0">
+                    <h3 className="text-base font-bold text-white tracking-tight truncate flex items-center gap-1.5">
                       {item.title}
                       {item.url && (
                         <a
                           href={item.url}
                           target="_blank"
                           rel="noreferrer"
-                          className="text-zinc-500 hover:text-indigo-400 transition-colors"
+                          className="text-[#8e8e93] hover:text-[#0a84ff]"
                         >
                           <ExternalLink className="w-3.5 h-3.5" />
                         </a>
                       )}
                     </h3>
-
-                    <div className="text-xs text-zinc-400 mt-1">
-                      <span className="font-semibold text-zinc-200">
-                        ${item.current_amount}
-                      </span>
-                      {' of '}
-                      <span>${item.target_amount}</span>
+                    <div className="text-xs text-[#8e8e93] mt-0.5">
+                      <span className="font-bold text-white">${item.current_amount}</span> of ${item.target_amount}
                     </div>
                   </div>
 
                   {item.is_purchased ? (
-                    <span className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 flex items-center gap-1">
+                    <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#30d158]/15 text-[#30d158] border border-[#30d158]/30 flex items-center gap-1">
                       <CheckCircle2 className="w-3 h-3" />
                       Funded
                     </span>
                   ) : (
-                    <span className="text-xs font-bold text-indigo-400 font-mono">
+                    <span className="text-xs font-bold text-[#0a84ff] font-mono">
                       {progress}%
                     </span>
                   )}
                 </div>
 
                 {/* Progress Bar */}
-                <div className="w-full h-2 rounded-full bg-zinc-800 overflow-hidden">
+                <div className="w-full h-1.5 rounded-full bg-[#2c2c2e] overflow-hidden">
                   <div
-                    className={`h-full transition-all duration-500 ${
-                      item.is_purchased ? 'bg-emerald-500' : 'bg-indigo-500'
+                    className={`h-full transition-all duration-300 ${
+                      item.is_purchased ? 'bg-[#30d158]' : 'bg-[#0a84ff]'
                     }`}
                     style={{ width: `${progress}%` }}
                   />
                 </div>
 
-                {/* Cooling Timer Badge */}
+                {/* Cooling Status */}
                 {cooling && (
                   <div
                     className={`p-2 rounded-xl text-xs flex items-center gap-2 ${
                       cooling.cooled
-                        ? 'bg-emerald-500/10 border border-emerald-500/30 text-emerald-300'
-                        : 'bg-amber-500/10 border border-amber-500/30 text-amber-300'
+                        ? 'bg-[#30d158]/10 text-[#30d158]'
+                        : 'bg-[#ff9500]/10 text-[#ff9500]'
                     }`}
                   >
                     {cooling.cooled ? (
-                      <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                      <ShieldCheck className="w-3.5 h-3.5" />
                     ) : (
-                      <Clock className="w-4 h-4 text-amber-400 animate-pulse" />
+                      <Clock className="w-3.5 h-3.5" />
                     )}
-                    <span>{cooling.label}</span>
+                    <span className="text-[11px] font-medium">{cooling.label}</span>
                   </div>
                 )}
 
-                {/* Action buttons */}
+                {/* Quick Contribute */}
                 {!item.is_purchased && (
-                  <div className="flex items-center gap-2 pt-1 border-t border-zinc-800">
-                    <span className="text-xs text-zinc-500">Quick Contribute:</span>
+                  <div className="flex items-center gap-1.5 pt-1 border-t border-[#262629]">
+                    <span className="text-[11px] text-[#8e8e93]">Add:</span>
                     <button
                       onClick={() => contributeToWishlist(item.id, 20)}
-                      className="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-medium transition-colors"
+                      className="px-2.5 py-1 rounded-lg bg-[#1c1c1e] text-white text-xs font-semibold active:bg-[#2c2c2e]"
                     >
                       +$20
                     </button>
                     <button
                       onClick={() => contributeToWishlist(item.id, 50)}
-                      className="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-medium transition-colors"
+                      className="px-2.5 py-1 rounded-lg bg-[#1c1c1e] text-white text-xs font-semibold active:bg-[#2c2c2e]"
                     >
                       +$50
                     </button>
                     <button
                       onClick={() => contributeToWishlist(item.id, item.target_amount - item.current_amount)}
-                      className="px-2.5 py-1 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 border border-indigo-500/30 text-xs font-medium ml-auto transition-colors"
+                      className="px-2.5 py-1 rounded-lg bg-[#0a84ff]/15 text-[#0a84ff] text-xs font-semibold ml-auto active:bg-[#0a84ff]/25"
                     >
                       Fund Remaining
                     </button>
@@ -195,91 +182,81 @@ export function WishlistFinancesModule() {
         )}
       </div>
 
-      {/* ADD GOAL MODAL */}
-      {showAddModal && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-zinc-900 border border-zinc-800 rounded-2xl max-w-md w-full p-6 shadow-2xl text-zinc-100">
-            <h3 className="text-lg font-bold mb-1 flex items-center gap-2">
-              <PiggyBank className="w-5 h-5 text-indigo-400" />
-              Add Savings Goal or Wish
-            </h3>
-            <p className="text-xs text-zinc-400 mb-4">
-              Set a target budget and an optional cooling period.
-            </p>
+      {/* ADD GOAL SHEET */}
+      {showAddSheet && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex flex-col justify-end">
+          <div className="absolute inset-0" onClick={() => setShowAddSheet(false)} />
 
-            <form onSubmit={handleAddSubmit} className="space-y-4">
+          <div className="relative bg-[#1c1c1e] border-t border-[#2c2c2e] rounded-t-3xl p-5 pb-safe max-w-md w-full mx-auto shadow-2xl space-y-4">
+            <div className="w-10 h-1 rounded-full bg-[#3a3a3c] mx-auto -mt-1 mb-2" />
+
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-white tracking-tight">Add Wish / Goal</h3>
+              <button
+                type="button"
+                onClick={() => setShowAddSheet(false)}
+                className="text-xs font-semibold text-[#8e8e93]"
+              >
+                Cancel
+              </button>
+            </div>
+
+            <form onSubmit={handleAddSubmit} className="space-y-3 pt-1">
               <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1">
-                  Item or Goal Name
-                </label>
+                <label className="block text-[11px] font-semibold text-[#8e8e93] mb-1">Name</label>
                 <input
                   type="text"
-                  placeholder="e.g., Weekend Getaway Airbnb"
+                  placeholder="e.g. Weekend Cabin Rental"
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  className="w-full bg-[#2c2c2e] border border-[#3a3a3c] rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-[#8e8e93] focus:outline-none"
                   required
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-xs font-semibold text-zinc-300 mb-1">
-                    Target Budget ($)
-                  </label>
+                  <label className="block text-[11px] font-semibold text-[#8e8e93] mb-1">Target Budget ($)</label>
                   <input
                     type="number"
                     value={targetAmount}
                     onChange={(e) => setTargetAmount(e.target.value)}
-                    className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-xs text-zinc-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    className="w-full bg-[#2c2c2e] border border-[#3a3a3c] rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none"
                     required
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-zinc-300 mb-1">
-                    Cooldown (Hours)
-                  </label>
+                  <label className="block text-[11px] font-semibold text-[#8e8e93] mb-1">Cooldown</label>
                   <select
                     value={coolingHours}
                     onChange={(e) => setCoolingHours(e.target.value)}
-                    className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-xs text-zinc-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    className="w-full bg-[#2c2c2e] border border-[#3a3a3c] rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none"
                   >
-                    <option value="0">No Cooldown (Direct)</option>
+                    <option value="0">No Cooldown</option>
                     <option value="24">24 Hours</option>
-                    <option value="48">48 Hours (Recommended)</option>
+                    <option value="48">48 Hours</option>
                     <option value="72">72 Hours</option>
                   </select>
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1">
-                  Product Link (Optional)
-                </label>
+                <label className="block text-[11px] font-semibold text-[#8e8e93] mb-1">Product Link (Optional)</label>
                 <input
                   type="url"
                   placeholder="https://..."
                   value={url}
                   onChange={(e) => setUrl(e.target.value)}
-                  className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  className="w-full bg-[#2c2c2e] border border-[#3a3a3c] rounded-xl px-3.5 py-2 text-xs text-white placeholder-[#8e8e93] focus:outline-none"
                 />
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-zinc-800">
-                <button
-                  type="button"
-                  onClick={() => setShowAddModal(false)}
-                  className="px-4 py-2 rounded-lg text-xs font-medium text-zinc-400 hover:text-zinc-200"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white transition-colors"
-                >
-                  Save Goal
-                </button>
-              </div>
+              <button
+                type="submit"
+                className="w-full py-3 rounded-xl bg-[#0a84ff] text-white text-xs font-bold active:scale-98 transition-transform mt-2"
+              >
+                Save Goal
+              </button>
             </form>
           </div>
         </div>

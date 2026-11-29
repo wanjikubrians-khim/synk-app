@@ -7,7 +7,7 @@ import { Utensils, ChefHat, Plus, Trash2, Calendar, ShoppingBag } from 'lucide-r
 
 export function MealPlannerModule() {
   const { mealPlans, activeSpaceId, spaces, addMealPlan, deleteMealPlan, addRestockItem } = useSynk();
-  const [showAddModal, setShowAddModal] = useState(false);
+  const [showAddSheet, setShowAddSheet] = useState(false);
   const [planDate, setPlanDate] = useState('2026-11-29');
   const [mealType, setMealType] = useState<MealPlan['meal_type']>('dinner');
   const [title, setTitle] = useState('');
@@ -36,7 +36,7 @@ export function MealPlannerModule() {
     });
     setTitle('');
     setNotes('');
-    setShowAddModal(false);
+    setShowAddSheet(false);
   };
 
   const handlePushToRestock = (meal: MealPlan) => {
@@ -54,40 +54,32 @@ export function MealPlannerModule() {
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-zinc-900/60 border border-zinc-800 p-4 rounded-2xl">
-        <div>
-          <h2 className="text-lg font-bold text-zinc-100 flex items-center gap-2">
-            <Utensils className="w-5 h-5 text-amber-500" />
-            Meal Prep & Dinner Board
-          </h2>
-          <p className="text-xs text-zinc-400">
-            Plan dinners together or batch-cook solo lunches for the week.
-          </p>
-        </div>
-
+    <div className="space-y-4">
+      {/* Action Row */}
+      <div className="flex items-center gap-2">
         <button
-          onClick={() => setShowAddModal(true)}
-          className="flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold shadow-lg shadow-amber-600/20 transition-all"
+          onClick={() => setShowAddSheet(true)}
+          className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-2xl bg-[#ffd60a] active:bg-[#e6c008] text-black text-xs font-bold shadow-sm transition-transform active:scale-98"
         >
-          <Plus className="w-4 h-4" />
-          <span>Plan Meal</span>
+          <Plus className="w-4 h-4 stroke-[3]" />
+          <span>Plan A Meal</span>
         </button>
       </div>
 
       {pushedMessage && (
-        <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs font-medium flex items-center gap-2">
+        <div className="p-3 rounded-2xl bg-[#30d158]/15 border border-[#30d158]/30 text-[#30d158] text-xs font-semibold flex items-center gap-2">
           <ShoppingBag className="w-4 h-4" />
           <span>{pushedMessage}</span>
         </div>
       )}
 
-      {/* Meals Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+      {/* Meals Feed */}
+      <div className="space-y-2.5">
         {sortedMeals.length === 0 ? (
-          <div className="col-span-full text-center py-12 rounded-2xl border border-dashed border-zinc-800 text-zinc-500 text-xs">
-            <ChefHat className="w-8 h-8 mx-auto mb-2 opacity-40 text-zinc-400" />
-            No meals planned. Add dinners, cook dates, or meal prep batches.
+          <div className="text-center py-14 px-4 rounded-3xl bg-[#121214] border border-[#262629] text-[#8e8e93]">
+            <ChefHat className="w-8 h-8 mx-auto mb-2 text-[#48484a]" />
+            <p className="text-sm font-semibold text-white">No meals planned</p>
+            <p className="text-xs mt-1 text-[#8e8e93]">Plan dinners or batch preps for the week.</p>
           </div>
         ) : (
           sortedMeals.map((meal) => {
@@ -101,51 +93,51 @@ export function MealPlannerModule() {
             return (
               <div
                 key={meal.id}
-                className="p-4 rounded-2xl border border-zinc-800 bg-zinc-900/80 hover:border-zinc-700 transition-all space-y-3"
+                className="bg-[#121214] border border-[#262629] rounded-2xl p-4 space-y-3"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="space-y-1">
                     <div className="flex items-center gap-2">
-                      <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-400 border border-amber-500/20 uppercase tracking-wider font-mono">
+                      <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#ffd60a]/15 text-[#ffd60a] border border-[#ffd60a]/30">
                         {meal.meal_type}
                       </span>
-                      <span className="text-xs text-zinc-400 flex items-center gap-1">
+                      <span className="text-xs text-[#8e8e93] flex items-center gap-1">
                         <Calendar className="w-3.5 h-3.5" />
                         {dateLabel}
                       </span>
                     </div>
-                    <h3 className="text-base font-bold text-zinc-100">{meal.title}</h3>
+                    <h3 className="text-base font-bold text-white tracking-tight">{meal.title}</h3>
                   </div>
 
                   <button
                     onClick={() => deleteMealPlan(meal.id)}
-                    className="p-1 rounded text-zinc-500 hover:text-rose-400"
-                    title="Remove meal"
+                    className="p-1 rounded text-[#8e8e93] hover:text-[#ff453a]"
+                    title="Remove"
                   >
-                    <Trash2 className="w-4 h-4" />
+                    <Trash2 className="w-3.5 h-3.5" />
                   </button>
                 </div>
 
                 {meal.notes && (
-                  <p className="text-xs text-zinc-400 italic bg-zinc-950/60 p-2.5 rounded-lg border border-zinc-800/80">
+                  <p className="text-xs text-[#aeaeb2] bg-[#1c1c1e] p-2.5 rounded-xl leading-relaxed">
                     {meal.notes}
                   </p>
                 )}
 
                 {/* Quick Add Ingredient to Grocery Restock */}
-                <div className="pt-2 border-t border-zinc-800/80 flex items-center gap-2">
+                <div className="pt-2 border-t border-[#262629] flex items-center gap-2">
                   <input
                     type="text"
-                    placeholder="Add missing ingredient..."
+                    placeholder="Missing ingredient..."
                     value={ingredientToPush}
                     onChange={(e) => setIngredientToPush(e.target.value)}
-                    className="flex-1 bg-zinc-950 border border-zinc-800 rounded-lg px-2.5 py-1 text-xs text-zinc-200 placeholder-zinc-600 focus:outline-none focus:ring-1 focus:ring-amber-500"
+                    className="flex-1 bg-[#1c1c1e] border border-[#2c2c2e] rounded-xl px-3 py-1.5 text-xs text-white placeholder-[#8e8e93] focus:outline-none"
                   />
                   <button
                     onClick={() => handlePushToRestock(meal)}
-                    className="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-medium flex items-center gap-1 transition-colors"
+                    className="px-3 py-1.5 rounded-xl bg-[#2c2c2e] active:bg-[#3a3a3c] text-white text-xs font-semibold flex items-center gap-1 shrink-0"
                   >
-                    <ShoppingBag className="w-3 h-3" />
+                    <ShoppingBag className="w-3.5 h-3.5 text-[#30d158]" />
                     <span>To Restock</span>
                   </button>
                 </div>
@@ -155,54 +147,55 @@ export function MealPlannerModule() {
         )}
       </div>
 
-      {/* ADD MEAL MODAL */}
-      {showAddModal && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-zinc-900 border border-zinc-800 rounded-2xl max-w-md w-full p-6 shadow-2xl text-zinc-100">
-            <h3 className="text-lg font-bold mb-1 flex items-center gap-2">
-              <Utensils className="w-5 h-5 text-amber-500" />
-              Plan A Meal
-            </h3>
-            <p className="text-xs text-zinc-400 mb-4">
-              Schedule cooking sessions or date dinners.
-            </p>
+      {/* ADD MEAL SHEET */}
+      {showAddSheet && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex flex-col justify-end">
+          <div className="absolute inset-0" onClick={() => setShowAddSheet(false)} />
 
-            <form onSubmit={handleAddSubmit} className="space-y-4">
+          <div className="relative bg-[#1c1c1e] border-t border-[#2c2c2e] rounded-t-3xl p-5 pb-safe max-w-md w-full mx-auto shadow-2xl space-y-4">
+            <div className="w-10 h-1 rounded-full bg-[#3a3a3c] mx-auto -mt-1 mb-2" />
+
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-white tracking-tight">Plan A Meal</h3>
+              <button
+                type="button"
+                onClick={() => setShowAddSheet(false)}
+                className="text-xs font-semibold text-[#8e8e93]"
+              >
+                Cancel
+              </button>
+            </div>
+
+            <form onSubmit={handleAddSubmit} className="space-y-3 pt-1">
               <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1">
-                  Dish or Dinner Title
-                </label>
+                <label className="block text-[11px] font-semibold text-[#8e8e93] mb-1">Dish Name</label>
                 <input
                   type="text"
-                  placeholder="e.g., Homemade Gnocchi & Brown Butter Sage"
+                  placeholder="e.g. Handmade Pasta Night"
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                  className="w-full bg-[#2c2c2e] border border-[#3a3a3c] rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-[#8e8e93] focus:outline-none"
                   required
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-xs font-semibold text-zinc-300 mb-1">
-                    Date
-                  </label>
+                  <label className="block text-[11px] font-semibold text-[#8e8e93] mb-1">Date</label>
                   <input
                     type="date"
                     value={planDate}
                     onChange={(e) => setPlanDate(e.target.value)}
-                    className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-xs text-zinc-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                    className="w-full bg-[#2c2c2e] border border-[#3a3a3c] rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none"
                     required
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-zinc-300 mb-1">
-                    Meal Type
-                  </label>
+                  <label className="block text-[11px] font-semibold text-[#8e8e93] mb-1">Meal Type</label>
                   <select
                     value={mealType}
                     onChange={(e) => setMealType(e.target.value as MealPlan['meal_type'])}
-                    className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-xs text-zinc-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                    className="w-full bg-[#2c2c2e] border border-[#3a3a3c] rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none"
                   >
                     <option value="dinner">Dinner</option>
                     <option value="lunch">Lunch</option>
@@ -214,33 +207,22 @@ export function MealPlannerModule() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1">
-                  Recipe Notes / Prep Instructions
-                </label>
+                <label className="block text-[11px] font-semibold text-[#8e8e93] mb-1">Notes / Recipe</label>
                 <textarea
-                  rows={3}
-                  placeholder="e.g., Marinate meat overnight. Need to buy ricotta."
+                  rows={2}
+                  placeholder="e.g. Pick up parmesan cheese beforehand"
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                  className="w-full bg-[#2c2c2e] border border-[#3a3a3c] rounded-xl px-3.5 py-2 text-xs text-white placeholder-[#8e8e93] focus:outline-none"
                 />
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-zinc-800">
-                <button
-                  type="button"
-                  onClick={() => setShowAddModal(false)}
-                  className="px-4 py-2 rounded-lg text-xs font-medium text-zinc-400 hover:text-zinc-200"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 rounded-lg text-xs font-semibold bg-amber-600 hover:bg-amber-500 text-white transition-colors"
-                >
-                  Save Meal
-                </button>
-              </div>
+              <button
+                type="submit"
+                className="w-full py-3 rounded-xl bg-[#ffd60a] text-black text-xs font-bold active:scale-98 transition-transform mt-2"
+              >
+                Save Meal
+              </button>
             </form>
           </div>
         </div>
