@@ -10,7 +10,12 @@ import {
   Check, 
   RotateCcw,
   Sparkles,
-  MessageCircle
+  MessageCircle,
+  Laugh,
+  Smile,
+  Meh,
+  Frown,
+  Activity
 } from 'lucide-react';
 import { createWhatsAppShareUrl, formatRestockWhatsAppMessage } from '@/lib/whatsapp';
 
@@ -35,11 +40,6 @@ export function RestockModule() {
     addRestockItem 
   } = useSynk();
 
-  const handleShareWhatsAppGroceries = () => {
-    const text = formatRestockWhatsAppMessage(restockItems, activeSpace?.name || 'Our Home');
-    window.open(createWhatsAppShareUrl(text), '_blank');
-  };
-
   const [supermarketMode, setSupermarketMode] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [showAddSheet, setShowAddSheet] = useState(false);
@@ -48,6 +48,27 @@ export function RestockModule() {
   const [quantity, setQuantity] = useState('1');
   const [targetSpaceId, setTargetSpaceId] = useState(activeSpaceId !== 'all' ? activeSpaceId : spaces[0]?.id || '');
 
+  // Active category helper
+  const activeCategoryObj = CATEGORIES.find((c) => c.key === selectedCategory);
+  const activeAddLabel = activeCategoryObj ? activeCategoryObj.label : 'Item';
+
+  // Open add sheet automatically defaulting to active tab category
+  const handleOpenAddSheet = () => {
+    if (selectedCategory !== 'all') {
+      setCategory(selectedCategory as RestockCategory);
+    }
+    setShowAddSheet(true);
+  };
+
+  // Switch tab and automatically align add form category
+  const handleSelectTab = (catKey: string) => {
+    setSelectedCategory(catKey);
+    if (catKey !== 'all') {
+      setCategory(catKey as RestockCategory);
+    }
+  };
+
+  // Filtered items for current view
   const filteredItems = restockItems.filter((item) => {
     const spaceMatches = activeSpaceId === 'all' || item.space_id === activeSpaceId;
     const categoryMatches = selectedCategory === 'all' || item.category === selectedCategory;
@@ -58,14 +79,96 @@ export function RestockModule() {
   const regularItems = filteredItems.filter((i) => !i.is_low && !i.is_completed);
   const completedItems = filteredItems.filter((i) => i.is_completed);
 
+  // ==========================================
+  // Restock Health Status & Fun Animated State
+  // ==========================================
+  const allSpaceItems = restockItems.filter(
+    (item) => activeSpaceId === 'all' || item.space_id === activeSpaceId
+  );
+  const totalItemsCount = allSpaceItems.length;
+  const lowItemsCount = allSpaceItems.filter((i) => i.is_low && !i.is_completed).length;
+  const stockedItemsCount = Math.max(0, totalItemsCount - lowItemsCount);
+  const healthPercent = totalItemsCount === 0 
+    ? 100 
+    : Math.round((stockedItemsCount / totalItemsCount) * 100);
+
+  const getHealthDetails = () => {
+    if (totalItemsCount === 0) {
+      return {
+        icon: Sparkles,
+        iconAnim: 'animate-pulse',
+        status: 'Pantry Pristine',
+        funnySubtext: 'Zero clutter! Ready to restock like a chef.',
+        barColor: 'bg-[#00BA88]',
+        textClass: 'text-[#00BA88]',
+        bgClass: 'bg-[#E6F8F3]',
+        badgeBg: 'bg-[#E6F8F3]',
+      };
+    }
+    if (healthPercent === 100) {
+      return {
+        icon: Laugh,
+        iconAnim: 'animate-bounce',
+        status: 'Pantry Thriving',
+        funnySubtext: 'Feast mode fully active! Not a single staple missing.',
+        barColor: 'bg-[#00BA88]',
+        textClass: 'text-[#00BA88]',
+        bgClass: 'bg-[#E6F8F3]',
+        badgeBg: 'bg-[#E6F8F3]',
+      };
+    }
+    if (healthPercent >= 70) {
+      return {
+        icon: Smile,
+        iconAnim: 'animate-pulse',
+        status: 'Well Stocked',
+        funnySubtext: `${lowItemsCount} needed • Still eating well, no survival mode yet!`,
+        barColor: 'bg-[#00BA88]',
+        textClass: 'text-[#00BA88]',
+        bgClass: 'bg-[#E6F8F3]',
+        badgeBg: 'bg-[#E6F8F3]',
+      };
+    }
+    if (healthPercent >= 40) {
+      return {
+        icon: Meh,
+        iconAnim: 'animate-pulse',
+        status: 'Getting Lean',
+        funnySubtext: `${lowItemsCount} items missing • Reaching into the back of the pantry!`,
+        barColor: 'bg-[#F59E0B]',
+        textClass: 'text-[#F59E0B]',
+        bgClass: 'bg-[#FEF3C7]',
+        badgeBg: 'bg-[#FEF3C7]',
+      };
+    }
+    return {
+      icon: Frown,
+      iconAnim: 'animate-bounce',
+      status: 'Pantry in Crisis!',
+      funnySubtext: `Emergency: ${lowItemsCount} essentials low • Supermarket run needed ASAP!`,
+      barColor: 'bg-[#FF3B69]',
+      textClass: 'text-[#FF3B69]',
+      bgClass: 'bg-[#FFF0F4]',
+      badgeBg: 'bg-[#FFF0F4]',
+    };
+  };
+
+  const healthConfig = getHealthDetails();
+  const HealthIcon = healthConfig.icon;
+
+  const handleShareWhatsAppGroceries = () => {
+    const text = formatRestockWhatsAppMessage(restockItems, activeSpace?.name || 'Our Home');
+    window.open(createWhatsAppShareUrl(text), '_blank');
+  };
+
   const handleAddSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name) return;
+    if (!name.trim()) return;
     addRestockItem({
       space_id: targetSpaceId || spaces[0]?.id || '',
-      name,
+      name: name.trim(),
       category,
-      quantity,
+      quantity: quantity.trim() || undefined,
       is_low: true,
       is_completed: false,
     });
@@ -75,7 +178,7 @@ export function RestockModule() {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {/* Top Header & Serene Actions */}
       <div className="flex items-center justify-between">
         <div>
@@ -110,41 +213,88 @@ export function RestockModule() {
             </button>
           )}
 
+          {/* Automatic Add Button matching current active tab */}
           <button
-            onClick={() => setShowAddSheet(true)}
+            onClick={handleOpenAddSheet}
             className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#181A1D] text-white text-xs font-bold shadow-soft active:scale-95 transition-transform"
           >
             <Plus className="w-3.5 h-3.5 stroke-[3]" />
-            <span>Add</span>
+            <span>Add {activeAddLabel}</span>
           </button>
+        </div>
+      </div>
+
+      {/* ======================================================== */}
+      {/* RESTOCK HEALTH BAR WITH ANIMATED FUNNY STATUS ICONS      */}
+      {/* ======================================================== */}
+      <div className="bg-white rounded-[26px] p-4 shadow-card border border-black/[0.02] space-y-2.5">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className={`w-9 h-9 rounded-2xl flex items-center justify-center shrink-0 ${healthConfig.bgClass} ${healthConfig.textClass}`}>
+              <HealthIcon className={`w-5 h-5 ${healthConfig.iconAnim}`} />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-black text-[#111315] tracking-tight">
+                  {healthConfig.status}
+                </span>
+                <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full shrink-0 ${healthConfig.badgeBg} ${healthConfig.textClass}`}>
+                  {healthPercent}% Health
+                </span>
+              </div>
+              <p className="text-[11px] text-[#7E8695] font-medium mt-0.5 truncate">
+                {healthConfig.funnySubtext}
+              </p>
+            </div>
+          </div>
+          
+          <div className="text-right shrink-0 pl-2">
+            <span className="text-xs font-mono font-bold text-[#111315]">
+              {stockedItemsCount}/{totalItemsCount}
+            </span>
+            <div className="text-[9px] uppercase tracking-wider text-[#A3AAB8] font-bold">
+              Stocked
+            </div>
+          </div>
+        </div>
+
+        {/* Fluid Porcelain Health Bar */}
+        <div className="w-full h-2 rounded-full bg-[#F4F6F8] overflow-hidden p-0.5">
+          <div
+            className={`h-full rounded-full transition-all duration-700 ease-out ${healthConfig.barColor}`}
+            style={{ width: `${Math.max(healthPercent, 4)}%` }}
+          />
         </div>
       </div>
 
       {/* Horizontal Category Chips */}
       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
         <button
-          onClick={() => setSelectedCategory('all')}
+          onClick={() => handleSelectTab('all')}
           className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all ${
             selectedCategory === 'all'
               ? 'bg-[#181A1D] text-white shadow-sm'
               : 'bg-white text-[#7E8695] border border-black/[0.03] hover:text-[#111315]'
           }`}
         >
-          All ({filteredItems.length})
+          All ({allSpaceItems.length})
         </button>
-        {CATEGORIES.map((cat) => (
-          <button
-            key={cat.key}
-            onClick={() => setSelectedCategory(cat.key)}
-            className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all ${
-              selectedCategory === cat.key
-                ? 'bg-[#181A1D] text-white shadow-sm'
-                : 'bg-white text-[#7E8695] border border-black/[0.03] hover:text-[#111315]'
-            }`}
-          >
-            {cat.label}
-          </button>
-        ))}
+        {CATEGORIES.map((cat) => {
+          const count = allSpaceItems.filter((i) => i.category === cat.key).length;
+          return (
+            <button
+              key={cat.key}
+              onClick={() => handleSelectTab(cat.key)}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all ${
+                selectedCategory === cat.key
+                  ? 'bg-[#181A1D] text-white shadow-sm'
+                  : 'bg-white text-[#7E8695] border border-black/[0.03] hover:text-[#111315]'
+              }`}
+            >
+              {cat.label} {count > 0 ? `(${count})` : ''}
+            </button>
+          );
+        })}
       </div>
 
       {/* Needed This Trip */}
@@ -202,10 +352,12 @@ export function RestockModule() {
         </div>
       )}
 
-      {/* Pantry Items */}
+      {/* In-Stock / Pantry Items */}
       <div className="space-y-2">
         <div className="text-xs font-extrabold text-[#7E8695] uppercase tracking-wider px-1">
-          Pantry & Home Items ({regularItems.length})
+          {selectedCategory === 'all' 
+            ? `Pantry & Home Items (${regularItems.length})` 
+            : `${activeAddLabel} Items (${regularItems.length})`}
         </div>
 
         {regularItems.length === 0 && lowStockItems.length === 0 ? (
@@ -214,17 +366,23 @@ export function RestockModule() {
               <ShoppingBag className="w-6 h-6 stroke-[2]" />
             </div>
             <div>
-              <p className="text-sm font-extrabold text-[#111315]">Your restock list is empty</p>
+              <p className="text-sm font-extrabold text-[#111315]">
+                {selectedCategory === 'all' 
+                  ? 'Your restock list is empty' 
+                  : `No ${activeAddLabel} items yet`}
+              </p>
               <p className="text-xs mt-1 text-[#7E8695] max-w-xs mx-auto">
-                Add groceries, pantry staples, or household items to keep everything in sync before your next supermarket run.
+                {selectedCategory === 'all'
+                  ? 'Add groceries, pantry staples, or household items to keep everything in sync.'
+                  : `Add your first ${activeAddLabel.toLowerCase()} item to keep track of stock levels.`}
               </p>
             </div>
             <button
-              onClick={() => setShowAddSheet(true)}
+              onClick={handleOpenAddSheet}
               className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#181A1D] text-white text-xs font-bold active:scale-95 transition-transform shadow-soft"
             >
               <Plus className="w-3.5 h-3.5 stroke-[3]" />
-              <span>Add First Item</span>
+              <span>Add {activeAddLabel}</span>
             </button>
           </div>
         ) : (
@@ -260,7 +418,7 @@ export function RestockModule() {
                     onClick={() => deleteRestockItem(item.id)}
                     className="p-1 text-[#A3AAB8] hover:text-[#FF3B69]"
                   >
-                    <Trash2 className="w-3 h-3" />
+                    <Trash2 className="w-3.5 h-3.5" />
                   </button>
                 </div>
               </div>
@@ -295,7 +453,7 @@ export function RestockModule() {
         </div>
       )}
 
-      {/* ADD ITEM SHEET (Elevated z-[70] with bottom padding so button is 100% visible) */}
+      {/* ADD ITEM SHEET */}
       {showAddSheet && (
         <div className="fixed inset-0 z-[70] bg-black/50 backdrop-blur-sm flex flex-col justify-end p-4 pb-10">
           <div className="absolute inset-0" onClick={() => setShowAddSheet(false)} />
@@ -304,7 +462,9 @@ export function RestockModule() {
             <div className="w-12 h-1.5 rounded-full bg-[#EAECEF] mx-auto -mt-2 mb-2" />
 
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-[#111315]">Add Restock Item</h3>
+              <h3 className="text-base font-bold text-[#111315]">
+                Add {activeAddLabel} Item
+              </h3>
               <button
                 type="button"
                 onClick={() => setShowAddSheet(false)}
@@ -319,7 +479,17 @@ export function RestockModule() {
                 <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Item Name</label>
                 <input
                   type="text"
-                  placeholder="e.g. Oat Milk Barista Blend"
+                  placeholder={
+                    category === 'pantry' 
+                      ? 'e.g. Olive Oil, Pasta, Basmati Rice' 
+                      : category === 'fridge'
+                      ? 'e.g. Greek Yogurt, Cheddar Cheese'
+                      : category === 'produce'
+                      ? 'e.g. Avocados, Spinach, Lemons'
+                      : category === 'snacks'
+                      ? 'e.g. Dark Chocolate, Popcorn'
+                      : 'e.g. Paper Towels, Dish Soap'
+                  }
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   className="w-full bg-[#F4F6F8] rounded-2xl px-4 py-3 text-xs text-[#111315] placeholder-[#A3AAB8] focus:outline-none"
@@ -333,7 +503,7 @@ export function RestockModule() {
                   <select
                     value={category}
                     onChange={(e) => setCategory(e.target.value as RestockCategory)}
-                    className="w-full bg-[#F4F6F8] rounded-2xl px-3 py-2.5 text-xs text-[#111315] focus:outline-none"
+                    className="w-full bg-[#F4F6F8] rounded-2xl px-3 py-2.5 text-xs text-[#111315] focus:outline-none font-medium"
                   >
                     {CATEGORIES.map((c) => (
                       <option key={c.key} value={c.key}>
@@ -346,7 +516,7 @@ export function RestockModule() {
                   <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Quantity</label>
                   <input
                     type="text"
-                    placeholder="e.g. 2 cartons"
+                    placeholder="e.g. 2 cartons, 500g"
                     value={quantity}
                     onChange={(e) => setQuantity(e.target.value)}
                     className="w-full bg-[#F4F6F8] rounded-2xl px-3 py-2.5 text-xs text-[#111315] focus:outline-none"
@@ -358,7 +528,7 @@ export function RestockModule() {
                 type="submit"
                 className="w-full py-3.5 rounded-full bg-[#181A1D] text-white text-xs font-bold active:scale-98 transition-transform mt-2 shadow-lg"
               >
-                Add to Restock
+                Add to {CATEGORIES.find((c) => c.key === category)?.label || 'Restock'}
               </button>
             </form>
           </div>
