@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { useSynk } from '@/lib/store';
 import { TopBar } from '@/components/TopBar';
 import { BottomTabBar, MobileTab } from '@/components/BottomTabBar';
@@ -8,100 +8,22 @@ import { CommitmentTimeline } from '@/components/CommitmentTimeline';
 import { RestockModule } from '@/components/RestockModule';
 import { MealPlannerModule } from '@/components/MealPlannerModule';
 import { WishlistFinancesModule } from '@/components/WishlistFinancesModule';
-import { 
-  Lock, 
-  Clock, 
-  MapPin, 
-  ShieldCheck, 
-  Copy, 
-  Check, 
-  ExternalLink,
-  Search
-} from 'lucide-react';
+import { ShieldCheck, ExternalLink } from 'lucide-react';
 import Link from 'next/link';
 
 export default function Home() {
-  const { activeSpace, commitments, restockItems, currentUser } = useSynk();
+  const { restockItems, currentUser } = useSynk();
   const [activeTab, setActiveTab] = useState<MobileTab>('dates');
-  const [copiedCode, setCopiedCode] = useState(false);
-  const [now, setNow] = useState<number>(0);
-
-  useEffect(() => {
-    setNow(Date.now());
-  }, []);
-
-  const nextLocked = [...commitments]
-    .filter((c) => c.status === 'locked' && (now === 0 || new Date(c.start_time).getTime() > now))
-    .sort((a, b) => new Date(a.start_time).getTime() - new Date(b.start_time).getTime())[0];
-
-  const getCountdownLabel = (isoDate: string) => {
-    if (!now) return 'upcoming';
-    const diffMs = new Date(isoDate).getTime() - now;
-    const hours = Math.floor(diffMs / (1000 * 60 * 60));
-    if (hours < 24) {
-      return `in ${Math.max(hours, 1)} hour${hours > 1 ? 's' : ''}`;
-    }
-    const days = Math.floor(hours / 24);
-    return `in ${days} day${days > 1 ? 's' : ''}`;
-  };
-
-  const handleCopyInviteCode = (code: string) => {
-    navigator.clipboard.writeText(code);
-    setCopiedCode(true);
-    setTimeout(() => setCopiedCode(false), 2000);
-  };
 
   const lowStockCount = restockItems.filter((i) => i.is_low && !i.is_completed).length;
 
   return (
     <div className="min-h-screen bg-[#F4F6F8] text-[#111315] flex flex-col font-sans selection:bg-[#00BA88]/20">
-      {/* Top Bar with Profile / Space selector */}
+      {/* Top Header */}
       <TopBar />
 
-      {/* Main Screen Content */}
-      <main className="flex-1 max-w-md w-full mx-auto px-5 pt-1 pb-28 space-y-4">
-        {/* HERO DATE SPOTLIGHT (Next Locked Commitment) */}
-        {nextLocked && (
-          <div className="bg-white rounded-[28px] p-4 shadow-card border border-black/[0.03] flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-12 h-12 rounded-2xl bg-[#E6F8F3] text-[#00BA88] flex items-center justify-center shrink-0">
-                <Lock className="w-5 h-5 stroke-[2.5]" />
-              </div>
-              <div className="min-w-0">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-[#00BA88] block">
-                  Next Locked Date
-                </span>
-                <h3 className="text-sm font-extrabold text-[#111315] truncate">
-                  {nextLocked.title}
-                </h3>
-                {nextLocked.location && (
-                  <span className="text-[11px] text-[#7E8695] flex items-center gap-1 truncate">
-                    <MapPin className="w-3 h-3 text-[#A3AAB8] shrink-0" />
-                    <span className="truncate">{nextLocked.location}</span>
-                  </span>
-                )}
-              </div>
-            </div>
-
-            <div className="text-right shrink-0">
-              <span className="text-xs font-extrabold text-[#111315] block">
-                {getCountdownLabel(nextLocked.start_time)}
-              </span>
-              {activeSpace?.invite_code && (
-                <button
-                  onClick={() => handleCopyInviteCode(activeSpace.invite_code!)}
-                  className="mt-1 px-2.5 py-0.5 rounded-full bg-[#F4F6F8] text-[10px] font-mono font-bold text-[#7E8695] hover:text-[#111315] flex items-center gap-1 ml-auto"
-                  title="Copy partner code"
-                >
-                  <span>{copiedCode ? 'Copied' : activeSpace.invite_code}</span>
-                  {copiedCode ? <Check className="w-3 h-3 text-[#00BA88]" /> : <Copy className="w-3 h-3 text-[#A3AAB8]" />}
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* ACTIVE SCREEN CONTENT (Single source of navigation from Bottom Tab Bar) */}
+      {/* Main Single-Tab Viewport */}
+      <main className="flex-1 max-w-md w-full mx-auto px-5 pt-2 pb-28">
         {activeTab === 'dates' && <CommitmentTimeline />}
         {activeTab === 'restock' && <RestockModule />}
         {activeTab === 'meals' && <MealPlannerModule />}
@@ -110,14 +32,14 @@ export default function Home() {
         {/* AVAILABILITY / PRIVACY SHIELD TAB */}
         {activeTab === 'availability' && (
           <div className="space-y-4">
-            <div className="bg-white rounded-[28px] p-6 shadow-card border border-black/[0.03] space-y-3">
+            <div className="bg-white rounded-[32px] p-6 shadow-card border border-black/[0.03] space-y-3">
               <div className="flex items-center gap-3">
                 <div className="w-12 h-12 rounded-2xl bg-[#E6F8F3] flex items-center justify-center text-[#00BA88]">
                   <ShieldCheck className="w-6 h-6 stroke-[2.5]" />
                 </div>
                 <div>
                   <h2 className="text-base font-extrabold text-[#111315] tracking-tight">
-                    Privacy Availability Shield
+                    Availability Shield
                   </h2>
                   <p className="text-xs text-[#7E8695]">
                     Outside parties only see when you are Busy
@@ -125,14 +47,14 @@ export default function Home() {
                 </div>
               </div>
 
-              <p className="text-xs leading-relaxed text-[#7E8695] bg-[#F9FAFB] p-3.5 rounded-2xl">
+              <p className="text-xs leading-relaxed text-[#7E8695] bg-[#F9FAFB] p-4 rounded-2xl">
                 When anyone accesses your booking link, all your locked date nights, workouts, and plans appear simply as <span className="font-bold text-[#111315]">[BUSY · COMMITTED SLOT]</span>. Private notes, event titles, and partner plans remain completely confidential.
               </p>
 
               <div className="pt-1">
                 <Link
                   href={`/book/${currentUser.username}`}
-                  className="w-full py-3.5 rounded-full bg-[#181A1D] text-white text-xs font-bold flex items-center justify-center gap-2 shadow-lg active:scale-98 transition-transform"
+                  className="w-full py-4 rounded-full bg-[#181A1D] text-white text-xs font-bold flex items-center justify-center gap-2 shadow-lg active:scale-98 transition-transform"
                 >
                   <ExternalLink className="w-4 h-4 text-[#00BA88]" />
                   <span>Preview What Others See</span>
@@ -152,7 +74,7 @@ export default function Home() {
         )}
       </main>
 
-      {/* Floating Dark Island Dock Navigation (Exclusively manages tabs) */}
+      {/* Floating Dark Island Dock Navigation */}
       <BottomTabBar
         activeTab={activeTab}
         onTabChange={setActiveTab}

@@ -60,15 +60,24 @@ export function WishlistFinancesModule() {
   };
 
   return (
-    <div className="space-y-4">
-      {/* Action Row */}
-      <div className="flex items-center gap-2">
+    <div className="space-y-5">
+      {/* Top Header & Serene Actions */}
+      <div className="flex items-center justify-between">
+        <div>
+          <h2 className="text-base font-extrabold text-[#111315] tracking-tight">
+            Goals & Wishlist
+          </h2>
+          <p className="text-xs text-[#7E8695] mt-0.5">
+            {filteredItems.length} tracked items
+          </p>
+        </div>
+
         <button
           onClick={() => setShowAddSheet(true)}
-          className="w-full flex items-center justify-center gap-2 py-3.5 px-5 rounded-full bg-[#181A1D] text-white text-xs font-bold shadow-soft transition-transform active:scale-98"
+          className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#181A1D] text-white text-xs font-bold shadow-soft active:scale-95 transition-transform"
         >
-          <Plus className="w-4 h-4 stroke-[3]" />
-          <span>New Goal or Wish</span>
+          <Plus className="w-3.5 h-3.5 stroke-[3]" />
+          <span>Add Goal</span>
         </button>
       </div>
 

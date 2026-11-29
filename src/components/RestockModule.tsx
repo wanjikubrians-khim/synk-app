@@ -75,46 +75,58 @@ export function RestockModule() {
   };
 
   return (
-    <div className="space-y-4">
-      {/* Action Row */}
-      <div className="flex items-center gap-2">
-        <button
-          onClick={() => setShowAddSheet(true)}
-          className="flex-1 flex items-center justify-center gap-2 py-3.5 px-4 rounded-full bg-[#181A1D] text-white text-xs font-bold shadow-soft transition-transform active:scale-98"
-        >
-          <Plus className="w-4 h-4 stroke-[3]" />
-          <span>Add Item</span>
-        </button>
+    <div className="space-y-5">
+      {/* Top Header & Serene Actions */}
+      <div className="flex items-center justify-between">
+        <div>
+          <h2 className="text-base font-extrabold text-[#111315] tracking-tight">
+            Restock & Pantry
+          </h2>
+          <p className="text-xs text-[#7E8695] mt-0.5">
+            {lowStockItems.length > 0 ? `${lowStockItems.length} items needed` : 'All stocked up'}
+          </p>
+        </div>
 
-        <button
-          onClick={handleShareWhatsAppGroceries}
-          className="flex items-center gap-1.5 py-3.5 px-3.5 rounded-full text-xs font-bold shadow-soft bg-[#E6F8F3] text-[#00BA88] border border-[#00BA88]/20 transition-all active:scale-98"
-          title="Share grocery list on WhatsApp"
-        >
-          <MessageCircle className="w-4 h-4" />
-          <span>WhatsApp</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => setSupermarketMode(!supermarketMode)}
+            className={`p-2 rounded-full transition-all active:scale-95 ${
+              supermarketMode
+                ? 'bg-[#00BA88] text-white'
+                : 'bg-white text-[#7E8695] border border-black/[0.03] hover:text-[#111315]'
+            }`}
+            title="Supermarket Aisle Mode"
+          >
+            <Sparkles className="w-4 h-4" />
+          </button>
 
-        <button
-          onClick={() => setSupermarketMode(!supermarketMode)}
-          className={`flex items-center gap-1.5 py-3.5 px-3.5 rounded-full text-xs font-bold shadow-soft border border-black/[0.04] transition-all active:scale-98 ${
-            supermarketMode
-              ? 'bg-[#00BA88] text-white border-transparent'
-              : 'bg-white text-[#111315]'
-          }`}
-        >
-          <Sparkles className="w-4 h-4" />
-          <span>Aisle</span>
-        </button>
+          {restockItems.length > 0 && (
+            <button
+              onClick={handleShareWhatsAppGroceries}
+              className="p-2 rounded-full bg-[#E6F8F3] text-[#00BA88] hover:bg-[#d6f4ea] active:scale-95 transition-all"
+              title="Share grocery list on WhatsApp"
+            >
+              <MessageCircle className="w-4 h-4" />
+            </button>
+          )}
+
+          <button
+            onClick={() => setShowAddSheet(true)}
+            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#181A1D] text-white text-xs font-bold shadow-soft active:scale-95 transition-transform"
+          >
+            <Plus className="w-3.5 h-3.5 stroke-[3]" />
+            <span>Add</span>
+          </button>
+        </div>
       </div>
 
-      {/* Horizontal Category Chips (Reference aesthetic) */}
-      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5">
+      {/* Horizontal Category Chips */}
+      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
         <button
           onClick={() => setSelectedCategory('all')}
-          className={`px-4 py-2 rounded-full text-xs font-bold whitespace-nowrap transition-all ${
+          className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all ${
             selectedCategory === 'all'
-              ? 'bg-[#181A1D] text-white shadow-soft'
+              ? 'bg-[#181A1D] text-white shadow-sm'
               : 'bg-white text-[#7E8695] border border-black/[0.03] hover:text-[#111315]'
           }`}
         >
@@ -124,9 +136,9 @@ export function RestockModule() {
           <button
             key={cat.key}
             onClick={() => setSelectedCategory(cat.key)}
-            className={`px-4 py-2 rounded-full text-xs font-bold whitespace-nowrap transition-all ${
+            className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all ${
               selectedCategory === cat.key
-                ? 'bg-[#181A1D] text-white shadow-soft'
+                ? 'bg-[#181A1D] text-white shadow-sm'
                 : 'bg-white text-[#7E8695] border border-black/[0.03] hover:text-[#111315]'
             }`}
           >

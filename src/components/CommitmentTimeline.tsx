@@ -14,11 +14,9 @@ import {
   Calendar,
   ChevronLeft,
   ChevronRight,
-  Share2,
-  Bell,
   MessageCircle,
-  List,
-  Check
+  Bell,
+  MoreHorizontal
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { createWhatsAppShareUrl, formatCommitmentWhatsAppMessage } from '@/lib/whatsapp';
@@ -45,15 +43,14 @@ export function CommitmentTimeline() {
     toggleCommitmentStatus 
   } = useSynk();
 
-  const [viewMode, setViewMode] = useState<'list' | 'calendar'>('list');
+  const [viewMode, setViewMode] = useState<'schedule' | 'calendar'>('schedule');
   const [selectedCalendarDate, setSelectedCalendarDate] = useState<string>('2026-11-29');
   const [currentMonthDate, setCurrentMonthDate] = useState<Date>(new Date('2026-11-01'));
 
   const [showAddSheet, setShowAddSheet] = useState(false);
+  const [activeActionCommitment, setActiveActionCommitment] = useState<Commitment | null>(null);
   const [conflictWarning, setConflictWarning] = useState<ConflictAlert | null>(null);
   const [pendingCommitment, setPendingCommitment] = useState<Omit<Commitment, 'id' | 'user_id'> | null>(null);
-  const [copiedWhatsAppId, setCopiedWhatsAppId] = useState<string | null>(null);
-  const [notifSentId, setNotifSentId] = useState<string | null>(null);
 
   // Form fields
   const [title, setTitle] = useState('');
@@ -70,7 +67,6 @@ export function CommitmentTimeline() {
     return c.space_id === activeSpaceId;
   });
 
-  // If in calendar mode, further filter or highlight by selectedCalendarDate
   const displayedCommitments = viewMode === 'calendar'
     ? filteredCommitments.filter((c) => c.start_time.startsWith(selectedCalendarDate))
     : filteredCommitments;
@@ -101,7 +97,7 @@ export function CommitmentTimeline() {
     }
 
     try {
-      confetti({ particleCount: 35, spread: 50, origin: { y: 0.85 } });
+      confetti({ particleCount: 30, spread: 45, origin: { y: 0.85 } });
     } catch {}
 
     resetForm();
@@ -111,7 +107,7 @@ export function CommitmentTimeline() {
     if (pendingCommitment) {
       addCommitment(pendingCommitment, true);
       try {
-        confetti({ particleCount: 35, spread: 50, origin: { y: 0.85 } });
+        confetti({ particleCount: 30, spread: 45, origin: { y: 0.85 } });
       } catch {}
       setConflictWarning(null);
       setPendingCommitment(null);
@@ -137,21 +133,20 @@ export function CommitmentTimeline() {
     const text = formatCommitmentWhatsAppMessage(c, activeSpace?.partner_name, isReminder);
     const url = createWhatsAppShareUrl(text);
     window.open(url, '_blank');
-    setCopiedWhatsAppId(c.id);
-    setTimeout(() => setCopiedWhatsAppId(null), 2500);
+    setActiveActionCommitment(null);
   };
 
   const handleScheduleReminder = async (c: Commitment) => {
     const granted = await requestNotificationPermission();
     if (granted) {
       sendLocalNotification(`Reminder: ${c.title}`, {
-        body: `Locked plan coming up at ${new Date(c.start_time).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}.`,
+        body: `Locked plan at ${new Date(c.start_time).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}.`,
       });
-      setNotifSentId(c.id);
-      setTimeout(() => setNotifSentId(null), 2500);
+      alert('Reminder notification set!');
     } else {
       alert('Notification permissions are not enabled in your browser settings.');
     }
+    setActiveActionCommitment(null);
   };
 
   const getDateBadge = (isoString: string) => {
@@ -161,104 +156,154 @@ export function CommitmentTimeline() {
       day: d.getDate(),
       month: d.toLocaleDateString('en-US', { month: 'short' }),
       time: d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
-      dateKey: isoString.split('T')[0],
     };
   };
 
-  // Calendar math for month view
+  // Month navigation
   const year = currentMonthDate.getFullYear();
   const month = currentMonthDate.getMonth();
-  const firstDayOfMonth = new Date(year, month, 1).getDay(); // 0 is Sun
+  const firstDayOfMonth = new Date(year, month, 1).getDay();
   const daysInMonth = new Date(year, month + 1, 0).getDate();
-  const adjustedFirstDay = (firstDayOfMonth + 6) % 7; // Monday = 0
-
-  const handlePrevMonth = () => {
-    setCurrentMonthDate(new Date(year, month - 1, 1));
-  };
-
-  const handleNextMonth = () => {
-    setCurrentMonthDate(new Date(year, month + 1, 1));
-  };
+  const adjustedFirstDay = (firstDayOfMonth + 6) % 7;
 
   return (
-    <div className="space-y-4">
-      {/* Top Action Row & View Mode Toggle */}
-      <div className="flex items-center gap-2">
-        <button
-          onClick={() => setShowAddSheet(true)}
-          className="flex-1 flex items-center justify-center gap-2 py-3.5 px-5 rounded-full bg-[#181A1D] text-white text-xs font-bold shadow-soft transition-transform active:scale-98"
-        >
-          <Plus className="w-4 h-4 stroke-[3]" />
-          <span>Lock In Plan</span>
-        </button>
+    <div className="space-y-6">
+      {/* FEATURED HERO CARD (Directly matching the reference image's signature emerald date card) */}
+      {sortedCommitments.length > 0 && (
+        <div className="relative overflow-hidden bg-white rounded-[32px] p-5 shadow-card border border-black/[0.02]">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-[#7E8695] mb-3 flex items-center justify-between">
+            <span>Next Commitment</span>
+            <span className="text-[#00BA88] font-semibold text-[11px] flex items-center gap-1">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#00BA88] animate-pulse" />
+              Locked In
+            </span>
+          </div>
 
-        <button
-          onClick={handlePickSpontaneous}
-          className="flex items-center justify-center gap-1.5 py-3.5 px-4 rounded-full bg-white text-[#111315] text-xs font-bold shadow-soft border border-black/[0.04] active:scale-98 transition-transform"
-        >
-          <Sparkles className="w-4 h-4 text-[#F59E0B]" />
-          <span>Date Deck</span>
-        </button>
+          <div className="flex items-center gap-4">
+            {/* Emerald Gradient Calendar Block */}
+            <div className="w-16 h-20 rounded-2xl bg-gradient-to-br from-[#00BA88] to-[#008f68] text-white flex flex-col items-center justify-center shrink-0 shadow-sm">
+              <span className="text-[10px] font-bold uppercase tracking-wider opacity-90">
+                {getDateBadge(sortedCommitments[0].start_time).weekday}
+              </span>
+              <span className="text-2xl font-black leading-none my-0.5">
+                {getDateBadge(sortedCommitments[0].start_time).day}
+              </span>
+              <span className="text-[10px] font-bold uppercase tracking-wider opacity-85">
+                {getDateBadge(sortedCommitments[0].start_time).month}
+              </span>
+            </div>
 
-        {/* View Switcher: List vs Calendar */}
-        <div className="flex items-center bg-white p-1 rounded-full shadow-soft border border-black/[0.03]">
+            {/* Details */}
+            <div className="flex-1 min-w-0">
+              <h3 className="text-base font-extrabold text-[#111315] tracking-tight truncate">
+                {sortedCommitments[0].title}
+              </h3>
+              <div className="flex items-center gap-1.5 text-xs text-[#7E8695] mt-1">
+                <Clock className="w-3.5 h-3.5 text-[#A3AAB8] shrink-0" />
+                <span className="font-semibold text-[#111315]">
+                  {getDateBadge(sortedCommitments[0].start_time).time}
+                </span>
+                {sortedCommitments[0].location && (
+                  <>
+                    <span>·</span>
+                    <span className="truncate">{sortedCommitments[0].location}</span>
+                  </>
+                )}
+              </div>
+              <div className="mt-2.5 flex items-center gap-2">
+                <button
+                  onClick={() => setActiveActionCommitment(sortedCommitments[0])}
+                  className="px-3.5 py-1.5 rounded-full bg-[#F4F6F8] text-[#111315] text-[11px] font-bold hover:bg-[#EAECEF] active:scale-95 transition-all"
+                >
+                  Manage Plan
+                </button>
+                <button
+                  onClick={() => handleShareWhatsApp(sortedCommitments[0], false)}
+                  className="px-3 py-1.5 rounded-full bg-[#E6F8F3] text-[#00BA88] text-[11px] font-bold flex items-center gap-1 hover:bg-[#d6f4ea] active:scale-95 transition-all"
+                >
+                  <MessageCircle className="w-3 h-3" />
+                  <span>Invite</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SECTION HEADER & CLEAN ACTIONS */}
+      <div className="flex items-center justify-between pt-1">
+        <div>
+          <h2 className="text-base font-extrabold text-[#111315] tracking-tight">
+            Upcoming Plans
+          </h2>
+          <p className="text-xs text-[#7E8695] mt-0.5">
+            {filteredCommitments.length} scheduled commitments
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {/* Subtle View Toggle */}
+          <div className="flex items-center bg-[#EAECEF]/70 p-1 rounded-full">
+            <button
+              onClick={() => setViewMode('schedule')}
+              className={`px-3 py-1 rounded-full text-xs font-bold transition-all ${
+                viewMode === 'schedule'
+                  ? 'bg-white text-[#111315] shadow-sm'
+                  : 'text-[#7E8695] hover:text-[#111315]'
+              }`}
+            >
+              List
+            </button>
+            <button
+              onClick={() => setViewMode('calendar')}
+              className={`px-3 py-1 rounded-full text-xs font-bold transition-all ${
+                viewMode === 'calendar'
+                  ? 'bg-white text-[#111315] shadow-sm'
+                  : 'text-[#7E8695] hover:text-[#111315]'
+              }`}
+            >
+              Month
+            </button>
+          </div>
+
+          {/* Primary Lock Plan Button */}
           <button
-            onClick={() => setViewMode('list')}
-            className={`p-2 rounded-full transition-all ${
-              viewMode === 'list' ? 'bg-[#181A1D] text-white' : 'text-[#7E8695]'
-            }`}
-            title="List View"
+            onClick={() => setShowAddSheet(true)}
+            className="flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-[#181A1D] text-white text-xs font-bold shadow-soft active:scale-95 transition-transform"
           >
-            <List className="w-4 h-4" />
-          </button>
-          <button
-            onClick={() => setViewMode('calendar')}
-            className={`p-2 rounded-full transition-all ${
-              viewMode === 'calendar' ? 'bg-[#181A1D] text-white' : 'text-[#7E8695]'
-            }`}
-            title="Calendar Month View"
-          >
-            <Calendar className="w-4 h-4" />
+            <Plus className="w-3.5 h-3.5 stroke-[3]" />
+            <span>Lock In</span>
           </button>
         </div>
       </div>
 
-      {/* INTERACTIVE CALENDAR MONTH VIEW */}
+      {/* CALENDAR VIEW */}
       {viewMode === 'calendar' && (
-        <div className="bg-white rounded-[28px] p-5 shadow-card border border-black/[0.03] space-y-3">
-          {/* Calendar Header with Month Navigation */}
+        <div className="bg-white rounded-[32px] p-5 shadow-card border border-black/[0.02] space-y-3">
           <div className="flex items-center justify-between">
             <h4 className="text-sm font-extrabold text-[#111315]">
               {currentMonthDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
             </h4>
             <div className="flex items-center gap-1">
               <button
-                onClick={handlePrevMonth}
-                className="p-1.5 rounded-full bg-[#F4F6F8] text-[#7E8695] hover:text-[#111315] active:scale-90"
+                onClick={() => setCurrentMonthDate(new Date(year, month - 1, 1))}
+                className="p-1.5 rounded-full bg-[#F4F6F8] text-[#7E8695] active:scale-90"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
               <button
-                onClick={handleNextMonth}
-                className="p-1.5 rounded-full bg-[#F4F6F8] text-[#7E8695] hover:text-[#111315] active:scale-90"
+                onClick={() => setCurrentMonthDate(new Date(year, month + 1, 1))}
+                className="p-1.5 rounded-full bg-[#F4F6F8] text-[#7E8695] active:scale-90"
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
             </div>
           </div>
 
-          {/* Weekday Labels (Mon - Sun) */}
           <div className="grid grid-cols-7 text-center text-[10px] font-bold text-[#A3AAB8] uppercase">
-            <span>Mo</span>
-            <span>Tu</span>
-            <span>We</span>
-            <span>Th</span>
-            <span>Fr</span>
-            <span>Sa</span>
-            <span>Su</span>
+            <span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span><span>Su</span>
           </div>
 
-          {/* Days Grid */}
           <div className="grid grid-cols-7 gap-1.5">
             {Array.from({ length: adjustedFirstDay }).map((_, idx) => (
               <div key={`empty-${idx}`} className="h-9" />
@@ -268,11 +313,7 @@ export function CommitmentTimeline() {
               const dayNum = idx + 1;
               const dateString = `${year}-${String(month + 1).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
               const isSelected = selectedCalendarDate === dateString;
-
-              // Check if commitments exist on this day
               const dayPlans = filteredCommitments.filter((c) => c.start_time.startsWith(dateString));
-              const hasLocked = dayPlans.some((c) => c.status === 'locked');
-              const hasSoft = dayPlans.some((c) => c.status === 'soft');
 
               return (
                 <button
@@ -281,31 +322,21 @@ export function CommitmentTimeline() {
                   className={`h-9 rounded-2xl flex flex-col items-center justify-center relative transition-all active:scale-95 ${
                     isSelected
                       ? 'bg-[#181A1D] text-white font-bold shadow-sm'
-                      : 'bg-[#F9FAFB] text-[#111315] hover:bg-[#F4F6F8] font-semibold text-xs'
+                      : 'bg-[#F9FAFB] text-[#111315] hover:bg-[#F4F6F8] text-xs font-semibold'
                   }`}
                 >
-                  <span className="text-xs">{dayNum}</span>
-                  {/* Indicator Dot */}
+                  <span>{dayNum}</span>
                   {dayPlans.length > 0 && (
-                    <span
-                      className={`w-1.5 h-1.5 rounded-full mt-0.5 ${
-                        isSelected
-                          ? 'bg-[#00BA88]'
-                          : hasLocked
-                          ? 'bg-[#00BA88]'
-                          : 'bg-[#F59E0B]'
-                      }`}
-                    />
+                    <span className="w-1.5 h-1.5 rounded-full mt-0.5 bg-[#00BA88]" />
                   )}
                 </button>
               );
             })}
           </div>
 
-          {/* Selected Date Summary & Filter Pill */}
           <div className="pt-2 border-t border-[#F4F6F8] flex items-center justify-between text-xs">
             <span className="text-[#7E8695]">
-              Viewing: <span className="font-bold text-[#111315]">{selectedCalendarDate}</span>
+              Selected: <span className="font-bold text-[#111315]">{selectedCalendarDate}</span>
             </span>
             <button
               onClick={() => {
@@ -315,44 +346,31 @@ export function CommitmentTimeline() {
               }}
               className="text-[#00BA88] font-bold text-xs hover:underline"
             >
-              + Add for this day
+              + Add for date
             </button>
           </div>
         </div>
       )}
 
-      {/* Section Header */}
-      <div className="flex items-center justify-between px-1 pt-1">
-        <h3 className="text-sm font-extrabold text-[#111315] tracking-tight">
-          {viewMode === 'calendar' ? `Plans on ${selectedCalendarDate}` : 'Upcoming commitments'}
-        </h3>
-        <span className="text-xs font-semibold text-[#00BA88]">
-          {sortedCommitments.length} Active
-        </span>
-      </div>
-
-      {/* Commitments Cards */}
+      {/* COMMITMENTS LIST (Clean, calm, airy) */}
       <div className="space-y-3">
         {sortedCommitments.length === 0 ? (
-          <div className="text-center py-12 px-5 rounded-[32px] bg-white shadow-soft border border-black/[0.03] text-[#7E8695] space-y-3">
-            <Calendar className="w-9 h-9 mx-auto text-[#A3AAB8]" />
+          <div className="text-center py-12 px-5 rounded-[32px] bg-white shadow-card border border-black/[0.02] text-[#7E8695] space-y-3">
+            <Calendar className="w-8 h-8 mx-auto text-[#A3AAB8]" />
             <div>
-              <p className="text-sm font-bold text-[#111315]">No plans scheduled</p>
+              <p className="text-sm font-bold text-[#111315]">No commitments in this space</p>
               <p className="text-xs mt-1 text-[#7E8695]">
                 {activeSpace?.space_type === 'couple'
-                  ? 'Lock in your next date night with your partner.'
-                  : 'Add a solo routine or switch to your couple space to see shared dates.'}
+                  ? 'Plan a date night with your partner.'
+                  : 'Switch to your couple space to view shared dates.'}
               </p>
             </div>
             {activeSpaceId !== 'space-couple' && (
               <button
                 onClick={() => {
                   const coupleSpace = spaces.find((s) => s.space_type === 'couple');
-                  if (coupleSpace) {
-                    setActiveSpaceId(coupleSpace.id);
-                  } else {
-                    setActiveSpaceId('all');
-                  }
+                  if (coupleSpace) setActiveSpaceId(coupleSpace.id);
+                  else setActiveSpaceId('all');
                 }}
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#E6F8F3] text-[#00BA88] text-xs font-bold active:scale-95 transition-transform"
               >
@@ -361,130 +379,154 @@ export function CommitmentTimeline() {
             )}
           </div>
         ) : (
-          sortedCommitments.map((c, index) => {
+          /* Skip the first one if schedule view, since it is highlighted in the Hero Card, or show all in calendar mode */
+          (viewMode === 'calendar' ? sortedCommitments : sortedCommitments.slice(1)).map((c) => {
             const dateBadge = getDateBadge(c.start_time);
-            const space = spaces.find((s) => s.id === c.space_id);
             const isLocked = c.status === 'locked';
 
             return (
               <div
                 key={c.id}
-                className="bg-white rounded-[28px] p-4 shadow-card border border-black/[0.03] transition-all hover:shadow-soft"
+                className="bg-white rounded-[26px] p-4 shadow-card border border-black/[0.015] flex items-center justify-between gap-3 transition-transform active:scale-[0.99]"
               >
-                <div className="flex items-start gap-3.5">
-                  {/* Left: Emerald/Mint Date Squircle */}
+                {/* Left: Clean Date Tile */}
+                <div className="flex items-center gap-3.5 min-w-0">
                   <div
-                    className={`w-14 h-16 rounded-2xl flex flex-col items-center justify-center text-white shrink-0 shadow-sm ${
+                    className={`w-11 h-12 rounded-2xl flex flex-col items-center justify-center shrink-0 shadow-sm ${
                       isLocked
-                        ? index === 0
-                          ? 'bg-gradient-to-b from-[#00BA88] to-[#009b70]'
-                          : 'bg-[#181A1D]'
-                        : 'bg-[#F59E0B]'
+                        ? 'bg-[#181A1D] text-white'
+                        : 'bg-[#FEF3C7] text-[#D97706]'
                     }`}
                   >
-                    <span className="text-[10px] font-bold uppercase tracking-wider opacity-90">
+                    <span className="text-[8px] font-bold uppercase tracking-wider opacity-90">
                       {dateBadge.weekday}
                     </span>
-                    <span className="text-xl font-extrabold leading-none my-0.5">
+                    <span className="text-base font-extrabold leading-tight">
                       {dateBadge.day}
-                    </span>
-                    <span className="text-[10px] font-medium opacity-80">
-                      {dateBadge.month}
                     </span>
                   </div>
 
-                  {/* Center Details */}
-                  <div className="flex-1 min-w-0 space-y-1">
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="text-[11px] font-bold text-[#00BA88] flex items-center gap-1">
-                        <span className="w-1.5 h-1.5 rounded-full bg-[#00BA88]" />
-                        {isLocked ? 'Confirmed' : 'Soft Plan'}
-                      </span>
-
-                      <div className="flex items-center gap-1">
-                        <button
-                          onClick={() => toggleCommitmentStatus(c.id)}
-                          className="text-[10px] font-bold text-[#7E8695] hover:text-[#111315] px-2 py-0.5 rounded-full bg-[#F4F6F8]"
-                        >
-                          {isLocked ? 'Soft' : 'Lock'}
-                        </button>
-                        <button
-                          onClick={() => deleteCommitment(c.id)}
-                          className="p-1 text-[#A3AAB8] hover:text-[#FF3B69]"
-                          title="Remove"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-
-                    <h4 className="text-sm font-extrabold text-[#111315] tracking-tight leading-snug truncate">
+                  {/* Details */}
+                  <div className="min-w-0">
+                    <h4 className="text-sm font-extrabold text-[#111315] tracking-tight truncate">
                       {c.title}
                     </h4>
-
-                    {c.location && (
-                      <p className="text-xs text-[#7E8695] flex items-center gap-1 truncate">
-                        <MapPin className="w-3.5 h-3.5 text-[#00BA88] shrink-0" />
-                        <span className="truncate">{c.location}</span>
-                      </p>
-                    )}
-
-                    {/* Time Pill Container */}
-                    <div className="flex items-center gap-2 pt-1 text-[11px] text-[#7E8695]">
-                      <div className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-[#F4F6F8] font-semibold text-[#111315]">
-                        <Clock className="w-3 h-3 text-[#7E8695]" />
-                        <span>{dateBadge.time}</span>
-                      </div>
-                      <span className="text-[10px] px-2 py-1 rounded-xl bg-[#F4F6F8] text-[#7E8695] font-semibold">
-                        {space?.name || 'Personal'}
-                      </span>
-                    </div>
-
-                    {c.notes && (
-                      <p className="text-[11px] text-[#7E8695] italic bg-[#F9FAFB] p-2 rounded-xl mt-1.5">
-                        {c.notes}
-                      </p>
-                    )}
-
-                    {/* INTERACTIVE ACTIONS: WhatsApp & Reminders */}
-                    <div className="pt-2 mt-2 border-t border-[#F4F6F8] flex items-center gap-2">
-                      {/* WhatsApp Share / Remind */}
-                      <button
-                        onClick={() => handleShareWhatsApp(c, false)}
-                        className="px-2.5 py-1 rounded-full bg-[#E6F8F3] hover:bg-[#d0f4e9] text-[#00BA88] text-[11px] font-bold flex items-center gap-1 active:scale-95 transition-transform"
-                        title="Send invite on WhatsApp"
-                      >
-                        <MessageCircle className="w-3.5 h-3.5" />
-                        <span>{copiedWhatsAppId === c.id ? 'Opening WhatsApp...' : 'WhatsApp Invite'}</span>
-                      </button>
-
-                      <button
-                        onClick={() => handleShareWhatsApp(c, true)}
-                        className="px-2.5 py-1 rounded-full bg-[#F4F6F8] hover:bg-[#EAECEF] text-[#7E8695] text-[11px] font-bold flex items-center gap-1 active:scale-95 transition-transform"
-                        title="Send reminder nudge on WhatsApp"
-                      >
-                        <span>Nudge</span>
-                      </button>
-
-                      {/* Browser Notification Reminder */}
-                      <button
-                        onClick={() => handleScheduleReminder(c)}
-                        className="px-2.5 py-1 rounded-full bg-[#F4F6F8] hover:bg-[#EAECEF] text-[#7E8695] text-[11px] font-bold flex items-center gap-1 ml-auto active:scale-95 transition-transform"
-                        title="Set browser notification reminder"
-                      >
-                        <Bell className="w-3.5 h-3.5" />
-                        <span>{notifSentId === c.id ? 'Reminder Set!' : 'Remind'}</span>
-                      </button>
+                    <div className="flex items-center gap-2 text-[11px] text-[#7E8695] mt-0.5">
+                      <span className="font-semibold text-[#111315]">{dateBadge.time}</span>
+                      {c.location && (
+                        <>
+                          <span>·</span>
+                          <span className="truncate">{c.location}</span>
+                        </>
+                      )}
                     </div>
                   </div>
                 </div>
+
+                {/* Right: Single Calm Action Trigger */}
+                <button
+                  onClick={() => setActiveActionCommitment(c)}
+                  className="p-2 rounded-full text-[#A3AAB8] hover:text-[#111315] hover:bg-[#F4F6F8] shrink-0 active:scale-90 transition-transform"
+                  title="Manage plan"
+                >
+                  <MoreHorizontal className="w-4 h-4" />
+                </button>
               </div>
             );
           })
         )}
       </div>
 
-      {/* CLASH ALERT SHEET (Lifted z-[70] with bottom padding so buttons are NEVER hidden) */}
+      {/* QUIET SPONTANEOUS INSPIRATION PILL */}
+      <div className="bg-[#FFFFFF]/70 border border-black/[0.02] rounded-[24px] p-4 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-8 h-8 rounded-full bg-[#FEF3C7] flex items-center justify-center text-[#D97706] shrink-0">
+            <Sparkles className="w-4 h-4" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-xs font-bold text-[#111315]">Looking for inspiration?</div>
+            <div className="text-[11px] text-[#7E8695] truncate">Pick a spontaneous date idea</div>
+          </div>
+        </div>
+        <button
+          onClick={handlePickSpontaneous}
+          className="px-3 py-1.5 rounded-full bg-white text-[#111315] text-[11px] font-bold shadow-sm border border-black/[0.04] shrink-0 active:scale-95 transition-transform"
+        >
+          Roll Idea
+        </button>
+      </div>
+
+      {/* COMMITMENT ACTION SHEET (Decluttered from every card) */}
+      {activeActionCommitment && (
+        <div className="fixed inset-0 z-[70] bg-black/50 backdrop-blur-sm flex flex-col justify-end p-4 pb-12">
+          <div className="absolute inset-0" onClick={() => setActiveActionCommitment(null)} />
+
+          <div className="relative bg-white rounded-[32px] p-6 max-w-md w-full mx-auto shadow-2xl space-y-4">
+            <div className="w-12 h-1.5 rounded-full bg-[#EAECEF] mx-auto -mt-2 mb-2" />
+
+            <div>
+              <h3 className="text-base font-extrabold text-[#111315]">
+                {activeActionCommitment.title}
+              </h3>
+              <p className="text-xs text-[#7E8695] mt-0.5">
+                {getDateBadge(activeActionCommitment.start_time).weekday}, {getDateBadge(activeActionCommitment.start_time).month} {getDateBadge(activeActionCommitment.start_time).day} at {getDateBadge(activeActionCommitment.start_time).time}
+              </p>
+            </div>
+
+            <div className="space-y-2 pt-1">
+              <button
+                onClick={() => handleShareWhatsApp(activeActionCommitment, false)}
+                className="w-full p-3.5 rounded-2xl bg-[#E6F8F3] text-[#00BA88] font-bold text-xs flex items-center gap-2 active:scale-98 transition-transform"
+              >
+                <MessageCircle className="w-4 h-4" />
+                <span>Send WhatsApp Invite to Partner</span>
+              </button>
+
+              <button
+                onClick={() => handleShareWhatsApp(activeActionCommitment, true)}
+                className="w-full p-3.5 rounded-2xl bg-[#F9FAFB] text-[#111315] font-bold text-xs flex items-center gap-2 hover:bg-[#F4F6F8] active:scale-98 transition-transform"
+              >
+                <MessageCircle className="w-4 h-4 text-[#7E8695]" />
+                <span>Send WhatsApp Reminder Nudge</span>
+              </button>
+
+              <button
+                onClick={() => handleScheduleReminder(activeActionCommitment)}
+                className="w-full p-3.5 rounded-2xl bg-[#F9FAFB] text-[#111315] font-bold text-xs flex items-center gap-2 hover:bg-[#F4F6F8] active:scale-98 transition-transform"
+              >
+                <Bell className="w-4 h-4 text-[#7E8695]" />
+                <span>Set Browser Notification</span>
+              </button>
+
+              <button
+                onClick={() => {
+                  toggleCommitmentStatus(activeActionCommitment.id);
+                  setActiveActionCommitment(null);
+                }}
+                className="w-full p-3.5 rounded-2xl bg-[#F9FAFB] text-[#111315] font-bold text-xs flex items-center justify-between hover:bg-[#F4F6F8]"
+              >
+                <span>Status</span>
+                <span className="text-[#00BA88] uppercase text-[10px] font-mono">
+                  {activeActionCommitment.status === 'locked' ? 'Locked In · Tap to soften' : 'Soft Plan · Tap to lock'}
+                </span>
+              </button>
+
+              <button
+                onClick={() => {
+                  deleteCommitment(activeActionCommitment.id);
+                  setActiveActionCommitment(null);
+                }}
+                className="w-full p-3.5 rounded-2xl bg-[#FFF0F4] text-[#FF3B69] font-bold text-xs flex items-center gap-2 active:scale-98 transition-transform"
+              >
+                <Trash2 className="w-4 h-4" />
+                <span>Remove Plan</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* CLASH ALERT SHEET */}
       {conflictWarning && (
         <div className="fixed inset-0 z-[70] bg-black/50 backdrop-blur-sm flex flex-col justify-end p-4 pb-12">
           <div className="bg-white rounded-[32px] p-6 shadow-2xl max-w-md w-full mx-auto space-y-4 border border-black/[0.04]">
@@ -523,7 +565,7 @@ export function CommitmentTimeline() {
         </div>
       )}
 
-      {/* ADD COMMITMENT SHEET (Lifted z-[70] with bottom padding so buttons are 100% visible) */}
+      {/* ADD COMMITMENT SHEET */}
       {showAddSheet && (
         <div className="fixed inset-0 z-[70] bg-black/50 backdrop-blur-sm flex flex-col justify-end p-4 pb-10">
           <div className="absolute inset-0" onClick={() => setShowAddSheet(false)} />

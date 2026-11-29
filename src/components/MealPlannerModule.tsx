@@ -115,75 +115,63 @@ export function MealPlannerModule() {
   };
 
   return (
-    <div className="space-y-4">
-      {/* Top Action Row */}
-      <div className="flex items-center gap-2">
-        <button
-          onClick={() => setShowAddSheet(true)}
-          className="flex-1 flex items-center justify-center gap-2 py-3.5 px-5 rounded-full bg-[#181A1D] text-white text-xs font-bold shadow-soft transition-transform active:scale-98"
-        >
-          <Plus className="w-4 h-4 stroke-[3]" />
-          <span>Plan A Meal</span>
-        </button>
+    <div className="space-y-5">
+      {/* Top Header & Serene Actions */}
+      <div className="flex items-center justify-between">
+        <div>
+          <h2 className="text-base font-extrabold text-[#111315] tracking-tight">
+            Meal Journal
+          </h2>
+          <p className="text-xs text-[#7E8695] mt-0.5">
+            {sortedMeals.length} planned meals
+          </p>
+        </div>
 
-        {sortedMeals.length > 0 && (
+        <div className="flex items-center gap-2">
+          {sortedMeals.length > 0 && (
+            <button
+              onClick={handleShareMealsWhatsApp}
+              className="p-2 rounded-full bg-[#E6F8F3] text-[#00BA88] hover:bg-[#d4f6eb] active:scale-95 transition-all"
+              title="Share on WhatsApp"
+            >
+              <MessageCircle className="w-4 h-4" />
+            </button>
+          )}
+
           <button
-            onClick={handleShareMealsWhatsApp}
-            className="flex items-center justify-center gap-1.5 py-3.5 px-4 rounded-full bg-[#E6F8F3] text-[#00BA88] text-xs font-bold shadow-soft border border-[#00BA88]/20 active:scale-98 transition-transform"
-            title="Share meal plan on WhatsApp"
+            onClick={() => setShowAddSheet(true)}
+            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#181A1D] text-white text-xs font-bold shadow-soft active:scale-95 transition-transform"
           >
-            <MessageCircle className="w-4 h-4" />
-            <span>WhatsApp Plan</span>
+            <Plus className="w-3.5 h-3.5 stroke-[3]" />
+            <span>Plan Meal</span>
           </button>
-        )}
+        </div>
       </div>
 
       {/* Customizable Durations Filter (Weekly, Weekend Focus, 2 Weeks, Month) */}
-      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5">
-        <button
-          onClick={() => setDurationFilter('week')}
-          className={`px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap transition-all ${
-            durationFilter === 'week'
-              ? 'bg-[#181A1D] text-white shadow-soft'
-              : 'bg-white text-[#7E8695] border border-black/[0.03]'
-          }`}
-        >
-          This Week
-        </button>
-        <button
-          onClick={() => setDurationFilter('weekend')}
-          className={`px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap transition-all ${
-            durationFilter === 'weekend'
-              ? 'bg-[#181A1D] text-white shadow-soft'
-              : 'bg-white text-[#7E8695] border border-black/[0.03]'
-          }`}
-        >
-          Weekend Focus
-        </button>
-        <button
-          onClick={() => setDurationFilter('two-weeks')}
-          className={`px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap transition-all ${
-            durationFilter === 'two-weeks'
-              ? 'bg-[#181A1D] text-white shadow-soft'
-              : 'bg-white text-[#7E8695] border border-black/[0.03]'
-          }`}
-        >
-          2 Weeks Rotation
-        </button>
-        <button
-          onClick={() => setDurationFilter('month')}
-          className={`px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap transition-all ${
-            durationFilter === 'month'
-              ? 'bg-[#181A1D] text-white shadow-soft'
-              : 'bg-white text-[#7E8695] border border-black/[0.03]'
-          }`}
-        >
-          Month Glance
-        </button>
+      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+        {[
+          { key: 'week', label: 'This Week' },
+          { key: 'weekend', label: 'Weekend' },
+          { key: 'two-weeks', label: '2 Weeks' },
+          { key: 'month', label: 'Month' },
+        ].map((item) => (
+          <button
+            key={item.key}
+            onClick={() => setDurationFilter(item.key as DurationFilter)}
+            className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all ${
+              durationFilter === item.key
+                ? 'bg-[#181A1D] text-white shadow-sm'
+                : 'bg-white text-[#7E8695] border border-black/[0.03] hover:text-[#111315]'
+            }`}
+          >
+            {item.label}
+          </button>
+        ))}
       </div>
 
       {pushedMessage && (
-        <div className="p-3.5 rounded-2xl bg-[#E6F8F3] text-[#00BA88] text-xs font-bold flex items-center gap-2 shadow-sm">
+        <div className="p-3 rounded-2xl bg-[#E6F8F3] text-[#00BA88] text-xs font-bold flex items-center gap-2 shadow-sm animate-fade-in">
           <ShoppingBag className="w-4 h-4" />
           <span>{pushedMessage}</span>
         </div>
@@ -192,11 +180,11 @@ export function MealPlannerModule() {
       {/* Meals Feed */}
       <div className="space-y-3">
         {sortedMeals.length === 0 ? (
-          <div className="text-center py-14 px-4 rounded-[32px] bg-white shadow-soft text-[#7E8695] space-y-2">
+          <div className="text-center py-14 px-4 rounded-[32px] bg-white shadow-card border border-black/[0.02] text-[#7E8695] space-y-2">
             <ChefHat className="w-8 h-8 mx-auto text-[#A3AAB8]" />
-            <p className="text-sm font-bold text-[#111315]">No meals planned for this filter</p>
+            <p className="text-sm font-bold text-[#111315]">No meals planned for this period</p>
             <p className="text-xs text-[#7E8695]">
-              Tap 'Plan A Meal' to schedule your custom brunches, dinners, or preps.
+              Tap 'Plan Meal' to schedule your custom brunches, dinners, or preps.
             </p>
           </div>
         ) : (
@@ -211,25 +199,27 @@ export function MealPlannerModule() {
             return (
               <div
                 key={meal.id}
-                className="bg-white rounded-[28px] p-4 shadow-card border border-black/[0.03] space-y-3"
+                className="bg-white rounded-[26px] p-4 shadow-card border border-black/[0.015] space-y-2.5 transition-transform active:scale-[0.99]"
               >
                 <div className="flex items-start justify-between gap-2">
-                  <div className="space-y-1">
+                  <div className="space-y-1 min-w-0">
                     <div className="flex items-center gap-2">
-                      <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#D97706]">
+                      <span className="text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#FEF3C7] text-[#D97706]">
                         {meal.meal_type}
                       </span>
                       <span className="text-xs text-[#7E8695] font-semibold flex items-center gap-1">
-                        <Calendar className="w-3.5 h-3.5 text-[#A3AAB8]" />
+                        <Calendar className="w-3 h-3 text-[#A3AAB8]" />
                         {dateLabel}
                       </span>
                     </div>
-                    <h3 className="text-base font-extrabold text-[#111315] tracking-tight">{meal.title}</h3>
+                    <h3 className="text-base font-extrabold text-[#111315] tracking-tight truncate">
+                      {meal.title}
+                    </h3>
                   </div>
 
                   <button
                     onClick={() => deleteMealPlan(meal.id)}
-                    className="p-1.5 text-[#A3AAB8] hover:text-[#FF3B69]"
+                    className="p-1.5 text-[#A3AAB8] hover:text-[#FF3B69] active:scale-90 transition-transform"
                     title="Remove"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -237,28 +227,28 @@ export function MealPlannerModule() {
                 </div>
 
                 {meal.notes && (
-                  <p className="text-xs text-[#7E8695] bg-[#F9FAFB] p-3 rounded-2xl leading-relaxed">
-                    {meal.notes}
-                  </p>
+                  <div className="flex items-center justify-between gap-2 bg-[#F9FAFB] p-2.5 rounded-2xl">
+                    <p className="text-xs text-[#7E8695] truncate">
+                      {meal.notes}
+                    </p>
+                    <button
+                      onClick={() => {
+                        addRestockItem({
+                          space_id: meal.space_id,
+                          name: meal.notes || meal.title,
+                          category: 'produce',
+                          is_low: true,
+                          is_completed: false,
+                        });
+                        setPushedMessage(`Added to restock grocery list`);
+                        setTimeout(() => setPushedMessage(null), 2500);
+                      }}
+                      className="text-[10px] font-bold text-[#00BA88] hover:underline shrink-0"
+                    >
+                      + To Restock
+                    </button>
+                  </div>
                 )}
-
-                {/* Quick Add Ingredient to Grocery Restock */}
-                <div className="pt-2 border-t border-[#F4F6F8] flex items-center gap-2">
-                  <input
-                    type="text"
-                    placeholder="Missing ingredient..."
-                    value={ingredientToPush}
-                    onChange={(e) => setIngredientToPush(e.target.value)}
-                    className="flex-1 bg-[#F4F6F8] rounded-xl px-3.5 py-2 text-xs text-[#111315] placeholder-[#A3AAB8] focus:outline-none"
-                  />
-                  <button
-                    onClick={() => handlePushToRestock(meal)}
-                    className="px-3.5 py-2 rounded-xl bg-[#181A1D] text-white text-xs font-bold flex items-center gap-1.5 shrink-0 active:scale-95 transition-transform"
-                  >
-                    <ShoppingBag className="w-3.5 h-3.5 text-[#00BA88]" />
-                    <span>To Restock</span>
-                  </button>
-                </div>
               </div>
             );
           })
