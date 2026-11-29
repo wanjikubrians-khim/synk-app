@@ -9,8 +9,10 @@ import {
   Trash2, 
   Check, 
   RotateCcw,
-  Sparkles
+  Sparkles,
+  MessageCircle
 } from 'lucide-react';
+import { createWhatsAppShareUrl, formatRestockWhatsAppMessage } from '@/lib/whatsapp';
 
 const CATEGORIES: { key: RestockCategory; label: string }[] = [
   { key: 'produce', label: 'Produce' },
@@ -25,12 +27,18 @@ export function RestockModule() {
   const { 
     restockItems, 
     activeSpaceId, 
+    activeSpace,
     spaces, 
     toggleRestockLow, 
     toggleRestockComplete, 
     deleteRestockItem, 
     addRestockItem 
   } = useSynk();
+
+  const handleShareWhatsAppGroceries = () => {
+    const text = formatRestockWhatsAppMessage(restockItems, activeSpace?.name || 'Our Home');
+    window.open(createWhatsAppShareUrl(text), '_blank');
+  };
 
   const [supermarketMode, setSupermarketMode] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
@@ -69,25 +77,34 @@ export function RestockModule() {
   return (
     <div className="space-y-4">
       {/* Action Row */}
-      <div className="flex items-center gap-2.5">
+      <div className="flex items-center gap-2">
         <button
           onClick={() => setShowAddSheet(true)}
-          className="flex-1 flex items-center justify-center gap-2 py-3.5 px-5 rounded-full bg-[#181A1D] text-white text-xs font-bold shadow-soft transition-transform active:scale-98"
+          className="flex-1 flex items-center justify-center gap-2 py-3.5 px-4 rounded-full bg-[#181A1D] text-white text-xs font-bold shadow-soft transition-transform active:scale-98"
         >
           <Plus className="w-4 h-4 stroke-[3]" />
-          <span>Add Restock Item</span>
+          <span>Add Item</span>
+        </button>
+
+        <button
+          onClick={handleShareWhatsAppGroceries}
+          className="flex items-center gap-1.5 py-3.5 px-3.5 rounded-full text-xs font-bold shadow-soft bg-[#E6F8F3] text-[#00BA88] border border-[#00BA88]/20 transition-all active:scale-98"
+          title="Share grocery list on WhatsApp"
+        >
+          <MessageCircle className="w-4 h-4" />
+          <span>WhatsApp</span>
         </button>
 
         <button
           onClick={() => setSupermarketMode(!supermarketMode)}
-          className={`flex items-center gap-1.5 py-3.5 px-4 rounded-full text-xs font-bold shadow-soft border border-black/[0.04] transition-all active:scale-98 ${
+          className={`flex items-center gap-1.5 py-3.5 px-3.5 rounded-full text-xs font-bold shadow-soft border border-black/[0.04] transition-all active:scale-98 ${
             supermarketMode
               ? 'bg-[#00BA88] text-white border-transparent'
               : 'bg-white text-[#111315]'
           }`}
         >
           <Sparkles className="w-4 h-4" />
-          <span>Aisle Mode</span>
+          <span>Aisle</span>
         </button>
       </div>
 
@@ -251,12 +268,12 @@ export function RestockModule() {
         </div>
       )}
 
-      {/* ADD ITEM SHEET */}
+      {/* ADD ITEM SHEET (Elevated z-[70] with bottom padding so button is 100% visible) */}
       {showAddSheet && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex flex-col justify-end p-4">
+        <div className="fixed inset-0 z-[70] bg-black/50 backdrop-blur-sm flex flex-col justify-end p-4 pb-10">
           <div className="absolute inset-0" onClick={() => setShowAddSheet(false)} />
 
-          <div className="relative bg-white rounded-[32px] p-6 pb-safe max-w-md w-full mx-auto shadow-2xl space-y-4">
+          <div className="relative bg-white rounded-[32px] p-6 max-w-md w-full mx-auto shadow-2xl space-y-4">
             <div className="w-12 h-1.5 rounded-full bg-[#EAECEF] mx-auto -mt-2 mb-2" />
 
             <div className="flex items-center justify-between">

@@ -87,7 +87,7 @@ export function TopBar() {
 
       {/* SPACE SELECTOR SHEET (Soft Porcelain Aesthetic) */}
       {showSpaceSheet && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex flex-col justify-end p-4">
+        <div className="fixed inset-0 z-[70] bg-black/50 backdrop-blur-sm flex flex-col justify-end p-4 pb-10">
           <div className="absolute inset-0" onClick={() => { setShowSpaceSheet(false); setShowAddSpace(false); }} />
 
           <div className="relative bg-white rounded-[32px] p-6 shadow-2xl max-w-md w-full mx-auto space-y-4">

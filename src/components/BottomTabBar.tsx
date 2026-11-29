@@ -21,7 +21,7 @@ export function BottomTabBar({ activeTab, onTabChange, restockBadgeCount = 0 }: 
   ];
 
   return (
-    <div className="fixed bottom-4 inset-x-0 z-50 pointer-events-none flex justify-center px-4">
+    <div className="fixed bottom-4 inset-x-0 z-30 pointer-events-none flex justify-center px-4">
       <nav className="pointer-events-auto bg-[#181A1D] text-white rounded-full p-1.5 shadow-dock flex items-center gap-1 border border-white/5 backdrop-blur-xl">
         {tabs.map((tab) => {
           const Icon = tab.icon;
