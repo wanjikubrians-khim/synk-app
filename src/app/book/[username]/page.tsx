@@ -73,34 +73,34 @@ function PublicBookingContent() {
   };
 
   return (
-    <div className="min-h-screen bg-[#000000] text-white p-4 pt-safe flex flex-col items-center font-sans">
+    <div className="min-h-screen bg-[#F4F6F8] text-[#111315] p-5 pt-safe flex flex-col items-center font-sans">
       <div className="max-w-md w-full space-y-4">
         {/* Back Link */}
         <Link
           href="/"
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#8e8e93] hover:text-white transition-colors"
+          className="inline-flex items-center gap-1.5 text-xs font-bold text-[#7E8695] hover:text-[#111315] transition-colors"
         >
           <ArrowLeft className="w-4 h-4" />
           <span>Back to App</span>
         </Link>
 
         {/* Profile Card */}
-        <div className="bg-[#121214] border border-[#262629] rounded-3xl p-5 space-y-3">
+        <div className="bg-white rounded-[28px] p-5 shadow-card border border-black/[0.03] space-y-3">
           <div className="flex items-center gap-3.5">
-            <div className="w-12 h-12 rounded-full bg-[#1c1c1e] border-2 border-[#ff375f] flex items-center justify-center font-bold text-base text-white">
+            <div className="w-12 h-12 rounded-full bg-[#181A1D] text-white flex items-center justify-center font-extrabold text-base shadow-sm">
               {currentUser.full_name?.[0] || username[0].toUpperCase()}
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h1 className="text-lg font-bold text-white tracking-tight">
+                <h1 className="text-lg font-extrabold text-[#111315] tracking-tight">
                   {currentUser.full_name || `@${username}`}
                 </h1>
-                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#30d158]/15 text-[#30d158] border border-[#30d158]/30 flex items-center gap-1">
+                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#E6F8F3] text-[#00BA88] flex items-center gap-1">
                   <ShieldCheck className="w-3 h-3" />
                   Shield Active
                 </span>
               </div>
-              <p className="text-xs text-[#8e8e93] mt-0.5">
+              <p className="text-xs text-[#7E8695] mt-0.5">
                 {currentUser.tagline || 'Availability & Commitment Schedule'}
               </p>
             </div>
@@ -108,10 +108,10 @@ function PublicBookingContent() {
         </div>
 
         {/* Date Selector */}
-        <div className="bg-[#121214] border border-[#262629] rounded-2xl p-3.5 flex items-center justify-between gap-3">
+        <div className="bg-white rounded-[22px] p-3.5 shadow-card border border-black/[0.03] flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <Calendar className="w-4 h-4 text-[#8e8e93]" />
-            <span className="text-xs font-semibold text-[#d1d1d6]">Date:</span>
+            <Calendar className="w-4 h-4 text-[#7E8695]" />
+            <span className="text-xs font-bold text-[#111315]">Check Date:</span>
           </div>
           <input
             type="date"
@@ -121,24 +121,24 @@ function PublicBookingContent() {
               setBookingSent(false);
               setConflictWarning(null);
             }}
-            className="bg-[#1c1c1e] border border-[#2c2c2e] rounded-xl px-3 py-1.5 text-xs text-white focus:outline-none"
+            className="bg-[#F4F6F8] rounded-xl px-3 py-1.5 text-xs text-[#111315] focus:outline-none"
           />
         </div>
 
         {/* Schedule Availability Slots */}
-        <div className="bg-[#121214] border border-[#262629] rounded-3xl p-5 space-y-3">
+        <div className="bg-white rounded-[28px] p-5 shadow-card border border-black/[0.03] space-y-3">
           <div className="flex items-center justify-between">
-            <h2 className="text-xs font-bold uppercase tracking-wider text-[#8e8e93]">
+            <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#7E8695]">
               {new Date(selectedDate).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}
             </h2>
-            <span className="text-[10px] text-[#ff375f] font-bold uppercase tracking-wider">
-              Privacy Protected
+            <span className="text-[10px] text-[#00BA88] font-bold uppercase tracking-wider">
+              Privacy Shield
             </span>
           </div>
 
           <div className="space-y-2">
             {sortedBusySlots.length === 0 ? (
-              <div className="p-3.5 rounded-2xl bg-[#30d158]/10 border border-[#30d158]/30 text-[#30d158] text-xs flex items-center gap-2 font-medium">
+              <div className="p-3.5 rounded-2xl bg-[#E6F8F3] text-[#00BA88] text-xs flex items-center gap-2 font-bold">
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
                 <span>Entire day is open for proposals.</span>
               </div>
@@ -146,23 +146,23 @@ function PublicBookingContent() {
               sortedBusySlots.map((slot, idx) => (
                 <div
                   key={idx}
-                  className="p-3.5 rounded-2xl bg-[#1c1c1e] border border-[#ff375f]/30 flex items-center justify-between gap-3"
+                  className="p-3.5 rounded-2xl bg-[#FFF0F4] border border-[#FF3B69]/20 flex items-center justify-between gap-3"
                 >
                   <div className="flex items-center gap-2.5">
-                    <div className="w-6 h-6 rounded-lg bg-[#ff375f]/20 flex items-center justify-center text-[#ff375f]">
+                    <div className="w-7 h-7 rounded-lg bg-[#FF3B69]/15 flex items-center justify-center text-[#FF3B69]">
                       <Lock className="w-3.5 h-3.5 stroke-[2.5]" />
                     </div>
                     <div>
-                      <div className="text-xs font-bold text-white">
+                      <div className="text-xs font-bold text-[#111315]">
                         BUSY · COMMITTED SLOT
                       </div>
-                      <div className="text-[10px] text-[#8e8e93]">
+                      <div className="text-[10px] text-[#7E8695]">
                         Details confidential · Unavailable
                       </div>
                     </div>
                   </div>
 
-                  <div className="text-xs font-bold text-[#ff375f] font-mono">
+                  <div className="text-xs font-bold text-[#FF3B69] font-mono">
                     {formatTimeOnly(slot.start_time)} - {formatTimeOnly(slot.end_time)}
                   </div>
                 </div>
@@ -172,18 +172,18 @@ function PublicBookingContent() {
         </div>
 
         {/* Propose a Gathering / Meeting Form */}
-        <div className="bg-[#121214] border border-[#262629] rounded-3xl p-5 space-y-3">
-          <h2 className="text-sm font-bold text-white flex items-center gap-2">
-            <Clock className="w-4 h-4 text-[#0a84ff]" />
+        <div className="bg-white rounded-[28px] p-5 shadow-card border border-black/[0.03] space-y-3">
+          <h2 className="text-sm font-extrabold text-[#111315] flex items-center gap-2">
+            <Clock className="w-4 h-4 text-[#00BA88]" />
             <span>Propose A Plan</span>
           </h2>
 
           {bookingSent ? (
-            <div className="p-3.5 rounded-2xl bg-[#30d158]/15 border border-[#30d158]/30 text-[#30d158] text-xs flex items-center gap-2">
+            <div className="p-4 rounded-2xl bg-[#E6F8F3] text-[#00BA88] text-xs flex items-center gap-2">
               <CheckCircle2 className="w-5 h-5 shrink-0" />
               <div>
                 <p className="font-bold">Proposal Sent!</p>
-                <p className="text-[11px] text-[#d1d1d6] mt-0.5">
+                <p className="text-[11px] text-[#7E8695] mt-0.5">
                   Logged directly to their dashboard for review.
                 </p>
               </div>
@@ -191,54 +191,54 @@ function PublicBookingContent() {
           ) : (
             <form onSubmit={handleProposeSlot} className="space-y-3">
               {conflictWarning && (
-                <div className="p-3 rounded-xl bg-[#ff375f]/15 border border-[#ff375f]/40 text-[#ff375f] text-xs flex items-center gap-2">
+                <div className="p-3 rounded-2xl bg-[#FFF0F4] text-[#FF3B69] text-xs flex items-center gap-2">
                   <AlertCircle className="w-4 h-4 shrink-0" />
                   <span>{conflictWarning}</span>
                 </div>
               )}
 
               <div>
-                <label className="block text-[11px] font-semibold text-[#8e8e93] mb-1">Your Name</label>
+                <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Your Name</label>
                 <input
                   type="text"
                   placeholder="e.g. Alex"
                   value={proposerName}
                   onChange={(e) => setProposerName(e.target.value)}
-                  className="w-full bg-[#1c1c1e] border border-[#2c2c2e] rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-[#8e8e93] focus:outline-none"
+                  className="w-full bg-[#F4F6F8] rounded-2xl px-4 py-2.5 text-xs text-[#111315] placeholder-[#A3AAB8] focus:outline-none"
                   required
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-[#8e8e93] mb-1">Plan Description</label>
+                <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Plan Description</label>
                 <input
                   type="text"
                   placeholder="e.g. Quick coffee catch-up"
                   value={proposedTitle}
                   onChange={(e) => setProposedTitle(e.target.value)}
-                  className="w-full bg-[#1c1c1e] border border-[#2c2c2e] rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-[#8e8e93] focus:outline-none"
+                  className="w-full bg-[#F4F6F8] rounded-2xl px-4 py-2.5 text-xs text-[#111315] placeholder-[#A3AAB8] focus:outline-none"
                   required
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-[11px] font-semibold text-[#8e8e93] mb-1">Start Time</label>
+                  <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Start Time</label>
                   <input
                     type="time"
                     value={proposedStart}
                     onChange={(e) => setProposedStart(e.target.value)}
-                    className="w-full bg-[#1c1c1e] border border-[#2c2c2e] rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none"
+                    className="w-full bg-[#F4F6F8] rounded-2xl px-3 py-2 text-xs text-[#111315] focus:outline-none"
                     required
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-[#8e8e93] mb-1">End Time</label>
+                  <label className="block text-[11px] font-bold text-[#7E8695] mb-1">End Time</label>
                   <input
                     type="time"
                     value={proposedEnd}
                     onChange={(e) => setProposedEnd(e.target.value)}
-                    className="w-full bg-[#1c1c1e] border border-[#2c2c2e] rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none"
+                    className="w-full bg-[#F4F6F8] rounded-2xl px-3 py-2 text-xs text-[#111315] focus:outline-none"
                     required
                   />
                 </div>
@@ -246,7 +246,7 @@ function PublicBookingContent() {
 
               <button
                 type="submit"
-                className="w-full py-3 rounded-xl bg-[#0a84ff] text-white text-xs font-bold active:scale-98 transition-transform mt-2 flex items-center justify-center gap-1.5"
+                className="w-full py-3.5 rounded-full bg-[#181A1D] text-white text-xs font-bold active:scale-98 transition-transform mt-2 shadow-lg flex items-center justify-center gap-1.5"
               >
                 <Send className="w-3.5 h-3.5" />
                 <span>Send Proposal</span>
@@ -263,7 +263,7 @@ export default function PublicBookingPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-black flex items-center justify-center text-[#8e8e93] text-xs">
+        <div className="min-h-screen bg-[#F4F6F8] flex items-center justify-center text-[#7E8695] text-xs">
           Loading availability...
         </div>
       }

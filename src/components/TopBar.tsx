@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { useSynk } from '@/lib/store';
-import { Flame, ChevronDown, Plus, Users, HeartHandshake, Check, Share2, Copy } from 'lucide-react';
+import { MapPin, ChevronDown, Check, Share2, Flame, Bell, Plus, Users, HeartHandshake } from 'lucide-react';
 
 export function TopBar() {
   const { spaces, activeSpaceId, setActiveSpaceId, activeSpace, streakCount, currentUser, createSpace } = useSynk();
@@ -32,89 +32,87 @@ export function TopBar() {
 
   return (
     <>
-      <header className="sticky top-0 z-40 bg-[#000000]/92 backdrop-blur-xl border-b border-[#262629] pt-safe px-4 pb-2.5">
+      <header className="sticky top-0 z-40 bg-[#F4F6F8]/90 backdrop-blur-md pt-safe px-5 pb-3">
         <div className="max-w-md mx-auto flex items-center justify-between">
-          {/* Left: Instagram/WhatsApp Story Circle */}
-          <div className="flex items-center gap-2.5">
-            <div className="relative">
-              <div className="w-9 h-9 rounded-full bg-[#1c1c1e] border-2 border-[#ff375f] flex items-center justify-center font-bold text-xs text-white shadow-sm">
-                {activeSpace?.partner_name ? activeSpace.partner_name[0] : currentUser.username[0].toUpperCase()}
-              </div>
-              <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-[#30d158] ring-2 ring-black" />
-            </div>
-
-            {/* Center Space Dropdown Pill */}
+          {/* Left Greeting & Location/Space selector from reference image */}
+          <div>
+            <h1 className="text-xl font-extrabold text-[#111315] tracking-tight">
+              Hello, {currentUser.full_name?.split(' ')[0] || 'Brian'}
+            </h1>
             <button
               onClick={() => setShowSpaceSheet(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#1c1c1e] active:bg-[#2c2c2e] border border-[#2c2c2e] text-xs font-semibold text-white transition-transform active:scale-95"
+              className="flex items-center gap-1 text-xs font-semibold text-[#00BA88] hover:text-[#009b70] transition-colors mt-0.5"
             >
-              <span className="truncate max-w-[130px]">
+              <MapPin className="w-3.5 h-3.5 stroke-[2.5]" />
+              <span>
                 {activeSpaceId === 'all'
                   ? 'All Spaces'
                   : activeSpace?.name || 'My Space'}
               </span>
-              <ChevronDown className="w-3.5 h-3.5 text-[#8e8e93]" />
+              <ChevronDown className="w-3 h-3 text-[#00BA88] stroke-[2.5]" />
             </button>
           </div>
 
-          {/* Right: Streak & Share button */}
-          <div className="flex items-center gap-2">
-            <div className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#ff375f]/15 border border-[#ff375f]/30 text-[#ff375f] text-xs font-bold">
-              <Flame className="w-3.5 h-3.5 fill-[#ff375f]" />
+          {/* Right: Notification Bell & Partner Avatar Circle */}
+          <div className="flex items-center gap-2.5">
+            {/* Commitment Streak Pill */}
+            <div className="flex items-center gap-1 px-3 py-1.5 rounded-full bg-white shadow-soft text-xs font-bold text-[#FF3B69] border border-black/[0.03]">
+              <Flame className="w-3.5 h-3.5 fill-[#FF3B69]" />
               <span>{streakCount}</span>
             </div>
 
+            {/* Share Availability Button */}
             <button
               onClick={handleCopyBooking}
-              className="p-2 rounded-full bg-[#1c1c1e] active:bg-[#2c2c2e] border border-[#2c2c2e] text-white transition-transform active:scale-95"
+              className="w-10 h-10 rounded-full bg-white shadow-soft flex items-center justify-center text-[#7E8695] hover:text-[#111315] active:scale-95 transition-all border border-black/[0.03]"
               title="Copy your private availability link"
             >
               {copiedLink ? (
-                <Check className="w-4 h-4 text-[#30d158]" />
+                <Check className="w-4 h-4 text-[#00BA88]" />
               ) : (
-                <Share2 className="w-4 h-4 text-[#d1d1d6]" />
+                <Share2 className="w-4 h-4" />
               )}
             </button>
+
+            {/* Partner Avatar Circle with Green Status Dot */}
+            <div className="relative">
+              <div className="w-10 h-10 rounded-full bg-[#181A1D] text-white flex items-center justify-center font-bold text-sm shadow-soft">
+                {activeSpace?.partner_name ? activeSpace.partner_name[0] : currentUser.username[0].toUpperCase()}
+              </div>
+              <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-[#00BA88] ring-2 ring-[#F4F6F8]" />
+            </div>
           </div>
         </div>
       </header>
 
-      {/* iOS-STYLE BOTTOM SHEET: SPACE SELECTOR */}
+      {/* SPACE SELECTOR SHEET (Soft Porcelain Aesthetic) */}
       {showSpaceSheet && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex flex-col justify-end">
-          <div
-            className="absolute inset-0"
-            onClick={() => {
-              setShowSpaceSheet(false);
-              setShowAddSpace(false);
-            }}
-          />
+        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex flex-col justify-end p-4">
+          <div className="absolute inset-0" onClick={() => { setShowSpaceSheet(false); setShowAddSpace(false); }} />
 
-          <div className="relative bg-[#1c1c1e] border-t border-[#2c2c2e] rounded-t-3xl p-5 pb-safe max-w-md w-full mx-auto shadow-2xl space-y-4">
-            {/* Grab Handle */}
-            <div className="w-10 h-1 rounded-full bg-[#3a3a3c] mx-auto -mt-1 mb-2" />
+          <div className="relative bg-white rounded-[32px] p-6 shadow-2xl max-w-md w-full mx-auto space-y-4">
+            <div className="w-12 h-1.5 rounded-full bg-[#EAECEF] mx-auto -mt-2 mb-2" />
 
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-white tracking-tight">Spaces & Circles</h3>
+              <h3 className="text-lg font-bold text-[#111315] tracking-tight">Switch Context</h3>
               <button
                 onClick={() => setShowAddSpace(!showAddSpace)}
-                className="text-xs font-semibold text-[#ff375f] hover:underline"
+                className="text-xs font-bold text-[#00BA88] hover:underline"
               >
                 {showAddSpace ? 'Cancel' : '+ New Space'}
               </button>
             </div>
 
-            {/* Create Space Inline Form */}
             {showAddSpace ? (
-              <form onSubmit={handleCreateSpaceSubmit} className="space-y-3 pt-2">
+              <form onSubmit={handleCreateSpaceSubmit} className="space-y-3 pt-1">
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
                     onClick={() => setNewSpaceType('couple')}
-                    className={`py-2 px-3 rounded-xl border text-xs font-semibold ${
+                    className={`py-2.5 px-3 rounded-2xl border text-xs font-bold transition-all ${
                       newSpaceType === 'couple'
-                        ? 'border-[#ff375f] bg-[#ff375f]/15 text-[#ff375f]'
-                        : 'border-[#2c2c2e] bg-[#2c2c2e] text-[#8e8e93]'
+                        ? 'border-[#00BA88] bg-[#00BA88]/10 text-[#00BA88]'
+                        : 'border-[#EAECEF] bg-[#F9FAFB] text-[#7E8695]'
                     }`}
                   >
                     Couple Space
@@ -122,10 +120,10 @@ export function TopBar() {
                   <button
                     type="button"
                     onClick={() => setNewSpaceType('circle')}
-                    className={`py-2 px-3 rounded-xl border text-xs font-semibold ${
+                    className={`py-2.5 px-3 rounded-2xl border text-xs font-bold transition-all ${
                       newSpaceType === 'circle'
-                        ? 'border-[#0a84ff] bg-[#0a84ff]/15 text-[#0a84ff]'
-                        : 'border-[#2c2c2e] bg-[#2c2c2e] text-[#8e8e93]'
+                        ? 'border-[#2563EB] bg-[#2563EB]/10 text-[#2563EB]'
+                        : 'border-[#EAECEF] bg-[#F9FAFB] text-[#7E8695]'
                     }`}
                   >
                     Friend Circle
@@ -137,7 +135,7 @@ export function TopBar() {
                   placeholder={newSpaceType === 'couple' ? "e.g. Us Time" : "e.g. Weekend Crew"}
                   value={newSpaceName}
                   onChange={(e) => setNewSpaceName(e.target.value)}
-                  className="w-full bg-[#2c2c2e] border border-[#3a3a3c] rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-[#8e8e93] focus:outline-none"
+                  className="w-full bg-[#F4F6F8] rounded-2xl px-4 py-3 text-xs text-[#111315] placeholder-[#A3AAB8] focus:outline-none focus:ring-2 focus:ring-[#00BA88]/20"
                   required
                 />
 
@@ -147,62 +145,55 @@ export function TopBar() {
                     placeholder="Partner's name (e.g. Sarah)"
                     value={newPartnerName}
                     onChange={(e) => setNewPartnerName(e.target.value)}
-                    className="w-full bg-[#2c2c2e] border border-[#3a3a3c] rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-[#8e8e93] focus:outline-none"
+                    className="w-full bg-[#F4F6F8] rounded-2xl px-4 py-3 text-xs text-[#111315] placeholder-[#A3AAB8] focus:outline-none focus:ring-2 focus:ring-[#00BA88]/20"
                   />
                 )}
 
                 <button
                   type="submit"
-                  className="w-full py-2.5 rounded-xl bg-[#ff375f] text-white text-xs font-bold active:scale-98 transition-transform"
+                  className="w-full py-3.5 rounded-full bg-[#181A1D] text-white text-xs font-bold active:scale-98 transition-transform shadow-lg"
                 >
                   Create & Activate
                 </button>
               </form>
             ) : (
-              /* Spaces List */
               <div className="space-y-2">
                 <button
-                  onClick={() => {
-                    setActiveSpaceId('all');
-                    setShowSpaceSheet(false);
-                  }}
-                  className={`w-full flex items-center justify-between p-3.5 rounded-2xl border text-left transition-all ${
+                  onClick={() => { setActiveSpaceId('all'); setShowSpaceSheet(false); }}
+                  className={`w-full flex items-center justify-between p-4 rounded-2xl border transition-all ${
                     activeSpaceId === 'all'
-                      ? 'bg-[#2c2c2e] border-[#ff375f]/50'
-                      : 'bg-[#121214] border-[#262629]'
+                      ? 'bg-[#E6F8F3] border-[#00BA88]/40 shadow-sm'
+                      : 'bg-[#F9FAFB] border-transparent hover:bg-[#F4F6F8]'
                   }`}
                 >
                   <div>
-                    <div className="text-sm font-semibold text-white">Unified Life Radar</div>
-                    <div className="text-[11px] text-[#8e8e93]">See all commitments across every space</div>
+                    <div className="text-sm font-bold text-[#111315]">Unified Life Radar</div>
+                    <div className="text-xs text-[#7E8695]">See all commitments across every space</div>
                   </div>
-                  {activeSpaceId === 'all' && <Check className="w-4 h-4 text-[#ff375f]" />}
+                  {activeSpaceId === 'all' && <Check className="w-5 h-5 text-[#00BA88] stroke-[2.5]" />}
                 </button>
 
                 {spaces.map((s) => (
                   <button
                     key={s.id}
-                    onClick={() => {
-                      setActiveSpaceId(s.id);
-                      setShowSpaceSheet(false);
-                    }}
-                    className={`w-full flex items-center justify-between p-3.5 rounded-2xl border text-left transition-all ${
+                    onClick={() => { setActiveSpaceId(s.id); setShowSpaceSheet(false); }}
+                    className={`w-full flex items-center justify-between p-4 rounded-2xl border transition-all ${
                       activeSpaceId === s.id
-                        ? 'bg-[#2c2c2e] border-[#ff375f]/50'
-                        : 'bg-[#121214] border-[#262629]'
+                        ? 'bg-[#E6F8F3] border-[#00BA88]/40 shadow-sm'
+                        : 'bg-[#F9FAFB] border-transparent hover:bg-[#F4F6F8]'
                     }`}
                   >
                     <div>
-                      <div className="text-sm font-semibold text-white">{s.name}</div>
-                      <div className="text-[11px] text-[#8e8e93]">
+                      <div className="text-sm font-bold text-[#111315]">{s.name}</div>
+                      <div className="text-xs text-[#7E8695]">
                         {s.space_type === 'couple'
                           ? `Shared with ${s.partner_name || 'Partner'}`
                           : s.space_type === 'personal'
-                          ? 'Private solo focus'
+                          ? 'Private solo space'
                           : 'Group circle'}
                       </div>
                     </div>
-                    {activeSpaceId === s.id && <Check className="w-4 h-4 text-[#ff375f]" />}
+                    {activeSpaceId === s.id && <Check className="w-5 h-5 text-[#00BA88] stroke-[2.5]" />}
                   </button>
                 ))}
               </div>

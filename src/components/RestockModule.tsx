@@ -69,10 +69,10 @@ export function RestockModule() {
   return (
     <div className="space-y-4">
       {/* Action Row */}
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-2.5">
         <button
           onClick={() => setShowAddSheet(true)}
-          className="flex-1 flex items-center justify-center gap-2 py-3 px-4 rounded-2xl bg-[#30d158] active:bg-[#28b84c] text-black text-xs font-bold shadow-sm transition-transform active:scale-98"
+          className="flex-1 flex items-center justify-center gap-2 py-3.5 px-5 rounded-full bg-[#181A1D] text-white text-xs font-bold shadow-soft transition-transform active:scale-98"
         >
           <Plus className="w-4 h-4 stroke-[3]" />
           <span>Add Restock Item</span>
@@ -80,10 +80,10 @@ export function RestockModule() {
 
         <button
           onClick={() => setSupermarketMode(!supermarketMode)}
-          className={`flex items-center gap-1.5 py-3 px-4 rounded-2xl text-xs font-semibold border transition-all active:scale-98 ${
+          className={`flex items-center gap-1.5 py-3.5 px-4 rounded-full text-xs font-bold shadow-soft border border-black/[0.04] transition-all active:scale-98 ${
             supermarketMode
-              ? 'bg-[#30d158] text-black border-[#30d158]'
-              : 'bg-[#1c1c1e] text-[#d1d1d6] border-[#2c2c2e]'
+              ? 'bg-[#00BA88] text-white border-transparent'
+              : 'bg-white text-[#111315]'
           }`}
         >
           <Sparkles className="w-4 h-4" />
@@ -91,14 +91,14 @@ export function RestockModule() {
         </button>
       </div>
 
-      {/* Horizontal Category Chips (Instagram Stories Style) */}
-      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+      {/* Horizontal Category Chips (Reference aesthetic) */}
+      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5">
         <button
           onClick={() => setSelectedCategory('all')}
-          className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-colors ${
+          className={`px-4 py-2 rounded-full text-xs font-bold whitespace-nowrap transition-all ${
             selectedCategory === 'all'
-              ? 'bg-white text-black'
-              : 'bg-[#1c1c1e] text-[#8e8e93] active:text-white'
+              ? 'bg-[#181A1D] text-white shadow-soft'
+              : 'bg-white text-[#7E8695] border border-black/[0.03] hover:text-[#111315]'
           }`}
         >
           All ({filteredItems.length})
@@ -107,10 +107,10 @@ export function RestockModule() {
           <button
             key={cat.key}
             onClick={() => setSelectedCategory(cat.key)}
-            className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-colors ${
+            className={`px-4 py-2 rounded-full text-xs font-bold whitespace-nowrap transition-all ${
               selectedCategory === cat.key
-                ? 'bg-white text-black'
-                : 'bg-[#1c1c1e] text-[#8e8e93] active:text-white'
+                ? 'bg-[#181A1D] text-white shadow-soft'
+                : 'bg-white text-[#7E8695] border border-black/[0.03] hover:text-[#111315]'
             }`}
           >
             {cat.label}
@@ -118,35 +118,36 @@ export function RestockModule() {
         ))}
       </div>
 
-      {/* Needs Restock Section */}
+      {/* Needed This Trip */}
       {lowStockItems.length > 0 && (
         <div className="space-y-2">
-          <div className="text-[11px] font-bold text-[#ff9500] uppercase tracking-wider px-1">
-            Needed This Trip ({lowStockItems.length})
+          <div className="flex items-center justify-between px-1">
+            <span className="text-xs font-extrabold text-[#FF3B69] uppercase tracking-wider">
+              Needed This Trip ({lowStockItems.length})
+            </span>
           </div>
+
           <div className="space-y-2">
             {lowStockItems.map((item) => (
               <div
                 key={item.id}
-                className={`rounded-2xl border transition-all flex items-center justify-between gap-3 ${
-                  supermarketMode
-                    ? 'p-4 bg-[#1c1c1e] border-[#ff9500]/40'
-                    : 'p-3.5 bg-[#121214] border-[#262629]'
+                className={`rounded-[24px] bg-white border border-black/[0.03] shadow-card transition-all flex items-center justify-between gap-3 ${
+                  supermarketMode ? 'p-4' : 'p-3.5'
                 }`}
               >
                 <div className="flex items-center gap-3 flex-1 min-w-0">
                   <button
                     onClick={() => toggleRestockComplete(item.id)}
-                    className="w-7 h-7 rounded-full border-2 border-[#ff9500] flex items-center justify-center shrink-0 active:scale-90 transition-transform"
+                    className="w-7 h-7 rounded-full border-2 border-[#00BA88] flex items-center justify-center shrink-0 active:scale-90 transition-transform"
                     title="Mark bought"
                   >
-                    <Check className="w-4 h-4 text-transparent hover:text-[#ff9500]" />
+                    <Check className="w-4 h-4 text-transparent hover:text-[#00BA88]" />
                   </button>
                   <div className="min-w-0">
-                    <h4 className={`font-bold text-white truncate ${supermarketMode ? 'text-base' : 'text-sm'}`}>
+                    <h4 className={`font-extrabold text-[#111315] truncate ${supermarketMode ? 'text-base' : 'text-sm'}`}>
                       {item.name}
                     </h4>
-                    <span className="text-[10px] text-[#8e8e93] font-mono uppercase">
+                    <span className="text-[11px] text-[#7E8695] font-semibold uppercase">
                       {item.category} {item.quantity ? `· ${item.quantity}` : ''}
                     </span>
                   </div>
@@ -155,13 +156,13 @@ export function RestockModule() {
                 <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     onClick={() => toggleRestockLow(item.id)}
-                    className="text-[10px] font-semibold px-2 py-1 rounded-lg bg-[#2c2c2e] text-[#d1d1d6]"
+                    className="text-[11px] font-bold px-3 py-1.5 rounded-full bg-[#F4F6F8] text-[#111315]"
                   >
                     In Stock
                   </button>
                   <button
                     onClick={() => deleteRestockItem(item.id)}
-                    className="p-1 rounded text-[#8e8e93] hover:text-[#ff453a]"
+                    className="p-1.5 rounded-full text-[#A3AAB8] hover:text-[#FF3B69]"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -172,32 +173,33 @@ export function RestockModule() {
         </div>
       )}
 
-      {/* Standard Pantry Items */}
+      {/* Pantry Items */}
       <div className="space-y-2">
-        <div className="text-[11px] font-bold text-[#8e8e93] uppercase tracking-wider px-1">
+        <div className="text-xs font-extrabold text-[#7E8695] uppercase tracking-wider px-1">
           Pantry & Home Items ({regularItems.length})
         </div>
+
         {regularItems.length === 0 && lowStockItems.length === 0 ? (
-          <div className="text-center py-10 rounded-2xl bg-[#121214] border border-[#262629] text-[#8e8e93] text-xs">
-            No items tracked. Tap 'Add Restock Item' to add essentials.
+          <div className="text-center py-12 rounded-[28px] bg-white shadow-soft text-[#7E8695] text-xs">
+            No pantry items tracked. Tap Add Restock Item above.
           </div>
         ) : (
-          <div className="space-y-1.5">
+          <div className="space-y-2">
             {regularItems.map((item) => (
               <div
                 key={item.id}
-                className="p-3 rounded-2xl bg-[#121214] border border-[#262629] flex items-center justify-between gap-3"
+                className="p-3.5 rounded-[22px] bg-white border border-black/[0.03] shadow-card flex items-center justify-between gap-3"
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <button
                     onClick={() => toggleRestockComplete(item.id)}
-                    className="w-5 h-5 rounded-full border border-[#48484a] flex items-center justify-center shrink-0"
+                    className="w-5 h-5 rounded-full border border-[#D1D5DB] flex items-center justify-center shrink-0"
                   >
-                    <Check className="w-3 h-3 text-transparent hover:text-white" />
+                    <Check className="w-3 h-3 text-transparent hover:text-[#00BA88]" />
                   </button>
                   <div className="min-w-0">
-                    <span className="text-xs font-semibold text-white truncate block">{item.name}</span>
-                    <span className="text-[10px] text-[#8e8e93] font-mono uppercase">
+                    <span className="text-xs font-bold text-[#111315] truncate block">{item.name}</span>
+                    <span className="text-[10px] text-[#7E8695] uppercase font-semibold">
                       {item.category} {item.quantity ? `· ${item.quantity}` : ''}
                     </span>
                   </div>
@@ -206,13 +208,13 @@ export function RestockModule() {
                 <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     onClick={() => toggleRestockLow(item.id)}
-                    className="text-[10px] font-semibold px-2 py-1 rounded-lg bg-[#ff9500]/15 text-[#ff9500]"
+                    className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-[#FFF0F4] text-[#FF3B69]"
                   >
                     Need
                   </button>
                   <button
                     onClick={() => deleteRestockItem(item.id)}
-                    className="p-1 rounded text-[#8e8e93] hover:text-[#ff453a]"
+                    className="p-1 text-[#A3AAB8] hover:text-[#FF3B69]"
                   >
                     <Trash2 className="w-3 h-3" />
                   </button>
@@ -223,25 +225,25 @@ export function RestockModule() {
         )}
       </div>
 
-      {/* Recently Restocked */}
+      {/* Restocked Items */}
       {completedItems.length > 0 && (
-        <div className="space-y-2 pt-2 border-t border-[#262629]">
-          <div className="text-[11px] font-bold text-[#8e8e93] uppercase tracking-wider px-1">
+        <div className="space-y-2 pt-2">
+          <div className="text-xs font-extrabold text-[#7E8695] uppercase tracking-wider px-1">
             Restocked ({completedItems.length})
           </div>
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex flex-wrap gap-2">
             {completedItems.map((item) => (
               <div
                 key={item.id}
-                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#1c1c1e] text-[11px] text-[#8e8e93]"
+                className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white shadow-soft text-xs text-[#7E8695] border border-black/[0.03]"
               >
                 <span className="line-through">{item.name}</span>
                 <button
                   onClick={() => toggleRestockComplete(item.id)}
-                  className="hover:text-white"
+                  className="hover:text-[#111315]"
                   title="Move back to needed"
                 >
-                  <RotateCcw className="w-3 h-3" />
+                  <RotateCcw className="w-3 h-3 text-[#00BA88]" />
                 </button>
               </div>
             ))}
@@ -251,18 +253,18 @@ export function RestockModule() {
 
       {/* ADD ITEM SHEET */}
       {showAddSheet && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex flex-col justify-end">
+        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex flex-col justify-end p-4">
           <div className="absolute inset-0" onClick={() => setShowAddSheet(false)} />
 
-          <div className="relative bg-[#1c1c1e] border-t border-[#2c2c2e] rounded-t-3xl p-5 pb-safe max-w-md w-full mx-auto shadow-2xl space-y-4">
-            <div className="w-10 h-1 rounded-full bg-[#3a3a3c] mx-auto -mt-1 mb-2" />
+          <div className="relative bg-white rounded-[32px] p-6 pb-safe max-w-md w-full mx-auto shadow-2xl space-y-4">
+            <div className="w-12 h-1.5 rounded-full bg-[#EAECEF] mx-auto -mt-2 mb-2" />
 
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-white tracking-tight">Add Restock Item</h3>
+              <h3 className="text-base font-bold text-[#111315]">Add Restock Item</h3>
               <button
                 type="button"
                 onClick={() => setShowAddSheet(false)}
-                className="text-xs font-semibold text-[#8e8e93]"
+                className="text-xs font-bold text-[#7E8695]"
               >
                 Cancel
               </button>
@@ -270,24 +272,24 @@ export function RestockModule() {
 
             <form onSubmit={handleAddSubmit} className="space-y-3 pt-1">
               <div>
-                <label className="block text-[11px] font-semibold text-[#8e8e93] mb-1">Item Name</label>
+                <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Item Name</label>
                 <input
                   type="text"
                   placeholder="e.g. Oat Milk Barista Blend"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="w-full bg-[#2c2c2e] border border-[#3a3a3c] rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-[#8e8e93] focus:outline-none"
+                  className="w-full bg-[#F4F6F8] rounded-2xl px-4 py-3 text-xs text-[#111315] placeholder-[#A3AAB8] focus:outline-none"
                   required
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-[11px] font-semibold text-[#8e8e93] mb-1">Category</label>
+                  <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Category</label>
                   <select
                     value={category}
                     onChange={(e) => setCategory(e.target.value as RestockCategory)}
-                    className="w-full bg-[#2c2c2e] border border-[#3a3a3c] rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none"
+                    className="w-full bg-[#F4F6F8] rounded-2xl px-3 py-2.5 text-xs text-[#111315] focus:outline-none"
                   >
                     {CATEGORIES.map((c) => (
                       <option key={c.key} value={c.key}>
@@ -297,20 +299,20 @@ export function RestockModule() {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-[#8e8e93] mb-1">Quantity</label>
+                  <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Quantity</label>
                   <input
                     type="text"
                     placeholder="e.g. 2 cartons"
                     value={quantity}
                     onChange={(e) => setQuantity(e.target.value)}
-                    className="w-full bg-[#2c2c2e] border border-[#3a3a3c] rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none"
+                    className="w-full bg-[#F4F6F8] rounded-2xl px-3 py-2.5 text-xs text-[#111315] focus:outline-none"
                   />
                 </div>
               </div>
 
               <button
                 type="submit"
-                className="w-full py-3 rounded-xl bg-[#30d158] text-black text-xs font-bold active:scale-98 transition-transform mt-2"
+                className="w-full py-3.5 rounded-full bg-[#181A1D] text-white text-xs font-bold active:scale-98 transition-transform mt-2 shadow-lg"
               >
                 Add to Restock
               </button>

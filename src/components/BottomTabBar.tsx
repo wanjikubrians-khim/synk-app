@@ -21,8 +21,8 @@ export function BottomTabBar({ activeTab, onTabChange, restockBadgeCount = 0 }: 
   ];
 
   return (
-    <nav className="fixed bottom-0 inset-x-0 z-50 bg-[#121214]/92 backdrop-blur-xl border-t border-[#262629] pb-safe pt-2">
-      <div className="max-w-md mx-auto px-4 flex items-center justify-around">
+    <div className="fixed bottom-4 inset-x-0 z-50 pointer-events-none flex justify-center px-4">
+      <nav className="pointer-events-auto bg-[#181A1D] text-white rounded-full p-1.5 shadow-dock flex items-center gap-1 border border-white/5 backdrop-blur-xl">
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.key;
@@ -31,33 +31,28 @@ export function BottomTabBar({ activeTab, onTabChange, restockBadgeCount = 0 }: 
             <button
               key={tab.key}
               onClick={() => onTabChange(tab.key)}
-              className={`relative flex flex-col items-center justify-center py-1 px-3 rounded-xl transition-all active:scale-90 ${
-                isActive ? 'text-white' : 'text-[#8e8e93] hover:text-[#d1d1d6]'
+              className={`relative flex items-center justify-center transition-all duration-200 active:scale-95 ${
+                isActive
+                  ? 'bg-white text-[#181A1D] px-4 py-2 rounded-full font-bold shadow-sm'
+                  : 'text-[#8E95A0] hover:text-white p-2.5 rounded-full'
               }`}
             >
-              <div className="relative">
-                <Icon
-                  className={`w-6 h-6 transition-transform ${
-                    isActive ? 'scale-105 stroke-[2.25]' : 'stroke-[1.75]'
-                  }`}
-                />
-                {tab.badge && tab.badge > 0 ? (
-                  <span className="absolute -top-1 -right-2 min-w-4 h-4 px-1 rounded-full bg-[#ff375f] text-white text-[10px] font-bold flex items-center justify-center leading-none">
-                    {tab.badge}
-                  </span>
-                ) : null}
-              </div>
-              <span
-                className={`text-[10px] font-medium tracking-tight mt-1 ${
-                  isActive ? 'text-white font-semibold' : 'text-[#8e8e93]'
-                }`}
-              >
-                {tab.label}
-              </span>
+              <Icon className={`w-5 h-5 ${isActive ? 'stroke-[2.5]' : 'stroke-[1.8]'}`} />
+
+              {isActive && (
+                <span className="text-xs tracking-tight ml-1.5 font-bold">
+                  {tab.label}
+                </span>
+              )}
+
+              {/* Notification Badge */}
+              {!isActive && tab.badge && tab.badge > 0 ? (
+                <span className="absolute 1 top-1 right-1 w-2 h-2 rounded-full bg-[#00BA88] ring-2 ring-[#181A1D]" />
+              ) : null}
             </button>
           );
         })}
-      </div>
-    </nav>
+      </nav>
+    </div>
   );
 }

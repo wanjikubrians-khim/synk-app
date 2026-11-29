@@ -1,50 +1,71 @@
 @import "tailwindcss";
 
 :root {
-  --background: #000000;
-  --surface: #121214;
-  --surface-raised: #1c1c1e;
-  --surface-active: #2c2c2e;
-  --border: #262629;
-  --foreground: #ffffff;
-  --foreground-muted: #8e8e93;
-  --accent: #ff375f; /* Apple iOS Rose / Red */
-  --accent-blue: #0a84ff; /* Apple iOS Blue */
-  --accent-green: #30d158; /* Apple iOS Green */
-  --accent-amber: #ffd60a; /* Apple iOS Yellow */
+  --background: #F4F6F8;
+  --surface: #FFFFFF;
+  --surface-subtle: #F9FAFB;
+  --border: #EAECEF;
+  --foreground: #111315;
+  --foreground-muted: #7E8695;
+  --foreground-subtle: #A3AAB8;
+  --accent-dark: #16181B;
+  --accent-green: #00BA88;
+  --accent-green-soft: #E6F8F3;
+  --accent-rose: #FF3B69;
+  --accent-rose-soft: #FFF0F4;
+  --accent-amber: #F59E0B;
+  --accent-amber-soft: #FEF3C7;
+  --accent-blue: #2563EB;
+  --accent-blue-soft: #EFF6FF;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-surface: var(--surface);
-  --color-surface-raised: var(--surface-raised);
   --color-border: var(--border);
   --color-foreground: var(--foreground);
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, sans-serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter", system-ui, sans-serif;
 }
 
 * {
   -webkit-tap-highlight-color: transparent;
+  box-sizing: border-box;
 }
 
 html, body {
-  background-color: #000000;
-  color: #ffffff;
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, sans-serif;
+  background-color: #F4F6F8;
+  color: #111315;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter", system-ui, sans-serif;
   user-select: none;
   -webkit-user-select: none;
 }
 
-/* iOS Safe Area Padding Utilities */
+/* Floating soft shadows from the reference design */
+.shadow-soft {
+  box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.07), 0 4px 12px -2px rgba(0, 0, 0, 0.03);
+}
+
+.shadow-card {
+  box-shadow: 0 14px 34px -8px rgba(0, 0, 0, 0.06), 0 2px 8px -1px rgba(0, 0, 0, 0.02);
+}
+
+.shadow-dock {
+  box-shadow: 0 20px 40px -10px rgba(17, 19, 21, 0.35), 0 8px 16px -4px rgba(17, 19, 21, 0.2);
+}
+
+.shadow-badge {
+  box-shadow: 0 4px 14px 0 rgba(0, 0, 0, 0.06);
+}
+
+/* Safe areas */
 .pb-safe {
-  padding-bottom: max(1.25rem, env(safe-area-inset-bottom));
+  padding-bottom: max(1.5rem, env(safe-area-inset-bottom));
 }
 
 .pt-safe {
   padding-top: max(0.75rem, env(safe-area-inset-top));
 }
 
-/* Native scrollbar hide for horizontal stories/chips */
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
