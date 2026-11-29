@@ -2,22 +2,54 @@
 
 import React, { useState } from 'react';
 import { useSynk } from '@/lib/store';
-import { MapPin, ChevronDown, Check, Share2, Flame, Copy, Plus, HeartHandshake, Users, LogOut, UserCheck, Smartphone } from 'lucide-react';
+import { 
+  MapPin, 
+  ChevronDown, 
+  Check, 
+  Flame, 
+  Copy, 
+  Plus, 
+  LogOut, 
+  UserCheck, 
+  X,
+  Share2
+} from 'lucide-react';
 import { AuthModal } from './AuthModal';
 
 export function TopBar() {
-  const { spaces, activeSpaceId, setActiveSpaceId, activeSpace, streakCount, currentUser, updateUser, updateSpace, createSpace, isAuthenticated, signOut } = useSynk();
+  const { 
+    spaces, 
+    activeSpaceId, 
+    setActiveSpaceId, 
+    activeSpace, 
+    streakCount, 
+    currentUser, 
+    updateUser, 
+    updateSpace, 
+    createSpace, 
+    isAuthenticated, 
+    signOut 
+  } = useSynk();
+
+  // Modals & Sheets
+  const [showProfileSheet, setShowProfileSheet] = useState(false);
   const [showSpaceSheet, setShowSpaceSheet] = useState(false);
   const [showAddSpace, setShowAddSpace] = useState(false);
-  const [showEditProfile, setShowEditProfile] = useState(false);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [authMode, setAuthMode] = useState<'signup' | 'signin'>('signup');
+
+  // Profile Edit fields
   const [editFullName, setEditFullName] = useState(currentUser.full_name || '');
   const [editUsername, setEditUsername] = useState(currentUser.username || '');
   const [editPartnerName, setEditPartnerName] = useState(activeSpace?.partner_name || '');
+  const [saveSuccess, setSaveSuccess] = useState(false);
+
+  // New Space fields
   const [newSpaceName, setNewSpaceName] = useState('');
   const [newSpaceType, setNewSpaceType] = useState<'couple' | 'circle'>('couple');
   const [newPartnerName, setNewPartnerName] = useState('');
+  
+  // Clipboard state
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedPairCode, setCopiedPairCode] = useState(false);
 
@@ -36,12 +68,11 @@ export function TopBar() {
 
   const handleCreateSpaceSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newSpaceName) return;
-    createSpace(newSpaceName, newSpaceType, newPartnerName || undefined);
+    if (!newSpaceName.trim()) return;
+    createSpace(newSpaceName.trim(), newSpaceType, newPartnerName.trim() || undefined);
     setNewSpaceName('');
     setNewPartnerName('');
     setShowAddSpace(false);
-    setShowSpaceSheet(false);
   };
 
   const handleSaveProfile = (e: React.FormEvent) => {
@@ -53,21 +84,30 @@ export function TopBar() {
     if (activeSpace && activeSpace.space_type === 'couple' && editPartnerName.trim()) {
       updateSpace(activeSpace.id, { partner_name: editPartnerName.trim() });
     }
-    setShowEditProfile(false);
+    setSaveSuccess(true);
+    setTimeout(() => setSaveSuccess(false), 2500);
   };
+
+  const userInitial = currentUser.full_name 
+    ? currentUser.full_name[0].toUpperCase() 
+    : (currentUser.username ? currentUser.username[0].toUpperCase() : 'U');
 
   return (
     <>
-      <header className="sticky top-0 z-20 bg-[#F4F6F8]/80 backdrop-blur-lg pt-safe px-6 pb-2">
+      <header className="sticky top-0 z-20 bg-[#F4F6F8]/80 backdrop-blur-lg pt-safe px-5 sm:px-6 pb-2">
         <div className="max-w-md mx-auto flex items-center justify-between">
-          {/* Calm, refined greeting */}
+          {/* Left: Greeting & Active Space Selector */}
           <div>
             <h1 className="text-xl font-extrabold text-[#111315] tracking-tight">
               Hello, {currentUser.full_name?.split(' ')[0] || 'Brian'}
             </h1>
             <button
-              onClick={() => setShowSpaceSheet(true)}
+              onClick={() => {
+                setShowAddSpace(false);
+                setShowSpaceSheet(true);
+              }}
               className="flex items-center gap-1 text-xs font-semibold text-[#00BA88] hover:text-[#009b70] transition-colors"
+              title="Switch Space"
             >
               <MapPin className="w-3 h-3 stroke-[2.5]" />
               <span>
@@ -79,7 +119,7 @@ export function TopBar() {
             </button>
           </div>
 
-          {/* Right: Actions & Partner Story Avatar */}
+          {/* Right: Streak & Profile Avatar */}
           <div className="flex items-center gap-2">
             {!isAuthenticated && (
               <button
@@ -93,9 +133,17 @@ export function TopBar() {
               </button>
             )}
 
+            {/* Profile Icon: Clicking this ONLY opens Profile Info & Settings */}
             <button
-              onClick={() => setShowSpaceSheet(true)}
+              onClick={() => {
+                setEditFullName(currentUser.full_name || '');
+                setEditUsername(currentUser.username || '');
+                setEditPartnerName(activeSpace?.partner_name || '');
+                setSaveSuccess(false);
+                setShowProfileSheet(true);
+              }}
               className="flex items-center gap-2 group active:scale-95 transition-transform"
+              title="Profile & Settings"
             >
               {streakCount > 0 && (
                 <span className="flex items-center gap-1 text-xs font-bold text-[#FF3B69] bg-white px-2.5 py-1 rounded-full shadow-card border border-black/[0.02]">
@@ -106,7 +154,7 @@ export function TopBar() {
 
               <div className="relative">
                 <div className="w-10 h-10 rounded-full bg-[#181A1D] text-white flex items-center justify-center font-bold text-sm shadow-soft ring-2 ring-white">
-                  {activeSpace?.partner_name ? activeSpace.partner_name[0] : currentUser.username[0].toUpperCase()}
+                  {userInitial}
                 </div>
                 <span className={`absolute bottom-0 right-0 w-3 h-3 rounded-full ring-2 ring-white ${isAuthenticated ? 'bg-[#00BA88]' : 'bg-[#A3AAB8]'}`} />
               </div>
@@ -115,7 +163,176 @@ export function TopBar() {
         </div>
       </header>
 
-      {/* SPACE & ACCOUNT SHEET */}
+      {/* ======================================================== */}
+      {/* 1. DEDICATED PROFILE & SETTINGS SHEET (ONLY Profile Info) */}
+      {/* ======================================================== */}
+      {showProfileSheet && (
+        <div className="fixed inset-0 z-[75] bg-black/50 backdrop-blur-sm flex flex-col justify-end p-4 pb-12">
+          <div className="absolute inset-0" onClick={() => setShowProfileSheet(false)} />
+
+          <div className="relative bg-white rounded-[32px] p-6 max-w-md w-full mx-auto shadow-2xl space-y-5 border border-black/[0.03]">
+            {/* Top Drag Handle & Close */}
+            <div className="flex items-center justify-between -mt-1">
+              <div className="w-12 h-1.5 rounded-full bg-[#EAECEF]" />
+              <button
+                onClick={() => setShowProfileSheet(false)}
+                className="p-1.5 rounded-full text-[#A3AAB8] hover:text-[#111315] hover:bg-[#F4F6F8] transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Profile Info Card */}
+            <div className="flex items-center gap-4 p-4 rounded-2xl bg-[#F9FAFB] border border-[#EAECEF]">
+              <div className="w-14 h-14 rounded-2xl bg-[#181A1D] text-white flex items-center justify-center text-xl font-black shadow-soft shrink-0">
+                {userInitial}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5">
+                  <h3 className="text-base font-extrabold text-[#111315] truncate">
+                    {currentUser.full_name || 'Synk User'}
+                  </h3>
+                  {isAuthenticated && (
+                    <UserCheck className="w-4 h-4 text-[#00BA88] shrink-0" />
+                  )}
+                </div>
+                <p className="text-xs text-[#7E8695] font-mono truncate">
+                  @{currentUser.username || 'user'}
+                </p>
+                <div className="mt-1">
+                  {isAuthenticated ? (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#00BA88] bg-[#E6F8F3] px-2 py-0.5 rounded-full">
+                      Verified Session Active
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#7E8695] bg-white px-2 py-0.5 rounded-full border border-black/[0.05]">
+                      Guest / Local Mode
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Booking Link Share */}
+            <div className="p-3.5 rounded-2xl bg-[#F9FAFB] border border-[#EAECEF] flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-[10px] font-bold text-[#7E8695] uppercase">Public Booking Link</div>
+                <div className="text-xs font-mono text-[#111315] truncate mt-0.5">
+                  /book/{currentUser.username}
+                </div>
+              </div>
+              <button
+                onClick={handleCopyBooking}
+                className="px-3 py-1.5 rounded-full bg-white text-[#111315] text-xs font-bold shadow-sm border border-black/[0.04] flex items-center gap-1 shrink-0 active:scale-95 transition-transform"
+              >
+                {copiedLink ? <Check className="w-3.5 h-3.5 text-[#00BA88]" /> : <Share2 className="w-3.5 h-3.5 text-[#7E8695]" />}
+                <span>{copiedLink ? 'Copied' : 'Share'}</span>
+              </button>
+            </div>
+
+            {/* Profile Settings Form */}
+            <form onSubmit={handleSaveProfile} className="space-y-3 pt-1 border-t border-[#F4F6F8]">
+              <div className="text-xs font-bold text-[#111315] uppercase tracking-wider text-[#7E8695]">
+                Profile Settings
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-[#7E8695] mb-1">
+                  Your Full Name
+                </label>
+                <input
+                  type="text"
+                  value={editFullName}
+                  onChange={(e) => setEditFullName(e.target.value)}
+                  className="w-full bg-[#F4F6F8] rounded-2xl px-4 py-3 text-xs text-[#111315] focus:outline-none font-medium"
+                  placeholder="e.g. Brian Wanjiku"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-[#7E8695] mb-1">
+                  Username / Booking Handle
+                </label>
+                <div className="relative">
+                  <span className="absolute left-4 top-3 text-xs font-mono text-[#7E8695]">@</span>
+                  <input
+                    type="text"
+                    value={editUsername}
+                    onChange={(e) => setEditUsername(e.target.value)}
+                    className="w-full bg-[#F4F6F8] rounded-2xl pl-8 pr-4 py-3 text-xs text-[#111315] focus:outline-none font-mono"
+                    placeholder="brian"
+                    required
+                  />
+                </div>
+              </div>
+
+              {activeSpace && activeSpace.space_type === 'couple' && (
+                <div>
+                  <label className="block text-[11px] font-bold text-[#7E8695] mb-1">
+                    Partner's Name
+                  </label>
+                  <input
+                    type="text"
+                    value={editPartnerName}
+                    onChange={(e) => setEditPartnerName(e.target.value)}
+                    className="w-full bg-[#F4F6F8] rounded-2xl px-4 py-3 text-xs text-[#111315] focus:outline-none font-medium"
+                    placeholder="Partner name"
+                  />
+                </div>
+              )}
+
+              {saveSuccess && (
+                <div className="p-2.5 rounded-xl bg-[#E6F8F3] text-[#00BA88] text-xs font-bold flex items-center justify-center gap-1.5">
+                  <Check className="w-3.5 h-3.5 stroke-[3]" />
+                  <span>Profile updated successfully!</span>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                className="w-full py-3.5 rounded-full bg-[#181A1D] text-white text-xs font-bold active:scale-98 transition-transform shadow-lg"
+              >
+                Save Profile Changes
+              </button>
+            </form>
+
+            {/* Account / Sign Out Section */}
+            <div className="pt-2 border-t border-[#F4F6F8]">
+              {isAuthenticated ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowProfileSheet(false);
+                    signOut();
+                  }}
+                  className="w-full py-3 rounded-2xl bg-[#FFF0F4] text-[#FF3B69] font-bold text-xs flex items-center justify-center gap-1.5 active:scale-98 transition-transform hover:bg-[#ffe2ea]"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Sign Out of Synk</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowProfileSheet(false);
+                    setAuthMode('signin');
+                    setShowAuthModal(true);
+                  }}
+                  className="w-full py-3 rounded-2xl bg-[#E6F8F3] text-[#00BA88] font-bold text-xs flex items-center justify-center gap-1.5 active:scale-98 transition-transform"
+                >
+                  <UserCheck className="w-3.5 h-3.5" />
+                  <span>Sign In with Account</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ======================================================== */}
+      {/* 2. DEDICATED SPACES SHEET (Triggered by MapPin Dropdown) */}
+      {/* ======================================================== */}
       {showSpaceSheet && (
         <div className="fixed inset-0 z-[70] bg-black/40 backdrop-blur-sm flex flex-col justify-end p-4 pb-12">
           <div className="absolute inset-0" onClick={() => { setShowSpaceSheet(false); setShowAddSpace(false); }} />
@@ -125,96 +342,37 @@ export function TopBar() {
 
             <div className="flex items-center justify-between">
               <div>
-                <h3 className="text-base font-extrabold text-[#111315]">Spaces & Settings</h3>
-                <p className="text-xs text-[#7E8695]">Manage your shared and personal spaces</p>
+                <h3 className="text-base font-extrabold text-[#111315]">Your Spaces</h3>
+                <p className="text-xs text-[#7E8695]">Switch between date space and personal radar</p>
               </div>
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => { setShowEditProfile(!showEditProfile); setShowAddSpace(false); }}
-                  className="text-xs font-bold text-[#7E8695] hover:text-[#111315]"
-                >
-                  {showEditProfile ? 'Close' : 'Profile'}
-                </button>
-                <button
-                  onClick={() => { setShowAddSpace(!showAddSpace); setShowEditProfile(false); }}
-                  className="text-xs font-bold text-[#00BA88] hover:underline"
-                >
-                  {showAddSpace ? 'Cancel' : '+ Space'}
-                </button>
-              </div>
+              <button
+                onClick={() => setShowAddSpace(!showAddSpace)}
+                className="text-xs font-bold text-[#00BA88] hover:underline"
+              >
+                {showAddSpace ? 'Cancel' : '+ New Space'}
+              </button>
             </div>
 
-            {/* Quick Share Link & Pair Code Section */}
-            <div className="grid grid-cols-2 gap-2 pt-1">
-              <button
-                onClick={handleCopyBooking}
-                className="p-3 rounded-2xl bg-[#F9FAFB] border border-[#EAECEF] text-left hover:bg-[#F4F6F8] transition-all"
-              >
-                <div className="text-[10px] font-bold text-[#7E8695] uppercase">Booking Link</div>
-                <div className="text-xs font-bold text-[#111315] mt-0.5 flex items-center gap-1">
-                  {copiedLink ? <Check className="w-3.5 h-3.5 text-[#00BA88]" /> : <Share2 className="w-3.5 h-3.5" />}
-                  <span>{copiedLink ? 'Copied!' : 'Share Shield'}</span>
+            {/* Partner Pair Code (Only shown in Spaces Sheet) */}
+            {activeSpace?.invite_code && (
+              <div className="p-3 rounded-2xl bg-[#F9FAFB] border border-[#EAECEF] flex items-center justify-between">
+                <div>
+                  <div className="text-[10px] font-bold text-[#7E8695] uppercase">Partner Pairing Code</div>
+                  <div className="text-xs font-bold font-mono text-[#00BA88] mt-0.5">
+                    {activeSpace.invite_code}
+                  </div>
                 </div>
-              </button>
-
-              {activeSpace?.invite_code && (
                 <button
                   onClick={() => handleCopyPairCode(activeSpace.invite_code!)}
-                  className="p-3 rounded-2xl bg-[#F9FAFB] border border-[#EAECEF] text-left hover:bg-[#F4F6F8] transition-all"
+                  className="px-2.5 py-1 rounded-full bg-white text-xs font-bold border border-black/[0.04] flex items-center gap-1 active:scale-95"
                 >
-                  <div className="text-[10px] font-bold text-[#7E8695] uppercase">Partner Code</div>
-                  <div className="text-xs font-bold font-mono text-[#00BA88] mt-0.5 flex items-center gap-1">
-                    {copiedPairCode ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5 text-[#7E8695]" />}
-                    <span>{copiedPairCode ? 'Copied' : activeSpace.invite_code}</span>
-                  </div>
+                  {copiedPairCode ? <Check className="w-3 h-3 text-[#00BA88]" /> : <Copy className="w-3 h-3 text-[#7E8695]" />}
+                  <span>{copiedPairCode ? 'Copied' : 'Copy'}</span>
                 </button>
-              )}
-            </div>
+              </div>
+            )}
 
-            {showEditProfile ? (
-              <form onSubmit={handleSaveProfile} className="space-y-3 pt-2 border-t border-[#F4F6F8]">
-                <div>
-                  <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Your Name</label>
-                  <input
-                    type="text"
-                    value={editFullName}
-                    onChange={(e) => setEditFullName(e.target.value)}
-                    className="w-full bg-[#F4F6F8] rounded-2xl px-4 py-2.5 text-xs text-[#111315] focus:outline-none"
-                    placeholder="Your name"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Booking Handle</label>
-                  <input
-                    type="text"
-                    value={editUsername}
-                    onChange={(e) => setEditUsername(e.target.value)}
-                    className="w-full bg-[#F4F6F8] rounded-2xl px-4 py-2.5 text-xs text-[#111315] focus:outline-none font-mono"
-                    placeholder="username"
-                    required
-                  />
-                </div>
-                {activeSpace?.space_type === 'couple' && (
-                  <div>
-                    <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Partner's Name</label>
-                    <input
-                      type="text"
-                      value={editPartnerName}
-                      onChange={(e) => setEditPartnerName(e.target.value)}
-                      className="w-full bg-[#F4F6F8] rounded-2xl px-4 py-2.5 text-xs text-[#111315] focus:outline-none"
-                      placeholder="Partner name"
-                    />
-                  </div>
-                )}
-                <button
-                  type="submit"
-                  className="w-full py-3.5 rounded-full bg-[#181A1D] text-white text-xs font-bold active:scale-98 transition-transform shadow-lg"
-                >
-                  Save Profile
-                </button>
-              </form>
-            ) : showAddSpace ? (
+            {showAddSpace ? (
               <form onSubmit={handleCreateSpaceSubmit} className="space-y-3 pt-2 border-t border-[#F4F6F8]">
                 <div className="grid grid-cols-2 gap-2">
                   <button
@@ -264,11 +422,11 @@ export function TopBar() {
                   type="submit"
                   className="w-full py-3.5 rounded-full bg-[#181A1D] text-white text-xs font-bold active:scale-98 transition-transform shadow-lg"
                 >
-                  Create & Activate
+                  Create Space
                 </button>
               </form>
             ) : (
-              <div className="space-y-2 pt-2 border-t border-[#F4F6F8]">
+              <div className="space-y-2 pt-1">
                 <button
                   onClick={() => { setActiveSpaceId('all'); setShowSpaceSheet(false); }}
                   className={`w-full flex items-center justify-between p-3.5 rounded-2xl border transition-all ${
@@ -277,7 +435,7 @@ export function TopBar() {
                       : 'bg-[#F9FAFB] border-transparent hover:bg-[#F4F6F8]'
                   }`}
                 >
-                  <div>
+                  <div className="text-left">
                     <div className="text-sm font-bold text-[#111315]">Unified Life Radar</div>
                     <div className="text-xs text-[#7E8695]">See all commitments across every space</div>
                   </div>
@@ -294,7 +452,7 @@ export function TopBar() {
                         : 'bg-[#F9FAFB] border-transparent hover:bg-[#F4F6F8]'
                     }`}
                   >
-                    <div>
+                    <div className="text-left">
                       <div className="text-sm font-bold text-[#111315]">{s.name}</div>
                       <div className="text-xs text-[#7E8695]">
                         {s.space_type === 'couple'
@@ -309,48 +467,11 @@ export function TopBar() {
                 ))}
               </div>
             )}
-
-            {/* Account & Sync Status Banner */}
-            {!isAuthenticated ? (
-              <div className="p-4 rounded-2xl bg-[#E6F8F3] border border-[#00BA88]/20 flex items-center justify-between gap-3">
-                <div>
-                  <div className="text-xs font-bold text-[#111315]">Sync Across Devices</div>
-                  <div className="text-[11px] text-[#7E8695] mt-0.5">Sign up with Email or WhatsApp</div>
-                </div>
-                <button
-                  onClick={() => {
-                    setShowSpaceSheet(false);
-                    setAuthMode('signup');
-                    setShowAuthModal(true);
-                  }}
-                  className="px-3.5 py-1.5 rounded-full bg-[#181A1D] text-white text-xs font-bold shrink-0 active:scale-95 transition-transform"
-                >
-                  Join / Sign In
-                </button>
-              </div>
-            ) : (
-              <div className="p-3.5 rounded-2xl bg-[#F9FAFB] border border-[#EAECEF] flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <UserCheck className="w-4 h-4 text-[#00BA88]" />
-                  <div>
-                    <div className="text-xs font-bold text-[#111315]">Verified Account</div>
-                    <div className="text-[10px] text-[#7E8695]">{currentUser.full_name} (@{currentUser.username})</div>
-                  </div>
-                </div>
-                <button
-                  onClick={() => signOut()}
-                  className="px-3 py-1 rounded-full bg-[#FFF0F4] text-[#FF3B69] text-xs font-bold hover:bg-[#ffe3eb] active:scale-95 transition-all flex items-center gap-1"
-                >
-                  <LogOut className="w-3 h-3" />
-                  <span>Sign Out</span>
-                </button>
-              </div>
-            )}
           </div>
         </div>
       )}
 
-      {/* AUTH MODAL (Email & WhatsApp Verification) */}
+      {/* AUTH MODAL */}
       <AuthModal
         isOpen={showAuthModal}
         onClose={() => setShowAuthModal(false)}
