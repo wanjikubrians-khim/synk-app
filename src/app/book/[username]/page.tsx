@@ -97,11 +97,11 @@ function PublicBookingContent() {
                 </h1>
                 <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#E6F8F3] text-[#00BA88] flex items-center gap-1">
                   <ShieldCheck className="w-3 h-3" />
-                  Shield Active
+                  Live Schedule
                 </span>
               </div>
               <p className="text-xs text-[#7E8695] mt-0.5">
-                {currentUser.tagline || 'Availability & Commitment Schedule'}
+                {currentUser.tagline || 'My Schedule & Free Times'}
               </p>
             </div>
           </div>
@@ -132,7 +132,7 @@ function PublicBookingContent() {
               {new Date(selectedDate).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}
             </h2>
             <span className="text-[10px] text-[#00BA88] font-bold uppercase tracking-wider">
-              Privacy Shield
+              Private & Protected
             </span>
           </div>
 
@@ -140,7 +140,7 @@ function PublicBookingContent() {
             {sortedBusySlots.length === 0 ? (
               <div className="p-3.5 rounded-2xl bg-[#E6F8F3] text-[#00BA88] text-xs flex items-center gap-2 font-bold">
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
-                <span>Entire day is open for proposals.</span>
+                <span>Free all day.</span>
               </div>
             ) : (
               sortedBusySlots.map((slot, idx) => (
@@ -154,10 +154,10 @@ function PublicBookingContent() {
                     </div>
                     <div>
                       <div className="text-xs font-bold text-[#111315]">
-                        BUSY · COMMITTED SLOT
+                        BUSY
                       </div>
                       <div className="text-[10px] text-[#7E8695]">
-                        Details confidential · Unavailable
+                        Not available at this time
                       </div>
                     </div>
                   </div>

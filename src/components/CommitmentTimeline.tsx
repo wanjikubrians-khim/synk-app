@@ -202,10 +202,10 @@ export function CommitmentTimeline() {
       {sortedCommitments.length > 0 && (
         <div className="relative overflow-hidden bg-white rounded-[32px] p-5 shadow-card border border-black/[0.02]">
           <div className="text-[11px] font-bold uppercase tracking-wider text-[#7E8695] mb-3 flex items-center justify-between">
-            <span>Next Commitment</span>
+            <span>Up Next</span>
             <span className="text-[#00BA88] font-semibold text-[11px] flex items-center gap-1">
               <span className="w-1.5 h-1.5 rounded-full bg-[#00BA88] animate-pulse" />
-              Locked In
+              Confirmed
             </span>
           </div>
 
@@ -396,11 +396,11 @@ export function CommitmentTimeline() {
               <Calendar className="w-6 h-6 stroke-[2]" />
             </div>
             <div>
-              <p className="text-sm font-extrabold text-[#111315]">No commitments yet</p>
+              <p className="text-sm font-extrabold text-[#111315]">No plans yet</p>
               <p className="text-xs mt-1 text-[#7E8695] max-w-xs mx-auto">
                 {activeSpace?.space_type === 'couple'
-                  ? 'Lock in your first date night to activate your double-booking shield.'
-                  : 'Lock in your first schedule commitment or personal plan.'}
+                  ? 'Add your first date night or hangout so nothing overlaps.'
+                  : 'Add your first plan or event to get started.'}
               </p>
             </div>
             <div className="flex flex-col items-center gap-2 pt-1">
@@ -409,7 +409,7 @@ export function CommitmentTimeline() {
                 className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#181A1D] text-white text-xs font-bold active:scale-95 transition-transform shadow-soft"
               >
                 <Plus className="w-3.5 h-3.5 stroke-[3]" />
-                <span>Lock In First Plan</span>
+                <span>Add First Plan</span>
               </button>
               {activeSpaceId !== 'space-couple' && (
                 <button
@@ -629,8 +629,8 @@ export function CommitmentTimeline() {
                 <ShieldAlert className="w-6 h-6 stroke-[2.5]" />
               </div>
               <div>
-                <h3 className="text-base font-bold text-[#111315]">Double-Booking Shield</h3>
-                <p className="text-xs text-[#7E8695]">Accidental clash intercepted</p>
+                <h3 className="text-base font-bold text-[#111315]">Time Conflict!</h3>
+                <p className="text-xs text-[#7E8695]">You already have plans around this time</p>
               </div>
             </div>
 
@@ -798,7 +798,7 @@ export function CommitmentTimeline() {
                 type="submit"
                 className="w-full py-4 rounded-full bg-[#181A1D] text-white text-xs font-bold active:scale-98 transition-transform mt-3 shadow-lg"
               >
-                Confirm & Protect
+                Save Plan
               </button>
             </form>
           </div>

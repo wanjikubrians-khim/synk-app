@@ -11,6 +11,7 @@ import {
   RotateCcw,
   Sparkles,
   MessageCircle,
+  Printer,
   Laugh,
   Smile,
   Meh,
@@ -18,6 +19,7 @@ import {
   Activity
 } from 'lucide-react';
 import { createWhatsAppShareUrl, formatRestockWhatsAppMessage } from '@/lib/whatsapp';
+import { RestockReceiptModal } from './RestockReceiptModal';
 
 const CATEGORIES: { key: RestockCategory; label: string }[] = [
   { key: 'produce', label: 'Produce' },
@@ -41,6 +43,7 @@ export function RestockModule() {
   } = useSynk();
 
   const [supermarketMode, setSupermarketMode] = useState(false);
+  const [showReceiptModal, setShowReceiptModal] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [showAddSheet, setShowAddSheet] = useState(false);
   const [name, setName] = useState('');
@@ -97,8 +100,8 @@ export function RestockModule() {
       return {
         icon: Sparkles,
         iconAnim: 'animate-pulse',
-        status: 'Pantry Pristine',
-        funnySubtext: 'Zero clutter! Ready to restock like a chef.',
+        status: 'All Clear',
+        funnySubtext: 'Your list is empty. Add items whenever you run out.',
         barColor: 'bg-[#00BA88]',
         textClass: 'text-[#00BA88]',
         bgClass: 'bg-[#E6F8F3]',
@@ -109,8 +112,8 @@ export function RestockModule() {
       return {
         icon: Laugh,
         iconAnim: 'animate-bounce',
-        status: 'Pantry Thriving',
-        funnySubtext: 'Feast mode fully active! Not a single staple missing.',
+        status: 'All Stocked Up',
+        funnySubtext: 'Everything is in stock! Nothing needed right now.',
         barColor: 'bg-[#00BA88]',
         textClass: 'text-[#00BA88]',
         bgClass: 'bg-[#E6F8F3]',
@@ -121,8 +124,8 @@ export function RestockModule() {
       return {
         icon: Smile,
         iconAnim: 'animate-pulse',
-        status: 'Well Stocked',
-        funnySubtext: `${lowItemsCount} needed • Still eating well, no survival mode yet!`,
+        status: 'Looking Good',
+        funnySubtext: `${lowItemsCount} items needed • Still plenty of food at home.`,
         barColor: 'bg-[#00BA88]',
         textClass: 'text-[#00BA88]',
         bgClass: 'bg-[#E6F8F3]',
@@ -133,8 +136,8 @@ export function RestockModule() {
       return {
         icon: Meh,
         iconAnim: 'animate-pulse',
-        status: 'Getting Lean',
-        funnySubtext: `${lowItemsCount} items missing • Reaching into the back of the pantry!`,
+        status: 'Getting Low',
+        funnySubtext: `${lowItemsCount} items running low • Put them on your shopping list!`,
         barColor: 'bg-[#F59E0B]',
         textClass: 'text-[#F59E0B]',
         bgClass: 'bg-[#FEF3C7]',
@@ -144,8 +147,8 @@ export function RestockModule() {
     return {
       icon: Frown,
       iconAnim: 'animate-bounce',
-      status: 'Pantry in Crisis!',
-      funnySubtext: `Emergency: ${lowItemsCount} essentials low • Supermarket run needed ASAP!`,
+      status: 'Low on Groceries',
+      funnySubtext: `${lowItemsCount} items needed • Time for a quick grocery run!`,
       barColor: 'bg-[#FF3B69]',
       textClass: 'text-[#FF3B69]',
       bgClass: 'bg-[#FFF0F4]',
@@ -183,14 +186,23 @@ export function RestockModule() {
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-base font-extrabold text-[#111315] tracking-tight">
-            Restock & Pantry
+            Shopping & Pantry
           </h2>
           <p className="text-xs text-[#7E8695] mt-0.5">
             {lowStockItems.length > 0 ? `${lowStockItems.length} items needed` : 'All stocked up'}
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          {/* Print Receipt / Download PNG */}
+          <button
+            onClick={() => setShowReceiptModal(true)}
+            className="p-2 rounded-full bg-white text-[#111315] border border-black/[0.04] shadow-sm hover:bg-[#F4F6F8] active:scale-95 transition-all"
+            title="Receipt Printer (Print or Save Image)"
+          >
+            <Printer className="w-4 h-4 text-[#111315]" />
+          </button>
+
           <button
             onClick={() => setSupermarketMode(!supermarketMode)}
             className={`p-2 rounded-full transition-all active:scale-95 ${
@@ -198,7 +210,7 @@ export function RestockModule() {
                 ? 'bg-[#00BA88] text-white'
                 : 'bg-white text-[#7E8695] border border-black/[0.03] hover:text-[#111315]'
             }`}
-            title="Supermarket Aisle Mode"
+            title="Shopping Checklist View"
           >
             <Sparkles className="w-4 h-4" />
           </button>
@@ -207,7 +219,7 @@ export function RestockModule() {
             <button
               onClick={handleShareWhatsAppGroceries}
               className="p-2 rounded-full bg-[#E6F8F3] text-[#00BA88] hover:bg-[#d6f4ea] active:scale-95 transition-all"
-              title="Share grocery list on WhatsApp"
+              title="Send to WhatsApp"
             >
               <MessageCircle className="w-4 h-4" />
             </button>
@@ -216,7 +228,7 @@ export function RestockModule() {
           {/* Automatic Add Button matching current active tab */}
           <button
             onClick={handleOpenAddSheet}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#181A1D] text-white text-xs font-bold shadow-soft active:scale-95 transition-transform"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#181A1D] text-white text-xs font-bold shadow-soft active:scale-95 transition-transform"
           >
             <Plus className="w-3.5 h-3.5 stroke-[3]" />
             <span>Add {activeAddLabel}</span>
@@ -534,6 +546,14 @@ export function RestockModule() {
           </div>
         </div>
       )}
+
+      {/* Shopping Receipt Modal (Print & PNG Download) */}
+      <RestockReceiptModal
+        isOpen={showReceiptModal}
+        onClose={() => setShowReceiptModal(false)}
+        items={allSpaceItems}
+        spaceName={activeSpace?.name || 'Our Home'}
+      />
     </div>
   );
 }

@@ -48,7 +48,7 @@ export default function Home() {
         {activeTab === 'meals' && <MealPlannerModule />}
         {activeTab === 'wishlist' && <WishlistFinancesModule />}
 
-        {/* AVAILABILITY / PRIVACY SHIELD TAB */}
+        {/* FREE TIME / PUBLIC BOOKING TAB */}
         {activeTab === 'availability' && (
           <div className="space-y-4">
             <div className="bg-white rounded-[32px] p-6 shadow-card border border-black/[0.03] space-y-3">
@@ -58,16 +58,16 @@ export default function Home() {
                 </div>
                 <div>
                   <h2 className="text-base font-extrabold text-[#111315] tracking-tight">
-                    Availability Shield
+                    When I&apos;m Free
                   </h2>
                   <p className="text-xs text-[#7E8695]">
-                    Outside parties only see when you are Busy
+                    Share your open hours without exposing private plans
                   </p>
                 </div>
               </div>
 
               <p className="text-xs leading-relaxed text-[#7E8695] bg-[#F9FAFB] p-4 rounded-2xl">
-                When anyone accesses your booking link, all your locked date nights, workouts, and plans appear simply as <span className="font-bold text-[#111315]">[BUSY · COMMITTED SLOT]</span>. Private notes, event titles, and partner plans remain completely confidential.
+                Anyone opening your schedule link sees when you&apos;re free. Any date nights, workouts, or personal plans simply show as <span className="font-bold text-[#111315]">[BUSY]</span>. Your personal notes, event names, and partner details stay completely private.
               </p>
 
               <div className="pt-1">
@@ -76,14 +76,14 @@ export default function Home() {
                   className="w-full py-4 rounded-full bg-[#181A1D] text-white text-xs font-bold flex items-center justify-center gap-2 shadow-lg active:scale-98 transition-transform"
                 >
                   <ExternalLink className="w-4 h-4 text-[#00BA88]" />
-                  <span>Preview What Others See</span>
+                  <span>See What Friends See</span>
                 </Link>
               </div>
             </div>
 
             <div className="bg-white rounded-[28px] p-5 shadow-card border border-black/[0.03] space-y-2">
               <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#7E8695]">
-                Your Protected Booking URL
+                Your Personal Schedule Link
               </h3>
               <div className="flex items-center gap-2 bg-[#F4F6F8] p-3 rounded-2xl text-xs font-mono text-[#111315] break-all">
                 <span>/book/{currentUser.username}</span>

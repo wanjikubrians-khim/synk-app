@@ -379,7 +379,7 @@ export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
               Synk
             </h1>
             <p className="text-xs font-semibold text-[#7E8695]">
-              Universal Life & Date Shield
+              Shared plans, shopping & dates
             </p>
           </div>
         </div>
@@ -948,7 +948,7 @@ export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
                     />
                   </div>
                   <p className="text-[10px] text-[#A3AAB8] mt-1">
-                    Used for your booking shield link: synk.life/book/{username || 'you'}
+                    Used for your schedule link: synk.life/book/{username || 'you'}
                   </p>
                 </div>
 
@@ -982,7 +982,7 @@ export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
                     >
                       <Shield className={`w-4 h-4 mb-1.5 ${spacePreference === 'personal' ? 'text-[#00BA88]' : 'text-[#7E8695]'}`} />
                       <div className="text-xs font-bold text-[#111315]">Personal Space</div>
-                      <div className="text-[10px] text-[#7E8695]">Solo life operating system</div>
+                      <div className="text-[10px] text-[#7E8695]">For your own plans & lists</div>
                     </button>
                   </div>
                 </div>

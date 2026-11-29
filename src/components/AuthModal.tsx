@@ -963,7 +963,7 @@ export function AuthModal({ isOpen, onClose, initialMode = 'signup' }: AuthModal
                   >
                     <Shield className={`w-4 h-4 mb-1.5 ${spacePreference === 'personal' ? 'text-[#00BA88]' : 'text-[#7E8695]'}`} />
                     <div className="text-xs font-bold text-[#111315]">Personal Space</div>
-                    <div className="text-[10px] text-[#7E8695]">Solo hub</div>
+                    <div className="text-[10px] text-[#7E8695]">For your personal list</div>
                   </button>
                 </div>
               </div>

@@ -112,7 +112,7 @@ export function TopBar() {
               <MapPin className="w-3 h-3 stroke-[2.5]" />
               <span>
                 {activeSpaceId === 'all'
-                  ? 'Unified Radar'
+                  ? 'All Spaces'
                   : activeSpace?.name || 'My Space'}
               </span>
               <ChevronDown className="w-3 h-3 stroke-[2.5]" />
@@ -343,7 +343,7 @@ export function TopBar() {
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-base font-extrabold text-[#111315]">Your Spaces</h3>
-                <p className="text-xs text-[#7E8695]">Switch between date space and personal radar</p>
+                <p className="text-xs text-[#7E8695]">Switch between shared spaces or your personal list</p>
               </div>
               <button
                 onClick={() => setShowAddSpace(!showAddSpace)}
@@ -436,8 +436,8 @@ export function TopBar() {
                   }`}
                 >
                   <div className="text-left">
-                    <div className="text-sm font-bold text-[#111315]">Unified Life Radar</div>
-                    <div className="text-xs text-[#7E8695]">See all commitments across every space</div>
+                    <div className="text-sm font-bold text-[#111315]">All Spaces (Everything)</div>
+                    <div className="text-xs text-[#7E8695]">See all plans and items across every space</div>
                   </div>
                   {activeSpaceId === 'all' && <Check className="w-5 h-5 text-[#00BA88] stroke-[2.5]" />}
                 </button>
