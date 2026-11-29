@@ -4,8 +4,8 @@
   "description": "Engaging shared life operating system and date commitment tracker",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#09090b",
-  "theme_color": "#09090b",
+  "background_color": "#F4F6F8",
+  "theme_color": "#F4F6F8",
   "icons": [
     {
       "src": "/favicon.ico",
