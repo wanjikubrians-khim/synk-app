@@ -30,6 +30,8 @@ export function CommitmentTimeline() {
   const { 
     commitments, 
     activeSpaceId, 
+    setActiveSpaceId,
+    activeSpace,
     spaces, 
     addCommitment, 
     deleteCommitment, 
@@ -158,10 +160,31 @@ export function CommitmentTimeline() {
       {/* Commitments Cards (Matching reference layout with green date tile) */}
       <div className="space-y-3">
         {sortedCommitments.length === 0 ? (
-          <div className="text-center py-14 px-4 rounded-[32px] bg-white shadow-soft border border-black/[0.03] text-[#7E8695]">
-            <Calendar className="w-8 h-8 mx-auto mb-2 text-[#A3AAB8]" />
-            <p className="text-sm font-bold text-[#111315]">No plans currently locked</p>
-            <p className="text-xs mt-1 text-[#7E8695]">Lock in your next date night or solo routine above.</p>
+          <div className="text-center py-12 px-5 rounded-[32px] bg-white shadow-soft border border-black/[0.03] text-[#7E8695] space-y-3">
+            <Calendar className="w-9 h-9 mx-auto text-[#A3AAB8]" />
+            <div>
+              <p className="text-sm font-bold text-[#111315]">No plans in this space</p>
+              <p className="text-xs mt-1 text-[#7E8695]">
+                {activeSpace?.space_type === 'couple'
+                  ? 'Lock in your next date night with your partner.'
+                  : 'Add a solo routine or switch to your couple space to see shared dates.'}
+              </p>
+            </div>
+            {activeSpaceId !== 'space-couple' && (
+              <button
+                onClick={() => {
+                  const coupleSpace = spaces.find((s) => s.space_type === 'couple');
+                  if (coupleSpace) {
+                    setActiveSpaceId(coupleSpace.id);
+                  } else {
+                    setActiveSpaceId('all');
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#E6F8F3] text-[#00BA88] text-xs font-bold active:scale-95 transition-transform"
+              >
+                <span>Switch to Date Space</span>
+              </button>
+            )}
           </div>
         ) : (
           sortedCommitments.map((c, index) => {

@@ -16,12 +16,7 @@ import {
   Copy, 
   Check, 
   ExternalLink,
-  Search,
-  Calendar,
-  ShoppingBag,
-  Utensils,
-  PiggyBank,
-  Sparkles
+  Search
 } from 'lucide-react';
 import Link from 'next/link';
 
@@ -60,116 +55,31 @@ export default function Home() {
 
   return (
     <div className="min-h-screen bg-[#F4F6F8] text-[#111315] flex flex-col font-sans selection:bg-[#00BA88]/20">
-      {/* Top Greeting Bar from Reference Photo */}
+      {/* Top Bar with Profile / Space selector */}
       <TopBar />
 
-      {/* Main Container */}
+      {/* Main Screen Content */}
       <main className="flex-1 max-w-md w-full mx-auto px-5 pt-1 pb-28 space-y-4">
-        {/* Soft Search Pill from reference image */}
-        <div className="relative">
-          <input
-            type="text"
-            placeholder="Search commitments, groceries, meals..."
-            className="w-full bg-white rounded-full py-3 pl-11 pr-4 text-xs text-[#111315] placeholder-[#A3AAB8] shadow-card border border-black/[0.03] focus:outline-none"
-          />
-          <Search className="w-4 h-4 text-[#A3AAB8] absolute left-4 top-1/2 -translate-y-1/2" />
-        </div>
-
-        {/* 6 Category Squircles (Reference image 3x2 grid) */}
-        <div className="grid grid-cols-3 gap-2.5">
-          <button
-            onClick={() => setActiveTab('dates')}
-            className={`p-3 rounded-[24px] bg-white border border-black/[0.03] shadow-card flex flex-col items-center justify-center text-center transition-all active:scale-95 ${
-              activeTab === 'dates' ? 'ring-2 ring-[#00BA88]' : ''
-            }`}
-          >
-            <div className="w-10 h-10 rounded-2xl bg-[#FFF0F4] text-[#FF3B69] flex items-center justify-center mb-1.5 shadow-sm">
-              <Calendar className="w-5 h-5 stroke-[2.2]" />
-            </div>
-            <span className="text-[11px] font-bold text-[#111315]">Dates</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('restock')}
-            className={`relative p-3 rounded-[24px] bg-white border border-black/[0.03] shadow-card flex flex-col items-center justify-center text-center transition-all active:scale-95 ${
-              activeTab === 'restock' ? 'ring-2 ring-[#00BA88]' : ''
-            }`}
-          >
-            <div className="w-10 h-10 rounded-2xl bg-[#E6F8F3] text-[#00BA88] flex items-center justify-center mb-1.5 shadow-sm">
-              <ShoppingBag className="w-5 h-5 stroke-[2.2]" />
-            </div>
-            <span className="text-[11px] font-bold text-[#111315]">Restock</span>
-            {lowStockCount > 0 && (
-              <span className="absolute top-2 right-2 w-4 h-4 rounded-full bg-[#FF3B69] text-white text-[9px] font-bold flex items-center justify-center">
-                {lowStockCount}
-              </span>
-            )}
-          </button>
-
-          <button
-            onClick={() => setActiveTab('meals')}
-            className={`p-3 rounded-[24px] bg-white border border-black/[0.03] shadow-card flex flex-col items-center justify-center text-center transition-all active:scale-95 ${
-              activeTab === 'meals' ? 'ring-2 ring-[#00BA88]' : ''
-            }`}
-          >
-            <div className="w-10 h-10 rounded-2xl bg-[#FEF3C7] text-[#D97706] flex items-center justify-center mb-1.5 shadow-sm">
-              <Utensils className="w-5 h-5 stroke-[2.2]" />
-            </div>
-            <span className="text-[11px] font-bold text-[#111315]">Meals</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('wishlist')}
-            className={`p-3 rounded-[24px] bg-white border border-black/[0.03] shadow-card flex flex-col items-center justify-center text-center transition-all active:scale-95 ${
-              activeTab === 'wishlist' ? 'ring-2 ring-[#00BA88]' : ''
-            }`}
-          >
-            <div className="w-10 h-10 rounded-2xl bg-[#EFF6FF] text-[#2563EB] flex items-center justify-center mb-1.5 shadow-sm">
-              <PiggyBank className="w-5 h-5 stroke-[2.2]" />
-            </div>
-            <span className="text-[11px] font-bold text-[#111315]">Wishlist</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('availability')}
-            className={`p-3 rounded-[24px] bg-white border border-black/[0.03] shadow-card flex flex-col items-center justify-center text-center transition-all active:scale-95 ${
-              activeTab === 'availability' ? 'ring-2 ring-[#00BA88]' : ''
-            }`}
-          >
-            <div className="w-10 h-10 rounded-2xl bg-[#F5F3FF] text-[#7C3AED] flex items-center justify-center mb-1.5 shadow-sm">
-              <ShieldCheck className="w-5 h-5 stroke-[2.2]" />
-            </div>
-            <span className="text-[11px] font-bold text-[#111315]">Shield</span>
-          </button>
-
-          {/* Quick Partner Pair Code Squircle */}
-          <div
-            onClick={() => activeSpace?.invite_code && handleCopyInviteCode(activeSpace.invite_code)}
-            className="p-3 rounded-[24px] bg-white border border-black/[0.03] shadow-card flex flex-col items-center justify-center text-center cursor-pointer active:scale-95 transition-all"
-          >
-            <div className="w-10 h-10 rounded-2xl bg-[#F4F6F8] text-[#111315] flex items-center justify-center mb-1.5 shadow-sm font-mono text-xs font-bold">
-              {copiedCode ? <Check className="w-4 h-4 text-[#00BA88]" /> : <Copy className="w-4 h-4 text-[#7E8695]" />}
-            </div>
-            <span className="text-[10px] font-bold uppercase tracking-wider text-[#7E8695]">
-              {copiedCode ? 'Copied!' : activeSpace?.invite_code || 'Pair'}
-            </span>
-          </div>
-        </div>
-
-        {/* HERO DATE SPOTLIGHT (If Next Locked Date Exists) */}
+        {/* HERO DATE SPOTLIGHT (Next Locked Commitment) */}
         {nextLocked && (
           <div className="bg-white rounded-[28px] p-4 shadow-card border border-black/[0.03] flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="w-11 h-11 rounded-2xl bg-[#E6F8F3] text-[#00BA88] flex items-center justify-center shrink-0">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-12 h-12 rounded-2xl bg-[#E6F8F3] text-[#00BA88] flex items-center justify-center shrink-0">
                 <Lock className="w-5 h-5 stroke-[2.5]" />
               </div>
-              <div>
+              <div className="min-w-0">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-[#00BA88] block">
                   Next Locked Date
                 </span>
-                <h3 className="text-sm font-extrabold text-[#111315] truncate max-w-[180px]">
+                <h3 className="text-sm font-extrabold text-[#111315] truncate">
                   {nextLocked.title}
                 </h3>
+                {nextLocked.location && (
+                  <span className="text-[11px] text-[#7E8695] flex items-center gap-1 truncate">
+                    <MapPin className="w-3 h-3 text-[#A3AAB8] shrink-0" />
+                    <span className="truncate">{nextLocked.location}</span>
+                  </span>
+                )}
               </div>
             </div>
 
@@ -177,14 +87,21 @@ export default function Home() {
               <span className="text-xs font-extrabold text-[#111315] block">
                 {getCountdownLabel(nextLocked.start_time)}
               </span>
-              <span className="text-[10px] text-[#7E8695]">
-                {nextLocked.location || 'Confirmed'}
-              </span>
+              {activeSpace?.invite_code && (
+                <button
+                  onClick={() => handleCopyInviteCode(activeSpace.invite_code!)}
+                  className="mt-1 px-2.5 py-0.5 rounded-full bg-[#F4F6F8] text-[10px] font-mono font-bold text-[#7E8695] hover:text-[#111315] flex items-center gap-1 ml-auto"
+                  title="Copy partner code"
+                >
+                  <span>{copiedCode ? 'Copied' : activeSpace.invite_code}</span>
+                  {copiedCode ? <Check className="w-3 h-3 text-[#00BA88]" /> : <Copy className="w-3 h-3 text-[#A3AAB8]" />}
+                </button>
+              )}
             </div>
           </div>
         )}
 
-        {/* ACTIVE SCREEN CONTENT */}
+        {/* ACTIVE SCREEN CONTENT (Single source of navigation from Bottom Tab Bar) */}
         {activeTab === 'dates' && <CommitmentTimeline />}
         {activeTab === 'restock' && <RestockModule />}
         {activeTab === 'meals' && <MealPlannerModule />}
@@ -235,7 +152,7 @@ export default function Home() {
         )}
       </main>
 
-      {/* Floating Dark Island Dock Navigation */}
+      {/* Floating Dark Island Dock Navigation (Exclusively manages tabs) */}
       <BottomTabBar
         activeTab={activeTab}
         onTabChange={setActiveTab}
