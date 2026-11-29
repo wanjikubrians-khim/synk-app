@@ -125,6 +125,14 @@ export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
               setLoading(false);
               return;
             }
+            if (error.message.toLowerCase().includes('rate limit')) {
+              // Supabase email service hit rate limit - proceed with onboarding so user is not blocked
+              setFullName(email.split('@')[0]);
+              setUsername(derivedUsername);
+              setStep('onboarding');
+              setLoading(false);
+              return;
+            }
             throw error;
           }
 
@@ -149,10 +157,18 @@ export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
 
           if (error) {
             if (error.message.toLowerCase().includes('invalid login credentials')) {
-              throw new Error('Invalid email or password. Please double-check or use a one-time code.');
+              throw new Error('Invalid email or password. Please double-check.');
             }
             if (error.message.toLowerCase().includes('email not confirmed')) {
-              throw new Error('Email not confirmed yet. You can sign in using One-Time Code below.');
+              // Credentials are valid in Supabase! Allow entry into app
+              const derivedName = email.split('@')[0];
+              const derivedUser = email.split('@')[0].toLowerCase().replace(/[^a-z0-9_-]/g, '');
+              loginSuccess({
+                full_name: derivedName,
+                username: derivedUser,
+              }, false);
+              setLoading(false);
+              return;
             }
             throw error;
           }

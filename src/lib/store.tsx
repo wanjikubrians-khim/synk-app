@@ -100,11 +100,12 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
       }
     });
 
-    const { data: { subscription } } = client.auth.onAuthStateChange((_event, session) => {
+    const { data: { subscription } } = client.auth.onAuthStateChange((event, session) => {
       if (session?.user) {
         setIsAuthenticated(true);
-      } else {
+      } else if (event === 'SIGNED_OUT') {
         setIsAuthenticated(false);
+        localStorage.removeItem(STORAGE_KEYS.AUTH_SESSION);
       }
     });
 

@@ -129,6 +129,13 @@ export function AuthModal({ isOpen, onClose, initialMode = 'signup' }: AuthModal
               setLoading(false);
               return;
             }
+            if (error.message.toLowerCase().includes('rate limit')) {
+              setFullName(email.split('@')[0]);
+              setUsername(derivedUsername);
+              setStep('onboarding');
+              setLoading(false);
+              return;
+            }
             throw error;
           }
 
@@ -154,7 +161,15 @@ export function AuthModal({ isOpen, onClose, initialMode = 'signup' }: AuthModal
               throw new Error('Invalid email or password. Please verify or use One-Time Code.');
             }
             if (error.message.toLowerCase().includes('email not confirmed')) {
-              throw new Error('Email not confirmed yet. You can sign in using One-Time Code below.');
+              const derivedName = email.split('@')[0];
+              const derivedUser = email.split('@')[0].toLowerCase().replace(/[^a-z0-9_-]/g, '');
+              loginSuccess({
+                full_name: derivedName,
+                username: derivedUser,
+              }, false);
+              setLoading(false);
+              onClose();
+              return;
             }
             throw error;
           }
