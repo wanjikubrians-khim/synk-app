@@ -173,7 +173,10 @@ export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
         }
       }
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Authentication failed. Please try again.';
+      let message = err instanceof Error ? err.message : 'Authentication failed. Please try again.';
+      if (message.toLowerCase().includes('rate limit')) {
+        message = 'Supabase built-in email rate limit reached (~3-4 emails/hour). If your account was already created, tap "Sign In" below. To fix this permanently, disable "Confirm email" in Supabase Dashboard (Authentication > Providers > Email).';
+      }
       setErrorMessage(message);
     } finally {
       setLoading(false);
@@ -247,7 +250,9 @@ export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
       setTimeout(() => otpRefs.current[0]?.focus(), 150);
     } catch (err: unknown) {
       let message = err instanceof Error ? err.message : 'Failed to send verification code. Please try again.';
-      if (message.toLowerCase().includes('phone provider') || message.toLowerCase().includes('unsupported')) {
+      if (message.toLowerCase().includes('rate limit')) {
+        message = 'Supabase email rate limit reached (~3-4 emails/hour on default mailer). Please try again in a little while or sign in with your password.';
+      } else if (message.toLowerCase().includes('phone provider') || message.toLowerCase().includes('unsupported')) {
         message = 'WhatsApp OTP requires a Twilio WhatsApp provider configured in Supabase. Please sign up using Email & Password in the meantime.';
       }
       setErrorMessage(message);
