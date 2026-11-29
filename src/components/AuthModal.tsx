@@ -232,7 +232,7 @@ export function AuthModal({ isOpen, onClose, initialMode = 'signup' }: AuthModal
     <div className="fixed inset-0 z-[80] bg-black/50 backdrop-blur-sm flex flex-col justify-end sm:justify-center p-4">
       <div className="absolute inset-0" onClick={onClose} />
 
-      <div className="relative bg-white rounded-[32px] p-6 max-w-md w-full mx-auto shadow-2xl space-y-5 border border-black/[0.03]">
+      <div className="relative bg-white rounded-[28px] sm:rounded-[32px] p-5 sm:p-6 max-w-md w-full mx-auto shadow-2xl space-y-5 border border-black/[0.03]">
         {/* Top Handle / Close Button */}
         <div className="flex items-center justify-between">
           <div className="w-12 h-1.5 rounded-full bg-[#EAECEF] -mt-1" />
@@ -420,7 +420,7 @@ export function AuthModal({ isOpen, onClose, initialMode = 'signup' }: AuthModal
 
             <form onSubmit={handleVerifyOtp} className="space-y-4 pt-1">
               {/* 6-box inputs */}
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center justify-between gap-1.5 sm:gap-2">
                 {otp.map((digit, idx) => (
                   <input
                     key={idx}
@@ -431,7 +431,7 @@ export function AuthModal({ isOpen, onClose, initialMode = 'signup' }: AuthModal
                     value={digit}
                     onChange={(e) => handleOtpChange(idx, e.target.value)}
                     onKeyDown={(e) => handleOtpKeyDown(idx, e)}
-                    className="w-12 h-14 rounded-2xl bg-[#F4F6F8] text-center text-lg font-black text-[#111315] focus:outline-none focus:ring-2 focus:ring-[#00BA88] transition-all"
+                    className="flex-1 min-w-0 h-12 sm:h-14 rounded-xl sm:rounded-2xl bg-[#F4F6F8] text-center text-base sm:text-lg font-black text-[#111315] focus:outline-none focus:ring-2 focus:ring-[#00BA88] transition-all"
                   />
                 ))}
               </div>

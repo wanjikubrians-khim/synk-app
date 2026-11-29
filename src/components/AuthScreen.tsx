@@ -226,7 +226,7 @@ export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
   };
 
   return (
-    <div className="min-h-screen bg-[#F4F6F8] text-[#111315] flex flex-col justify-center items-center p-5 selection:bg-[#00BA88]/20 font-sans">
+    <div className="min-h-screen bg-[#F4F6F8] text-[#111315] flex flex-col justify-center items-center p-4 sm:p-5 selection:bg-[#00BA88]/20 font-sans">
       <div className="max-w-md w-full space-y-6">
         {/* App Logo & Branding */}
         <div className="text-center space-y-2">
@@ -244,7 +244,7 @@ export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
         </div>
 
         {/* Main Card */}
-        <div className="bg-white rounded-[36px] p-7 shadow-card border border-black/[0.02] space-y-5">
+        <div className="bg-white rounded-[28px] sm:rounded-[36px] p-5 sm:p-7 shadow-card border border-black/[0.02] space-y-5">
           {/* Demo Mode Notice */}
           {devOtpNotification && (
             <div className="p-3 rounded-2xl bg-[#E6F8F3] text-[#00BA88] text-xs font-semibold flex items-center justify-between gap-2 border border-[#00BA88]/20 animate-fade-in">
@@ -423,7 +423,7 @@ export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
 
               <form onSubmit={handleVerifyOtp} className="space-y-4 pt-1">
                 {/* 6-box inputs */}
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center justify-between gap-1.5 sm:gap-2">
                   {otp.map((digit, idx) => (
                     <input
                       key={idx}
@@ -434,7 +434,7 @@ export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
                       value={digit}
                       onChange={(e) => handleOtpChange(idx, e.target.value)}
                       onKeyDown={(e) => handleOtpKeyDown(idx, e)}
-                      className="w-12 h-14 rounded-2xl bg-[#F4F6F8] text-center text-lg font-black text-[#111315] focus:outline-none focus:ring-2 focus:ring-[#00BA88] transition-all"
+                      className="flex-1 min-w-0 h-12 sm:h-14 rounded-xl sm:rounded-2xl bg-[#F4F6F8] text-center text-base sm:text-lg font-black text-[#111315] focus:outline-none focus:ring-2 focus:ring-[#00BA88] transition-all"
                     />
                   ))}
                 </div>
