@@ -23,8 +23,6 @@ interface AuthScreenProps {
   initialMode?: 'signup' | 'signin';
 }
 
-type AuthType = 'password' | 'code';
-type CodeMethod = 'email' | 'whatsapp';
 type AuthStep = 'input' | 'otp' | 'onboarding';
 
 const COUNTRY_CODES = [
@@ -43,9 +41,14 @@ const COUNTRY_CODES = [
 export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
   const { loginSuccess, createSpace } = useSynk();
   const [isSignUp, setIsSignUp] = useState(initialMode === 'signup');
-  const [authType, setAuthType] = useState<AuthType>('password');
-  const [codeMethod, setCodeMethod] = useState<CodeMethod>('email');
   const [step, setStep] = useState<AuthStep>('input');
+
+  // Sign up method: 'email' (mandatory password) vs 'whatsapp'
+  const [signUpMethod, setSignUpMethod] = useState<'email' | 'whatsapp'>('email');
+
+  // Sign in method: 'password' (email + password) vs 'code' (email/whatsapp OTP)
+  const [signInMethod, setSignInMethod] = useState<'password' | 'code'>('password');
+  const [signInCodeChannel, setSignInCodeChannel] = useState<'email' | 'whatsapp'>('email');
 
   // Input states
   const [email, setEmail] = useState('');
@@ -81,7 +84,7 @@ export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
   const fullPhoneNumber = `${selectedCountryCode}${phoneLocal.replace(/^0+/, '').replace(/\s+/g, '')}`;
 
   // ==========================================
-  // Flow 1: Password Authentication (Sign In & Sign Up)
+  // Flow 1: Email + Password Authentication (Forced on Sign Up)
   // ==========================================
   const handlePasswordAuth = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -93,7 +96,7 @@ export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
     }
 
     if (!password || password.length < 6) {
-      setErrorMessage('Password must be at least 6 characters.');
+      setErrorMessage('Please create a password with at least 6 characters.');
       return;
     }
 
@@ -101,7 +104,7 @@ export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
 
     try {
       if (isSignUp) {
-        // Sign Up with Password
+        // Enforced password signup for email
         if (isSupabaseConfigured && supabase) {
           const derivedUsername = email.split('@')[0].toLowerCase().replace(/[^a-z0-9_-]/g, '');
           const { data, error } = await supabase.auth.signUp({
@@ -118,18 +121,19 @@ export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
             if (error.message.toLowerCase().includes('already registered')) {
               setErrorMessage('An account with this email already exists. Switched to Sign In.');
               setIsSignUp(false);
+              setSignInMethod('password');
               setLoading(false);
               return;
             }
             throw error;
           }
 
-          // Advance to onboarding to set up profile details
+          // Advance to onboarding step
           setFullName(email.split('@')[0]);
           setUsername(derivedUsername);
           setStep('onboarding');
         } else {
-          // Local / Demo simulation
+          // Local simulation
           const derivedUsername = email.split('@')[0].toLowerCase().replace(/[^a-z0-9_-]/g, '');
           setFullName(email.split('@')[0]);
           setUsername(derivedUsername);
@@ -145,7 +149,7 @@ export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
 
           if (error) {
             if (error.message.toLowerCase().includes('invalid login credentials')) {
-              throw new Error('Invalid email or password. Please verify or use One-Time Code.');
+              throw new Error('Invalid email or password. Please double-check or use a one-time code.');
             }
             if (error.message.toLowerCase().includes('email not confirmed')) {
               throw new Error('Email not confirmed yet. You can sign in using One-Time Code below.');
@@ -162,7 +166,6 @@ export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
             username: derivedUser,
           }, false);
         } else {
-          // Local / Demo simulation
           loginSuccess({
             full_name: email.split('@')[0],
             username: email.split('@')[0],
@@ -178,15 +181,25 @@ export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
   };
 
   // ==========================================
-  // Flow 2: One-Time Code (Email / WhatsApp OTP)
+  // Flow 2: One-Time Code (WhatsApp signup or Sign-in recovery)
   // ==========================================
   const handleSendCode = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
+
+    const isWhatsApp = isSignUp ? signUpMethod === 'whatsapp' : signInCodeChannel === 'whatsapp';
+
+    if (isSignUp && !isWhatsApp) {
+      // Rule: Email signups MUST create a password for easy relogin!
+      setErrorMessage('Please create a password for your email account to enable easy relogin.');
+      return;
+    }
+
     setLoading(true);
 
     try {
-      if (codeMethod === 'email') {
+      if (!isWhatsApp) {
+        // Sign-in recovery via Email OTP
         if (!email || !email.includes('@')) {
           setErrorMessage('Please enter a valid email address.');
           setLoading(false);
@@ -197,18 +210,17 @@ export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
           const { error } = await supabase.auth.signInWithOtp({
             email: email.trim().toLowerCase(),
             options: {
-              shouldCreateUser: isSignUp,
+              shouldCreateUser: false,
             },
           });
           if (error) throw error;
         } else {
-          // Dev / Local simulation mode
           const simulatedCode = Math.floor(100000 + Math.random() * 900000).toString();
           setDevOtpNotification(`[Demo Mode] Email verification code: ${simulatedCode}`);
           sessionStorage.setItem('dev_simulated_otp', simulatedCode);
         }
       } else {
-        // WhatsApp Phone Auth
+        // WhatsApp OTP
         if (!phoneLocal || phoneLocal.length < 5) {
           setErrorMessage('Please enter a valid phone number.');
           setLoading(false);
@@ -224,7 +236,6 @@ export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
           });
           if (error) throw error;
         } else {
-          // Dev / Local simulation mode
           const simulatedCode = Math.floor(100000 + Math.random() * 900000).toString();
           setDevOtpNotification(`[Demo Mode] WhatsApp verification code: ${simulatedCode}`);
           sessionStorage.setItem('dev_simulated_otp', simulatedCode);
@@ -237,7 +248,7 @@ export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
     } catch (err: unknown) {
       let message = err instanceof Error ? err.message : 'Failed to send verification code. Please try again.';
       if (message.toLowerCase().includes('phone provider') || message.toLowerCase().includes('unsupported')) {
-        message = 'WhatsApp OTP requires a Twilio WhatsApp provider configured in Supabase. Please verify via Email or use Password login.';
+        message = 'WhatsApp OTP requires a Twilio WhatsApp provider configured in Supabase. Please sign up using Email & Password in the meantime.';
       }
       setErrorMessage(message);
     } finally {
@@ -245,14 +256,13 @@ export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
     }
   };
 
-  // Handle 6-Digit OTP Input
+  // OTP inputs
   const handleOtpChange = (index: number, val: string) => {
     if (!/^\d*$/.test(val)) return;
     const newOtp = [...otp];
     newOtp[index] = val.slice(-1);
     setOtp(newOtp);
 
-    // Auto-advance to next box
     if (val && index < 5) {
       otpRefs.current[index + 1]?.focus();
     }
@@ -276,9 +286,11 @@ export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
     setErrorMessage(null);
     setLoading(true);
 
+    const isWhatsApp = isSignUp ? signUpMethod === 'whatsapp' : signInCodeChannel === 'whatsapp';
+
     try {
       if (isSupabaseConfigured && supabase) {
-        if (codeMethod === 'email') {
+        if (!isWhatsApp) {
           const { error } = await supabase.auth.verifyOtp({
             email: email.trim().toLowerCase(),
             token,
@@ -294,21 +306,19 @@ export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
           if (error) throw error;
         }
       } else {
-        // Dev simulation verification
         const simulated = sessionStorage.getItem('dev_simulated_otp') || '123456';
         if (token !== simulated && token !== '123456') {
-          throw new Error('Invalid verification code. Enter the code shown in the demo banner or 123456.');
+          throw new Error('Invalid verification code.');
         }
       }
 
-      // If signing up, go to onboarding; if signing in, finalize
       if (isSignUp) {
-        const derivedName = codeMethod === 'email' ? email.split('@')[0] : 'User';
+        const derivedName = 'User';
         setFullName(derivedName);
-        setUsername(derivedName.toLowerCase().replace(/[^a-z0-9]/g, ''));
+        setUsername(`user_${Math.floor(1000 + Math.random() * 9000)}`);
         setStep('onboarding');
       } else {
-        const derivedName = codeMethod === 'email' ? email.split('@')[0] : 'User';
+        const derivedName = !isWhatsApp ? email.split('@')[0] : 'User';
         loginSuccess({
           full_name: derivedName,
           username: derivedName.toLowerCase().replace(/[^a-z0-9]/g, ''),
@@ -344,6 +354,10 @@ export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
       createSpace('Us (Date & Life)', 'couple', partnerName.trim());
     }
   };
+
+  const isCurrentChannelWhatsApp = isSignUp 
+    ? signUpMethod === 'whatsapp' 
+    : signInCodeChannel === 'whatsapp';
 
   return (
     <div className="min-h-screen bg-[#F4F6F8] text-[#111315] flex flex-col justify-center items-center p-4 sm:p-5 selection:bg-[#00BA88]/20 font-sans">
@@ -388,23 +402,26 @@ export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
           {errorMessage && (
             <div className="p-3.5 rounded-2xl bg-[#FFF0F4] text-[#FF3B69] text-xs font-medium border border-[#FF3B69]/20 space-y-2">
               <p>{errorMessage}</p>
-              {codeMethod === 'whatsapp' && (errorMessage.includes('Twilio') || errorMessage.includes('WhatsApp')) && (
+              {isCurrentChannelWhatsApp && (errorMessage.includes('Twilio') || errorMessage.includes('WhatsApp')) && (
                 <button
                   type="button"
                   onClick={() => {
-                    setCodeMethod('email');
+                    if (isSignUp) setSignUpMethod('email');
+                    else setSignInMethod('password');
                     setErrorMessage(null);
                   }}
                   className="w-full py-2.5 rounded-xl bg-[#181A1D] text-white font-bold text-[11px] flex items-center justify-center gap-1.5 active:scale-98 transition-transform shadow-sm"
                 >
                   <Mail className="w-3.5 h-3.5" />
-                  <span>Switch to Email Verification</span>
+                  <span>Use Email & Password Instead</span>
                 </button>
               )}
             </div>
           )}
 
-          {/* STEP 1: CREDENTIAL INPUT */}
+          {/* ======================================================== */}
+          {/* STEP 1: CREDENTIAL INPUT                                 */}
+          {/* ======================================================== */}
           {step === 'input' && (
             <div className="space-y-4">
               <div>
@@ -413,133 +430,35 @@ export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
                 </h2>
                 <p className="text-xs text-[#7E8695] mt-1 leading-relaxed">
                   {isSignUp
-                    ? 'Lock in dates, protect time, and coordinate life seamlessly.'
-                    : 'Sign in to access your dates, meal preps, and restock lists.'}
+                    ? 'Create your password to enable seamless relogin on all devices.'
+                    : 'Sign in with your password to access your dates and meal plans.'}
                 </p>
               </div>
 
-              {/* Segmented Control: Password Login vs One-Time Code */}
-              <div className="flex items-center bg-[#F4F6F8] p-1 rounded-full">
-                <button
-                  type="button"
-                  onClick={() => { setAuthType('password'); setErrorMessage(null); }}
-                  className={`flex-1 py-2.5 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
-                    authType === 'password'
-                      ? 'bg-white text-[#111315] shadow-sm'
-                      : 'text-[#7E8695] hover:text-[#111315]'
-                  }`}
-                >
-                  <Lock className="w-3.5 h-3.5" />
-                  <span>Password</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => { setAuthType('code'); setErrorMessage(null); }}
-                  className={`flex-1 py-2.5 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
-                    authType === 'code'
-                      ? 'bg-white text-[#111315] shadow-sm'
-                      : 'text-[#7E8695] hover:text-[#111315]'
-                  }`}
-                >
-                  <KeyRound className="w-3.5 h-3.5" />
-                  <span>One-Time Code</span>
-                </button>
-              </div>
-
-              {/* ========================================= */}
-              {/* Option A: Password Authentication Form     */}
-              {/* ========================================= */}
-              {authType === 'password' && (
-                <form onSubmit={handlePasswordAuth} className="space-y-3.5 pt-1">
-                  <div>
-                    <label className="block text-[11px] font-bold text-[#7E8695] mb-1">
-                      Email Address
-                    </label>
-                    <input
-                      type="email"
-                      placeholder="e.g. brian@example.com"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      className="w-full bg-[#F4F6F8] rounded-2xl px-4 py-3.5 text-xs text-[#111315] placeholder-[#A3AAB8] focus:outline-none"
-                      required
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-bold text-[#7E8695] mb-1 flex items-center justify-between">
-                      <span>Password</span>
-                      <span className="text-[10px] text-[#A3AAB8] font-normal">Min 6 characters</span>
-                    </label>
-                    <div className="relative">
-                      <input
-                        type={showPassword ? 'text' : 'password'}
-                        placeholder={isSignUp ? 'Create a secure password' : 'Enter your password'}
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        className="w-full bg-[#F4F6F8] rounded-2xl pl-4 pr-11 py-3.5 text-xs text-[#111315] placeholder-[#A3AAB8] focus:outline-none font-medium"
-                        required
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword(!showPassword)}
-                        className="absolute right-3.5 top-3.5 text-[#A3AAB8] hover:text-[#111315] transition-colors"
-                      >
-                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                      </button>
-                    </div>
-                  </div>
-
-                  <button
-                    type="submit"
-                    disabled={loading}
-                    className="w-full py-4 rounded-full bg-[#181A1D] text-white text-xs font-bold flex items-center justify-center gap-2 active:scale-98 transition-transform shadow-lg disabled:opacity-50 mt-2"
-                  >
-                    {loading ? (
-                      <RefreshCw className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <>
-                        <span>{isSignUp ? 'Create Account & Enter' : 'Sign In with Password'}</span>
-                        <ArrowRight className="w-4 h-4 stroke-[2.5]" />
-                      </>
-                    )}
-                  </button>
-
-                  <div className="text-center pt-1">
-                    <button
-                      type="button"
-                      onClick={() => { setAuthType('code'); setErrorMessage(null); }}
-                      className="text-xs font-semibold text-[#00BA88] hover:underline"
-                    >
-                      Or verify with a one-time code
-                    </button>
-                  </div>
-                </form>
-              )}
-
-              {/* ========================================= */}
-              {/* Option B: One-Time Code Form (Email/WhatsApp) */}
-              {/* ========================================= */}
-              {authType === 'code' && (
-                <div className="space-y-3.5 pt-1">
-                  {/* Segmented: Email vs WhatsApp */}
+              {/* ==================================================== */}
+              {/* CASE A: SIGN UP MODE (Password Required for Email)   */}
+              {/* ==================================================== */}
+              {isSignUp ? (
+                <div className="space-y-3.5">
+                  {/* Sign Up Method Tabs: Email & Password vs WhatsApp */}
                   <div className="flex items-center bg-[#F4F6F8] p-1 rounded-full">
                     <button
                       type="button"
-                      onClick={() => { setCodeMethod('email'); setErrorMessage(null); }}
-                      className={`flex-1 py-2 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
-                        codeMethod === 'email'
+                      onClick={() => { setSignUpMethod('email'); setErrorMessage(null); }}
+                      className={`flex-1 py-2.5 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+                        signUpMethod === 'email'
                           ? 'bg-white text-[#111315] shadow-sm'
                           : 'text-[#7E8695] hover:text-[#111315]'
                       }`}
                     >
-                      <Mail className="w-3.5 h-3.5" />
-                      <span>Email</span>
+                      <Lock className="w-3.5 h-3.5" />
+                      <span>Email & Password</span>
                     </button>
                     <button
                       type="button"
-                      onClick={() => { setCodeMethod('whatsapp'); setErrorMessage(null); }}
-                      className={`flex-1 py-2 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
-                        codeMethod === 'whatsapp'
+                      onClick={() => { setSignUpMethod('whatsapp'); setErrorMessage(null); }}
+                      className={`flex-1 py-2.5 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+                        signUpMethod === 'whatsapp'
                           ? 'bg-white text-[#111315] shadow-sm'
                           : 'text-[#7E8695] hover:text-[#111315]'
                       }`}
@@ -549,8 +468,9 @@ export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
                     </button>
                   </div>
 
-                  <form onSubmit={handleSendCode} className="space-y-3.5">
-                    {codeMethod === 'email' ? (
+                  {/* Email & Password Sign Up Form */}
+                  {signUpMethod === 'email' ? (
+                    <form onSubmit={handlePasswordAuth} className="space-y-3.5 pt-1">
                       <div>
                         <label className="block text-[11px] font-bold text-[#7E8695] mb-1">
                           Email Address
@@ -560,11 +480,60 @@ export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
                           placeholder="e.g. brian@example.com"
                           value={email}
                           onChange={(e) => setEmail(e.target.value)}
-                          className="w-full bg-[#F4F6F8] rounded-2xl px-4 py-3.5 text-xs text-[#111315] placeholder-[#A3AAB8] focus:outline-none"
+                          className="w-full bg-[#F4F6F8] rounded-2xl px-4 py-3.5 text-xs text-[#111315] placeholder-[#A3AAB8] focus:outline-none font-medium"
                           required
                         />
                       </div>
-                    ) : (
+
+                      <div>
+                        <label className="block text-[11px] font-bold text-[#7E8695] mb-1 flex items-center justify-between">
+                          <span>Create Password</span>
+                          <span className="text-[10px] text-[#A3AAB8] font-normal">Min 6 characters</span>
+                        </label>
+                        <div className="relative">
+                          <input
+                            type={showPassword ? 'text' : 'password'}
+                            placeholder="Create a secure password"
+                            value={password}
+                            onChange={(e) => setPassword(e.target.value)}
+                            className="w-full bg-[#F4F6F8] rounded-2xl pl-4 pr-11 py-3.5 text-xs text-[#111315] placeholder-[#A3AAB8] focus:outline-none font-medium"
+                            required
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowPassword(!showPassword)}
+                            className="absolute right-3.5 top-3.5 text-[#A3AAB8] hover:text-[#111315] transition-colors"
+                          >
+                            {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="p-3 rounded-2xl bg-[#F9FAFB] border border-[#EAECEF] flex items-center gap-2">
+                        <ShieldCheck className="w-4 h-4 text-[#00BA88] shrink-0" />
+                        <p className="text-[10px] text-[#7E8695] leading-snug">
+                          A password is created so you and your partner can easily log in on any device anytime.
+                        </p>
+                      </div>
+
+                      <button
+                        type="submit"
+                        disabled={loading}
+                        className="w-full py-4 rounded-full bg-[#181A1D] text-white text-xs font-bold flex items-center justify-center gap-2 active:scale-98 transition-transform shadow-lg disabled:opacity-50 mt-2"
+                      >
+                        {loading ? (
+                          <RefreshCw className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <>
+                            <span>Create Account & Enter</span>
+                            <ArrowRight className="w-4 h-4 stroke-[2.5]" />
+                          </>
+                        )}
+                      </button>
+                    </form>
+                  ) : (
+                    /* WhatsApp Sign Up Form */
+                    <form onSubmit={handleSendCode} className="space-y-3.5 pt-1">
                       <div>
                         <label className="block text-[11px] font-bold text-[#7E8695] mb-1">
                           WhatsApp Phone Number
@@ -595,23 +564,213 @@ export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
                           We will send a 6-digit verification code to your WhatsApp
                         </p>
                       </div>
-                    )}
 
+                      <button
+                        type="submit"
+                        disabled={loading}
+                        className="w-full py-4 rounded-full bg-[#181A1D] text-white text-xs font-bold flex items-center justify-center gap-2 active:scale-98 transition-transform shadow-lg disabled:opacity-50 mt-2"
+                      >
+                        {loading ? (
+                          <RefreshCw className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <>
+                            <span>Send WhatsApp Code</span>
+                            <ArrowRight className="w-4 h-4 stroke-[2.5]" />
+                          </>
+                        )}
+                      </button>
+                    </form>
+                  )}
+                </div>
+              ) : (
+                /* ==================================================== */
+                /* CASE B: SIGN IN MODE (Password Login with Code Opt)  */
+                /* ==================================================== */
+                <div className="space-y-3.5">
+                  {/* Sign In Method: Password vs One-Time Code */}
+                  <div className="flex items-center bg-[#F4F6F8] p-1 rounded-full">
                     <button
-                      type="submit"
-                      disabled={loading}
-                      className="w-full py-4 rounded-full bg-[#181A1D] text-white text-xs font-bold flex items-center justify-center gap-2 active:scale-98 transition-transform shadow-lg disabled:opacity-50 mt-2"
+                      type="button"
+                      onClick={() => { setSignInMethod('password'); setErrorMessage(null); }}
+                      className={`flex-1 py-2.5 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+                        signInMethod === 'password'
+                          ? 'bg-white text-[#111315] shadow-sm'
+                          : 'text-[#7E8695] hover:text-[#111315]'
+                      }`}
                     >
-                      {loading ? (
-                        <RefreshCw className="w-4 h-4 animate-spin" />
-                      ) : (
-                        <>
-                          <span>Send 6-Digit Code</span>
-                          <ArrowRight className="w-4 h-4 stroke-[2.5]" />
-                        </>
-                      )}
+                      <Lock className="w-3.5 h-3.5" />
+                      <span>Password</span>
                     </button>
-                  </form>
+                    <button
+                      type="button"
+                      onClick={() => { setSignInMethod('code'); setErrorMessage(null); }}
+                      className={`flex-1 py-2.5 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+                        signInMethod === 'code'
+                          ? 'bg-white text-[#111315] shadow-sm'
+                          : 'text-[#7E8695] hover:text-[#111315]'
+                      }`}
+                    >
+                      <KeyRound className="w-3.5 h-3.5" />
+                      <span>One-Time Code</span>
+                    </button>
+                  </div>
+
+                  {signInMethod === 'password' ? (
+                    /* Password Sign In */
+                    <form onSubmit={handlePasswordAuth} className="space-y-3.5 pt-1">
+                      <div>
+                        <label className="block text-[11px] font-bold text-[#7E8695] mb-1">
+                          Email Address
+                        </label>
+                        <input
+                          type="email"
+                          placeholder="e.g. brian@example.com"
+                          value={email}
+                          onChange={(e) => setEmail(e.target.value)}
+                          className="w-full bg-[#F4F6F8] rounded-2xl px-4 py-3.5 text-xs text-[#111315] placeholder-[#A3AAB8] focus:outline-none font-medium"
+                          required
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold text-[#7E8695] mb-1">
+                          Password
+                        </label>
+                        <div className="relative">
+                          <input
+                            type={showPassword ? 'text' : 'password'}
+                            placeholder="Enter your password"
+                            value={password}
+                            onChange={(e) => setPassword(e.target.value)}
+                            className="w-full bg-[#F4F6F8] rounded-2xl pl-4 pr-11 py-3.5 text-xs text-[#111315] placeholder-[#A3AAB8] focus:outline-none font-medium"
+                            required
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowPassword(!showPassword)}
+                            className="absolute right-3.5 top-3.5 text-[#A3AAB8] hover:text-[#111315] transition-colors"
+                          >
+                            {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                          </button>
+                        </div>
+                      </div>
+
+                      <button
+                        type="submit"
+                        disabled={loading}
+                        className="w-full py-4 rounded-full bg-[#181A1D] text-white text-xs font-bold flex items-center justify-center gap-2 active:scale-98 transition-transform shadow-lg disabled:opacity-50 mt-2"
+                      >
+                        {loading ? (
+                          <RefreshCw className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <>
+                            <span>Sign In</span>
+                            <ArrowRight className="w-4 h-4 stroke-[2.5]" />
+                          </>
+                        )}
+                      </button>
+
+                      <div className="text-center pt-1">
+                        <button
+                          type="button"
+                          onClick={() => { setSignInMethod('code'); setErrorMessage(null); }}
+                          className="text-xs font-semibold text-[#00BA88] hover:underline"
+                        >
+                          Forgot password? Sign in with a one-time code
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    /* Code Sign In (Email or WhatsApp) */
+                    <div className="space-y-3.5 pt-1">
+                      <div className="flex items-center bg-[#F4F6F8] p-1 rounded-full">
+                        <button
+                          type="button"
+                          onClick={() => { setSignInCodeChannel('email'); setErrorMessage(null); }}
+                          className={`flex-1 py-2 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+                            signInCodeChannel === 'email'
+                              ? 'bg-white text-[#111315] shadow-sm'
+                              : 'text-[#7E8695] hover:text-[#111315]'
+                          }`}
+                        >
+                          <Mail className="w-3.5 h-3.5" />
+                          <span>Email</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => { setSignInCodeChannel('whatsapp'); setErrorMessage(null); }}
+                          className={`flex-1 py-2 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+                            signInCodeChannel === 'whatsapp'
+                              ? 'bg-white text-[#111315] shadow-sm'
+                              : 'text-[#7E8695] hover:text-[#111315]'
+                          }`}
+                        >
+                          <MessageCircle className="w-3.5 h-3.5 text-[#00BA88]" />
+                          <span>WhatsApp</span>
+                        </button>
+                      </div>
+
+                      <form onSubmit={handleSendCode} className="space-y-3.5">
+                        {signInCodeChannel === 'email' ? (
+                          <div>
+                            <label className="block text-[11px] font-bold text-[#7E8695] mb-1">
+                              Email Address
+                            </label>
+                            <input
+                              type="email"
+                              placeholder="e.g. brian@example.com"
+                              value={email}
+                              onChange={(e) => setEmail(e.target.value)}
+                              className="w-full bg-[#F4F6F8] rounded-2xl px-4 py-3.5 text-xs text-[#111315] placeholder-[#A3AAB8] focus:outline-none"
+                              required
+                            />
+                          </div>
+                        ) : (
+                          <div>
+                            <label className="block text-[11px] font-bold text-[#7E8695] mb-1">
+                              WhatsApp Phone Number
+                            </label>
+                            <div className="flex gap-2">
+                              <select
+                                value={selectedCountryCode}
+                                onChange={(e) => setSelectedCountryCode(e.target.value)}
+                                className="bg-[#F4F6F8] rounded-2xl px-3 py-3.5 text-xs font-semibold text-[#111315] focus:outline-none shrink-0 max-w-[120px] truncate"
+                              >
+                                {COUNTRY_CODES.map((c) => (
+                                  <option key={c.code} value={c.code}>
+                                    {c.code} ({c.country})
+                                  </option>
+                                ))}
+                              </select>
+                              <input
+                                type="tel"
+                                placeholder="e.g. 712 345 678"
+                                value={phoneLocal}
+                                onChange={(e) => setPhoneLocal(e.target.value)}
+                                className="flex-1 min-w-0 bg-[#F4F6F8] rounded-2xl px-4 py-3.5 text-xs text-[#111315] placeholder-[#A3AAB8] focus:outline-none font-medium"
+                                required
+                              />
+                            </div>
+                          </div>
+                        )}
+
+                        <button
+                          type="submit"
+                          disabled={loading}
+                          className="w-full py-4 rounded-full bg-[#181A1D] text-white text-xs font-bold flex items-center justify-center gap-2 active:scale-98 transition-transform shadow-lg disabled:opacity-50 mt-2"
+                        >
+                          {loading ? (
+                            <RefreshCw className="w-4 h-4 animate-spin" />
+                          ) : (
+                            <>
+                              <span>Send Verification Code</span>
+                              <ArrowRight className="w-4 h-4 stroke-[2.5]" />
+                            </>
+                          )}
+                        </button>
+                      </form>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -624,6 +783,7 @@ export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
                       type="button"
                       onClick={() => {
                         setIsSignUp(false);
+                        setSignInMethod('password');
                         setErrorMessage(null);
                       }}
                       className="font-bold text-[#111315] hover:underline"
@@ -638,6 +798,7 @@ export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
                       type="button"
                       onClick={() => {
                         setIsSignUp(true);
+                        setSignUpMethod('email');
                         setErrorMessage(null);
                       }}
                       className="font-bold text-[#00BA88] hover:underline"
@@ -658,9 +819,9 @@ export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
                   Enter 6-digit code
                 </h2>
                 <p className="text-xs text-[#7E8695] mt-1">
-                  Sent via {codeMethod === 'email' ? 'Email to ' : 'WhatsApp to '}
+                  Sent via {isCurrentChannelWhatsApp ? 'WhatsApp to ' : 'Email to '}
                   <span className="font-bold text-[#111315]">
-                    {codeMethod === 'email' ? email : fullPhoneNumber}
+                    {isCurrentChannelWhatsApp ? fullPhoneNumber : email}
                   </span>
                 </p>
               </div>
@@ -704,7 +865,7 @@ export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
                     onClick={() => { setStep('input'); setOtp(['', '', '', '', '', '']); }}
                     className="text-[#7E8695] hover:text-[#111315]"
                   >
-                    Change {codeMethod === 'email' ? 'email' : 'number'}
+                    Change {isCurrentChannelWhatsApp ? 'number' : 'email'}
                   </button>
 
                   <button
