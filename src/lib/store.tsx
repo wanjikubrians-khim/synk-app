@@ -9,6 +9,8 @@ import { supabase, isSupabaseConfigured } from './supabase/client';
 interface SynkContextType {
   currentUser: Profile;
   isAuthenticated: boolean;
+  isAuthReady: boolean;
+  hasHadAccount: boolean;
   spaces: Space[];
   activeSpaceId: string;
   setActiveSpaceId: (id: string) => void;
@@ -18,6 +20,7 @@ interface SynkContextType {
   mealPlans: MealPlan[];
   wishlistItems: WishlistItem[];
   streakCount: number;
+  loginSuccess: (profileUpdates?: Partial<Profile>, isNewUser?: boolean) => void;
   updateUser: (profile: Partial<Profile>) => void;
   updateSpace: (id: string, updates: Partial<Space>) => void;
   signOut: () => Promise<void>;
@@ -46,11 +49,18 @@ const STORAGE_KEYS = {
   MEALS: 'synk_meals_v2',
   WISHLIST: 'synk_wishlist_v2',
   ACTIVE_SPACE: 'synk_active_space_v2',
+  AUTH_SESSION: 'synk_auth_session_v2',
+  HAS_ACCOUNT: 'synk_has_account_v2',
 };
+
+// 14 days of total inactivity expires the session for security
+const INACTIVITY_TIMEOUT_MS = 14 * 24 * 60 * 60 * 1000;
 
 export function SynkProvider({ children }: { children: React.ReactNode }) {
   const [currentUser, setCurrentUser] = useState<Profile>(INITIAL_USER);
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
+  const [isAuthReady, setIsAuthReady] = useState<boolean>(false);
+  const [hasHadAccount, setHasHadAccount] = useState<boolean>(false);
   const [spaces, setSpaces] = useState<Space[]>(INITIAL_SPACES);
   const [activeSpaceId, setActiveSpaceId] = useState<string>('space-couple');
   const [commitments, setCommitments] = useState<Commitment[]>(INITIAL_COMMITMENTS);
@@ -108,6 +118,33 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
         localStorage.removeItem(key);
       });
 
+      // 1. Check if device has ever had an account created or signed in
+      const hasAccountStored = localStorage.getItem(STORAGE_KEYS.HAS_ACCOUNT);
+      if (hasAccountStored === 'true') {
+        setHasHadAccount(true);
+      }
+
+      // 2. Check stored session & inactivity timeout
+      const storedSession = localStorage.getItem(STORAGE_KEYS.AUTH_SESSION);
+      if (storedSession) {
+        const parsed = JSON.parse(storedSession);
+        const now = Date.now();
+        const lastActive = parsed.lastActiveAt || 0;
+
+        if (now - lastActive > INACTIVITY_TIMEOUT_MS) {
+          // Session expired due to inactivity (>14 days)
+          localStorage.removeItem(STORAGE_KEYS.AUTH_SESSION);
+          setIsAuthenticated(false);
+        } else {
+          // Still active: keep user signed in and bump activity timestamp
+          setIsAuthenticated(true);
+          localStorage.setItem(
+            STORAGE_KEYS.AUTH_SESSION,
+            JSON.stringify({ ...parsed, lastActiveAt: now })
+          );
+        }
+      }
+
       const storedUser = localStorage.getItem(STORAGE_KEYS.USER);
       const storedSpaces = localStorage.getItem(STORAGE_KEYS.SPACES);
       const storedCommitments = localStorage.getItem(STORAGE_KEYS.COMMITMENTS);
@@ -125,6 +162,8 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
       if (storedActiveSpace) setActiveSpaceId(storedActiveSpace);
     } catch {
       // Local storage read error or private browsing
+    } finally {
+      setIsAuthReady(true);
     }
   }, []);
 
@@ -134,6 +173,19 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
       localStorage.setItem(key, JSON.stringify(data));
     } catch {
       // Ignore write errors
+    }
+  };
+
+  const loginSuccess = (profileUpdates?: Partial<Profile>, isNewUser = false) => {
+    setIsAuthenticated(true);
+    setHasHadAccount(true);
+    saveState(STORAGE_KEYS.HAS_ACCOUNT, 'true');
+    saveState(STORAGE_KEYS.AUTH_SESSION, {
+      isAuthenticated: true,
+      lastActiveAt: Date.now(),
+    });
+    if (profileUpdates) {
+      updateUser(profileUpdates);
     }
   };
 
@@ -150,9 +202,11 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
   };
 
   const signOut = async () => {
-    if (isSupabaseConfigured && supabase) {
-      await supabase.auth.signOut();
+    const client = supabase;
+    if (isSupabaseConfigured && client) {
+      await client.auth.signOut();
     }
+    localStorage.removeItem(STORAGE_KEYS.AUTH_SESSION);
     setIsAuthenticated(false);
   };
 
@@ -321,6 +375,9 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
       value={{
         currentUser,
         isAuthenticated,
+        isAuthReady,
+        hasHadAccount,
+        loginSuccess,
         spaces,
         activeSpaceId,
         setActiveSpaceId: handleSetActiveSpaceId,

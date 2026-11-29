@@ -8,12 +8,31 @@ import { CommitmentTimeline } from '@/components/CommitmentTimeline';
 import { RestockModule } from '@/components/RestockModule';
 import { MealPlannerModule } from '@/components/MealPlannerModule';
 import { WishlistFinancesModule } from '@/components/WishlistFinancesModule';
-import { ShieldCheck, ExternalLink } from 'lucide-react';
+import { AuthScreen } from '@/components/AuthScreen';
+import { ShieldCheck, ExternalLink, Shield } from 'lucide-react';
 import Link from 'next/link';
 
 export default function Home() {
-  const { restockItems, currentUser } = useSynk();
+  const { restockItems, currentUser, isAuthenticated, isAuthReady, hasHadAccount } = useSynk();
   const [activeTab, setActiveTab] = useState<MobileTab>('dates');
+
+  // Loading / hydration screen
+  if (!isAuthReady) {
+    return (
+      <div className="min-h-screen bg-[#F4F6F8] flex items-center justify-center font-sans">
+        <div className="w-14 h-14 rounded-3xl bg-[#181A1D] flex items-center justify-center text-[#00BA88] shadow-card ring-4 ring-white animate-pulse">
+          <Shield className="w-7 h-7 stroke-[2.2]" />
+        </div>
+      </div>
+    );
+  }
+
+  // Not signed in: gate with AuthScreen
+  // If first time visiting -> Sign Up
+  // If returning user who signed out or was inactive -> Sign In
+  if (!isAuthenticated) {
+    return <AuthScreen initialMode={hasHadAccount ? 'signin' : 'signup'} />;
+  }
 
   const lowStockCount = restockItems.filter((i) => i.is_low && !i.is_completed).length;
 
