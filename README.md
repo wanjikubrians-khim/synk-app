@@ -1,76 +1,111 @@
 # Synk — Life, Date Commitment & Availability System
 
-A modern, delightful, and engaging life management system designed to protect couple date commitments, balance solo focus routines, sync supermarket restocks in real-time, plan weekly dinners, and curb impulse buys with cooldown timers.
+A modern, serene, and engaging life management system designed to protect couple date commitments, balance solo focus routines, sync supermarket restocks in real-time, plan weekly dinners, and curb impulse buys with cooldown timers.
 
-Built mobile-first as an installable Progressive Web App (PWA) for iOS and Android.
+Built mobile-first as an installable Progressive Web App (PWA) for iOS and Android with an off-white porcelain aesthetic (`#F4F6F8`), pure white cards, and an obsidian floating dock navigation.
+
+---
+
+## Documentation Index
+
+- [Architecture & Engineering Specifications](docs/ARCHITECTURE.md)
+- [Supabase Backend & WhatsApp Setup Guide](docs/SUPABASE_SETUP.md)
+- [Deployment Guide (Vercel & PWA)](docs/DEPLOYMENT.md)
 
 ---
 
 ## Key Features
 
-1. **Anti-Double-Booking Commitment Shield**:
-   - Dates and priorities are protected with commitment badges (`LOCKED IN`, `SOFT PLAN`).
-   - If you or anyone else attempts to schedule a plan over a locked date night or focus routine, the clash shield intercepts with an immediate warning.
-   - Includes **Date Deck Roulette** to spontaneously pick date and activity ideas when decision paralysis hits.
-   - Streak counter tracks consecutive dates honored without rescheduling.
+### 1. Anti-Double-Booking Commitment Shield
+- Date nights and personal priorities are protected with commitment badges (`LOCKED IN`, `SOFT PLAN`).
+- If you or anyone else attempts to schedule a plan over a locked date or focus routine, the clash shield intercepts with an immediate warning.
+- **Hero Next Date Card**: Highlights your immediate upcoming commitment with an emerald gradient date block.
+- **Date Inspiration Roulette**: Spontaneously picks creative date ideas when decision paralysis hits.
+- **Commitment Streaks**: Tracks consecutive dates honored without rescheduling.
 
-2. **Public Availability & Privacy Shield (`/book/[username]`)**:
-   - Shareable booking link where outside parties (friends, colleagues, dates) can check your open slots.
-   - Any time you are committed to anything (a date night with your partner, workout, doctor visit), outside viewers see only:
-     ```
-     [BUSY · COMMITTED SLOT]
-     Details confidential · Slot unavailable
-     ```
-   - Outside parties cannot see your private notes, location, or partner plans.
-   - Visitors can propose a plan in an open window, sending a pending invite directly to your dashboard.
+### 2. Public Availability & Privacy Shield (`/book/[username]`)
+- Shareable booking link where outside parties (friends, colleagues, dates) can check your open slots.
+- Any time you are committed to anything (a partner date night, gym session, appointment), outside viewers see only:
+  ```
+  [BUSY · COMMITTED SLOT]
+  Details confidential · Slot unavailable
+  ```
+- Private event titles, notes, and partner details remain completely confidential.
+- Visitors can propose a plan in an open window, sending a pending invite directly to your dashboard.
 
-3. **Multi-Space Architecture (Solo, Couple & Circles)**:
-   - **Solo Space**: Private personal routines, gym sessions, solo meal prep, and personal wishlists.
-   - **Couple Space**: Shared date nights, household restocks, joint meal planning, and couple trip savings pots.
-   - **Circles & Groups**: Roommates, friend groups, camping trips, and board game nights.
-   - **Unified Life Radar**: View all commitments across all spaces on a single timeline.
+### 3. Authentication & Persistent Sessions
+- **Email & WhatsApp Verification**: 6-digit OTP verification via Email or WhatsApp (using Supabase Phone Auth + Twilio WhatsApp).
+- **Smart App Gating**:
+  - Brand new visitors see the **Sign Up** screen by default.
+  - Returning users who signed out or were inactive see the **Sign In** screen ("Welcome back").
+- **Persistent Sessions**: Once signed in, you stay signed in across browser reloads, device restarts, and tab closures without re-entering credentials.
+- **Inactivity Timeout**: Sessions automatically expire after 14 days of total inactivity for security and privacy.
 
-4. **Supermarket & Restock Sync**:
-   - High-contrast **Supermarket Mode** designed for walking the grocery aisles.
-   - Instant low-stock indicators and categorized pantry lists (Produce, Dairy, Pantry, Household, Snacks, Personal).
-   - Real-time updates so your partner at home can add an item while you are already at the store.
+### 4. Multi-Space Architecture
+- **Solo Space**: Private personal routines, gym sessions, solo meal prep, and personal wishlists.
+- **Couple Space**: Shared date nights, household restocks, joint meal planning, and couple trip savings pots.
+- **Circles & Groups**: Roommates, friend groups, camping trips, and board game nights.
+- **Unified Life Radar**: View all commitments across all spaces on a single timeline.
 
-5. **Meal Prep Board & Direct Restock Push**:
-   - 7-day visual meal planner for dinners and meal prep batches.
-   - One-click button to push missing ingredients directly into your grocery restock checklist.
+### 5. Supermarket & Restock Sync
+- High-contrast **Supermarket Mode** designed for walking the grocery aisles with oversized touch targets.
+- Instant low-stock indicators and categorized pantry lists (Produce, Fridge, Pantry, Household, Snacks, Personal).
+- One-click export to formatted WhatsApp grocery lists.
 
-6. **Wishlist & Impulse-Buy Cooling Timers**:
-   - Shared savings buckets with progress bars and quick-contribute buttons.
-   - 24h, 48h, and 72h cooldown timers on items to prevent buyer's remorse and curb impulse spending.
+### 6. Meal Prep Journal
+- Visual meal planner supporting custom meal types (Dinner, Brunch, Lunch, Prep, Custom) and flexible durations (This Week, Weekend Focus, 2 Weeks Rotation, Month Glance).
+- Quick **+ To Restock** action to push missing ingredients directly into your grocery checklist.
+- One-click export to formatted WhatsApp meal schedules.
+
+### 7. Wishlist & Impulse-Buy Cooldown Timers
+- Shared savings buckets with progress bars and quick-contribute buttons.
+- 24h, 48h, and 72h cooldown timers on items to prevent buyer's remorse and curb impulse spending.
 
 ---
 
-## Getting Started
+## Quick Start
 
-### 1. Fill in Supabase Credentials
-Open [.env.local](file:///.env.local) and replace the placeholders with your Supabase credentials:
-
+### 1. Clone & Install Dependencies
 ```bash
-NEXT_PUBLIC_SUPABASE_URL=https://your-project-id.supabase.co
-NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-public-key-here
+git clone https://github.com/wanjikubrians-khim/synk-app.git
+cd synk-app
+npm install
 ```
 
-### 2. Run Database Migration
-Navigate to your Supabase project's **SQL Editor** at [supabase.com/dashboard](https://supabase.com/dashboard) and paste the SQL script located in:
-[`supabase/schema.sql`](file:///supabase/schema.sql)
+### 2. Configure Environment Variables
+Copy `.env.example` to `.env.local` and add your Supabase credentials:
+```bash
+cp .env.example .env.local
+```
 
-This script automatically creates:
-- `profiles`, `spaces`, `space_members`, `commitments`, `restock_items`, `meal_plans`, `wishlist_items`
-- Row Level Security (RLS) policies
-- Real-time WebSocket replication for instant live syncing
-- The `get_public_busy_slots` PostgreSQL RPC function
+Edit `.env.local`:
+```env
+NEXT_PUBLIC_SUPABASE_URL=https://your-project-id.supabase.co
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_your_key_here
+```
 
-### 3. Run Development Server
+### 3. Run Database Migrations
+In your Supabase project's **SQL Editor**, execute the contents of [`supabase/schema.sql`](supabase/schema.sql).
+
+### 4. Start Development Server
 ```bash
 npm run dev
 ```
 Open [http://localhost:3000](http://localhost:3000) in your browser.
 
-### 4. Install on Mobile (PWA)
-- **iOS (Safari)**: Open the URL -> Tap the **Share** button -> Tap **Add to Home Screen**.
-- **Android (Chrome)**: Open the URL -> Tap the **Three Dots** menu -> Tap **Install App / Add to Home screen**.
+---
+
+## Deploying to Vercel
+
+> [!IMPORTANT]
+> When adding `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` and `NEXT_PUBLIC_SUPABASE_URL` in Vercel:
+> Select **Config** (not Secret) because variables with the `NEXT_PUBLIC_` prefix are bundled into client code for the browser.
+
+For full deployment instructions, see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
+---
+
+## Progressive Web App (PWA) Mobile Installation
+
+- **iOS (Safari)**: Open the deployed website -> Tap **Share** -> Tap **Add to Home Screen**.
+- **Android (Chrome)**: Open the deployed website -> Tap **Menu (Three Dots)** -> Tap **Install App / Add to Home screen**.
