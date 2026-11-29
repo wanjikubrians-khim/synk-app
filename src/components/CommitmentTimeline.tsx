@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { useSynk } from '@/lib/store';
-import { Commitment, ConflictAlert } from '@/types';
+import { Commitment, ConflictAlert, ReminderOption } from '@/types';
 import { 
   Lock, 
   Clock, 
@@ -16,11 +16,19 @@ import {
   ChevronRight,
   MessageCircle,
   Bell,
-  MoreHorizontal
+  MoreHorizontal,
+  Download,
+  Check
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { createWhatsAppShareUrl, formatCommitmentWhatsAppMessage } from '@/lib/whatsapp';
-import { requestNotificationPermission, sendLocalNotification } from '@/lib/notifications';
+import { 
+  requestNotificationPermission, 
+  sendLocalNotification, 
+  downloadIcsWithAlarm, 
+  scheduleBrowserReminder, 
+  getReminderLabel 
+} from '@/lib/notifications';
 
 const SPONTANEOUS_IDEAS = [
   { title: 'Night Market & Street Food Crawl', category: 'date' as const },
@@ -39,6 +47,7 @@ export function CommitmentTimeline() {
     activeSpace,
     spaces, 
     addCommitment, 
+    updateCommitment,
     deleteCommitment, 
     toggleCommitmentStatus 
   } = useSynk();
@@ -60,6 +69,7 @@ export function CommitmentTimeline() {
   const [endTime, setEndTime] = useState('2026-11-29T21:00');
   const [category, setCategory] = useState<Commitment['category']>('date');
   const [status, setStatus] = useState<Commitment['status']>('locked');
+  const [reminder, setReminder] = useState<ReminderOption>('1h');
   const [targetSpaceId, setTargetSpaceId] = useState(activeSpaceId !== 'all' ? activeSpaceId : spaces[0]?.id || '');
 
   const filteredCommitments = commitments.filter((c) => {
@@ -87,6 +97,7 @@ export function CommitmentTimeline() {
       category,
       status,
       visibility: 'space',
+      reminder,
     };
 
     const result = addCommitment(data);
@@ -94,6 +105,10 @@ export function CommitmentTimeline() {
       setConflictWarning(result.conflict);
       setPendingCommitment(data);
       return;
+    }
+
+    if (reminder !== 'none') {
+      scheduleBrowserReminder({ ...data, id: 'new', user_id: '' } as Commitment, reminder);
     }
 
     try {
@@ -106,6 +121,9 @@ export function CommitmentTimeline() {
   const handleForceCommitment = () => {
     if (pendingCommitment) {
       addCommitment(pendingCommitment, true);
+      if (pendingCommitment.reminder && pendingCommitment.reminder !== 'none') {
+        scheduleBrowserReminder({ ...pendingCommitment, id: 'new', user_id: '' } as Commitment, pendingCommitment.reminder);
+      }
       try {
         confetti({ particleCount: 30, spread: 45, origin: { y: 0.85 } });
       } catch {}
@@ -119,6 +137,7 @@ export function CommitmentTimeline() {
     setTitle('');
     setLocation('');
     setNotes('');
+    setReminder('1h');
     setShowAddSheet(false);
   };
 
@@ -136,17 +155,28 @@ export function CommitmentTimeline() {
     setActiveActionCommitment(null);
   };
 
-  const handleScheduleReminder = async (c: Commitment) => {
+  const handleScheduleReminder = async (c: Commitment, opt: ReminderOption = '1h') => {
     const granted = await requestNotificationPermission();
     if (granted) {
-      sendLocalNotification(`Reminder: ${c.title}`, {
-        body: `Locked plan at ${new Date(c.start_time).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}.`,
+      scheduleBrowserReminder(c, opt);
+      sendLocalNotification(`Reminder Active: ${c.title}`, {
+        body: `Alert set for ${getReminderLabel(opt)}. Synk will notify you on this device.`,
       });
-      alert('Reminder notification set!');
     } else {
-      alert('Notification permissions are not enabled in your browser settings.');
+      alert('Notification permissions are not enabled in your browser settings. You can download the phone calendar alarm (.ics) below.');
     }
-    setActiveActionCommitment(null);
+  };
+
+  const handleDownloadCalendar = (c: Commitment) => {
+    downloadIcsWithAlarm(c, c.reminder || '1h');
+  };
+
+  const handleUpdateReminderOption = (c: Commitment, opt: ReminderOption) => {
+    updateCommitment(c.id, { reminder: opt });
+    setActiveActionCommitment({ ...c, reminder: opt });
+    if (opt !== 'none') {
+      scheduleBrowserReminder(c, opt);
+    }
   };
 
   const getDateBadge = (isoString: string) => {
@@ -198,7 +228,7 @@ export function CommitmentTimeline() {
               <h3 className="text-base font-extrabold text-[#111315] tracking-tight truncate">
                 {sortedCommitments[0].title}
               </h3>
-              <div className="flex items-center gap-1.5 text-xs text-[#7E8695] mt-1">
+              <div className="flex items-center gap-1.5 text-xs text-[#7E8695] mt-1 flex-wrap">
                 <Clock className="w-3.5 h-3.5 text-[#A3AAB8] shrink-0" />
                 <span className="font-semibold text-[#111315]">
                   {getDateBadge(sortedCommitments[0].start_time).time}
@@ -208,6 +238,12 @@ export function CommitmentTimeline() {
                     <span>·</span>
                     <span className="truncate">{sortedCommitments[0].location}</span>
                   </>
+                )}
+                {sortedCommitments[0].reminder && sortedCommitments[0].reminder !== 'none' && (
+                  <span className="text-[10px] font-bold text-[#00BA88] bg-[#E6F8F3] px-2 py-0.5 rounded-full flex items-center gap-1">
+                    <Bell className="w-2.5 h-2.5 stroke-[2.5]" />
+                    <span>{getReminderLabel(sortedCommitments[0].reminder)}</span>
+                  </span>
                 )}
               </div>
               <div className="mt-2.5 flex items-center gap-2">
@@ -422,13 +458,19 @@ export function CommitmentTimeline() {
                     <h4 className="text-sm font-extrabold text-[#111315] tracking-tight truncate">
                       {c.title}
                     </h4>
-                    <div className="flex items-center gap-2 text-[11px] text-[#7E8695] mt-0.5">
+                    <div className="flex items-center gap-2 text-[11px] text-[#7E8695] mt-0.5 flex-wrap">
                       <span className="font-semibold text-[#111315]">{dateBadge.time}</span>
                       {c.location && (
                         <>
                           <span>·</span>
                           <span className="truncate">{c.location}</span>
                         </>
+                      )}
+                      {c.reminder && c.reminder !== 'none' && (
+                        <span className="text-[9px] font-bold text-[#00BA88] bg-[#E6F8F3] px-1.5 py-0.5 rounded-full flex items-center gap-0.5">
+                          <Bell className="w-2.5 h-2.5 stroke-[2.5]" />
+                          <span>{getReminderLabel(c.reminder)}</span>
+                        </span>
                       )}
                     </div>
                   </div>
@@ -484,29 +526,70 @@ export function CommitmentTimeline() {
               </p>
             </div>
 
+            {/* Reminder Setting & Options */}
+            <div className="bg-[#F4F6F8] rounded-2xl p-3.5 space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-bold text-[#111315] flex items-center gap-1.5">
+                  <Bell className="w-3.5 h-3.5 text-[#00BA88]" />
+                  <span>Set Reminder Timing</span>
+                </span>
+                <span className="text-[10px] text-[#00BA88] font-bold">
+                  {getReminderLabel(activeActionCommitment.reminder || '1h')}
+                </span>
+              </div>
+              
+              <div className="grid grid-cols-5 gap-1 pt-1">
+                {(['none', '15m', '1h', '2h', '1d'] as ReminderOption[]).map((opt) => (
+                  <button
+                    key={opt}
+                    type="button"
+                    onClick={() => handleUpdateReminderOption(activeActionCommitment, opt)}
+                    className={`py-1.5 rounded-lg text-[10px] font-bold transition-all text-center ${
+                      (activeActionCommitment.reminder || '1h') === opt
+                        ? 'bg-[#181A1D] text-white shadow-sm'
+                        : 'bg-white text-[#7E8695] hover:text-[#111315]'
+                    }`}
+                  >
+                    {opt === 'none' ? 'Off' : opt}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <div className="space-y-2 pt-1">
               <button
-                onClick={() => handleShareWhatsApp(activeActionCommitment, false)}
-                className="w-full p-3.5 rounded-2xl bg-[#E6F8F3] text-[#00BA88] font-bold text-xs flex items-center gap-2 active:scale-98 transition-transform"
+                onClick={() => handleDownloadCalendar(activeActionCommitment)}
+                className="w-full p-3.5 rounded-2xl bg-[#E6F8F3] text-[#00BA88] font-bold text-xs flex items-center justify-between active:scale-98 transition-transform"
               >
-                <MessageCircle className="w-4 h-4" />
-                <span>Send WhatsApp Invite to Partner</span>
+                <div className="flex items-center gap-2">
+                  <Download className="w-4 h-4 stroke-[2.2]" />
+                  <span>Add to Phone Calendar & Alarms</span>
+                </div>
+                <span className="text-[10px] font-mono bg-white px-2 py-0.5 rounded-md text-[#00BA88] border border-[#00BA88]/20">.ICS</span>
               </button>
 
               <button
                 onClick={() => handleShareWhatsApp(activeActionCommitment, true)}
                 className="w-full p-3.5 rounded-2xl bg-[#F9FAFB] text-[#111315] font-bold text-xs flex items-center gap-2 hover:bg-[#F4F6F8] active:scale-98 transition-transform"
               >
-                <MessageCircle className="w-4 h-4 text-[#7E8695]" />
-                <span>Send WhatsApp Reminder Nudge</span>
+                <MessageCircle className="w-4 h-4 text-[#25D366]" />
+                <span>Send WhatsApp Reminder Nudge to Partner</span>
               </button>
 
               <button
-                onClick={() => handleScheduleReminder(activeActionCommitment)}
+                onClick={() => handleShareWhatsApp(activeActionCommitment, false)}
+                className="w-full p-3.5 rounded-2xl bg-[#F9FAFB] text-[#111315] font-bold text-xs flex items-center gap-2 hover:bg-[#F4F6F8] active:scale-98 transition-transform"
+              >
+                <MessageCircle className="w-4 h-4 text-[#7E8695]" />
+                <span>Send WhatsApp Invite to Partner</span>
+              </button>
+
+              <button
+                onClick={() => handleScheduleReminder(activeActionCommitment, activeActionCommitment.reminder || '1h')}
                 className="w-full p-3.5 rounded-2xl bg-[#F9FAFB] text-[#111315] font-bold text-xs flex items-center gap-2 hover:bg-[#F4F6F8] active:scale-98 transition-transform"
               >
                 <Bell className="w-4 h-4 text-[#7E8695]" />
-                <span>Set Browser Notification</span>
+                <span>Test In-App / Browser Notification</span>
               </button>
 
               <button
@@ -682,6 +765,32 @@ export function CommitmentTimeline() {
                   >
                     Soft Plan
                   </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-[#7E8695] mb-1 flex items-center justify-between">
+                  <span className="flex items-center gap-1">
+                    <Bell className="w-3 h-3 text-[#00BA88]" />
+                    <span>Reminder & Alarm</span>
+                  </span>
+                  <span className="text-[10px] text-[#A3AAB8] font-normal">Native calendar & in-app</span>
+                </label>
+                <div className="grid grid-cols-5 gap-1">
+                  {(['none', '15m', '1h', '2h', '1d'] as ReminderOption[]).map((opt) => (
+                    <button
+                      key={opt}
+                      type="button"
+                      onClick={() => setReminder(opt)}
+                      className={`py-2 rounded-xl border text-[11px] font-bold transition-all text-center ${
+                        reminder === opt
+                          ? 'border-[#00BA88] bg-[#00BA88]/10 text-[#00BA88]'
+                          : 'border-[#EAECEF] bg-[#F9FAFB] text-[#7E8695]'
+                      }`}
+                    >
+                      {opt === 'none' ? 'None' : opt}
+                    </button>
+                  ))}
                 </div>
               </div>
 

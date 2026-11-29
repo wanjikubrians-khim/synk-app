@@ -122,7 +122,10 @@ export function AuthModal({ isOpen, onClose, initialMode = 'signup' }: AuthModal
       setStep('otp');
       setTimeout(() => otpRefs.current[0]?.focus(), 150);
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Failed to send verification code. Please try again.';
+      let message = err instanceof Error ? err.message : 'Failed to send verification code. Please try again.';
+      if (message.toLowerCase().includes('phone provider') || message.toLowerCase().includes('unsupported')) {
+        message = 'WhatsApp OTP requires a Twilio WhatsApp provider configured in Supabase. Please verify via Email (ready now) or configure Twilio in Supabase Dashboard.';
+      }
       setErrorMessage(message);
     } finally {
       setLoading(false);
@@ -264,8 +267,21 @@ export function AuthModal({ isOpen, onClose, initialMode = 'signup' }: AuthModal
 
         {/* Error Notification */}
         {errorMessage && (
-          <div className="p-3 rounded-2xl bg-[#FFF0F4] text-[#FF3B69] text-xs font-medium border border-[#FF3B69]/20">
-            {errorMessage}
+          <div className="p-3.5 rounded-2xl bg-[#FFF0F4] text-[#FF3B69] text-xs font-medium border border-[#FF3B69]/20 space-y-2">
+            <p>{errorMessage}</p>
+            {method === 'whatsapp' && (errorMessage.includes('Twilio') || errorMessage.includes('WhatsApp')) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMethod('email');
+                  setErrorMessage(null);
+                }}
+                className="w-full py-2.5 rounded-xl bg-[#181A1D] text-white font-bold text-[11px] flex items-center justify-center gap-1.5 active:scale-98 transition-transform shadow-sm"
+              >
+                <Mail className="w-3.5 h-3.5" />
+                <span>Switch to Email Verification</span>
+              </button>
+            )}
           </div>
         )}
 

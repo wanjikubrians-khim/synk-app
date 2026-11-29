@@ -22,6 +22,8 @@ export type CommitmentStatus = 'locked' | 'soft' | 'pending';
 export type CommitmentVisibility = 'private' | 'busy_only' | 'space' | 'public';
 export type CommitmentCategory = 'date' | 'solo' | 'circle' | 'work' | 'health' | 'chore';
 
+export type ReminderOption = 'none' | 'at_time' | '15m' | '30m' | '1h' | '2h' | '1d';
+
 export interface Commitment {
   id: string;
   user_id: string;
@@ -36,6 +38,7 @@ export interface Commitment {
   category: CommitmentCategory;
   streak_count?: number;
   partner_approved?: boolean;
+  reminder?: ReminderOption;
 }
 
 export type RestockCategory = 'produce' | 'fridge' | 'pantry' | 'household' | 'snacks' | 'personal';

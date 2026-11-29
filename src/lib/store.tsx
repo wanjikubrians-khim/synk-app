@@ -25,6 +25,7 @@ interface SynkContextType {
   updateSpace: (id: string, updates: Partial<Space>) => void;
   signOut: () => Promise<void>;
   addCommitment: (commitment: Omit<Commitment, 'id' | 'user_id'>, force?: boolean) => { success: boolean; conflict?: ConflictAlert };
+  updateCommitment: (id: string, updates: Partial<Commitment>) => void;
   deleteCommitment: (id: string) => void;
   toggleCommitmentStatus: (id: string) => void;
   addRestockItem: (item: Omit<RestockItem, 'id'>) => void;
@@ -243,6 +244,12 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     return { success: true };
   };
 
+  const updateCommitment = (id: string, updates: Partial<Commitment>) => {
+    const updated = commitments.map((c) => (c.id === id ? { ...c, ...updates } : c));
+    setCommitments(updated);
+    saveState(STORAGE_KEYS.COMMITMENTS, updated);
+  };
+
   const deleteCommitment = (id: string) => {
     const updated = commitments.filter((c) => c.id !== id);
     setCommitments(updated);
@@ -391,6 +398,7 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
         updateSpace,
         signOut,
         addCommitment,
+        updateCommitment,
         deleteCommitment,
         toggleCommitmentStatus,
         addRestockItem,
