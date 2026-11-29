@@ -4,9 +4,11 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 import { Space, Commitment, RestockItem, MealPlan, WishlistItem, Profile, ConflictAlert } from '@/types';
 import { INITIAL_USER, INITIAL_SPACES, INITIAL_COMMITMENTS, INITIAL_RESTOCK, INITIAL_MEALS, INITIAL_WISHLIST } from './mock-data';
 import { checkCommitmentClash } from './clash-detector';
+import { supabase, isSupabaseConfigured } from './supabase/client';
 
 interface SynkContextType {
   currentUser: Profile;
+  isAuthenticated: boolean;
   spaces: Space[];
   activeSpaceId: string;
   setActiveSpaceId: (id: string) => void;
@@ -18,6 +20,7 @@ interface SynkContextType {
   streakCount: number;
   updateUser: (profile: Partial<Profile>) => void;
   updateSpace: (id: string, updates: Partial<Space>) => void;
+  signOut: () => Promise<void>;
   addCommitment: (commitment: Omit<Commitment, 'id' | 'user_id'>, force?: boolean) => { success: boolean; conflict?: ConflictAlert };
   deleteCommitment: (id: string) => void;
   toggleCommitmentStatus: (id: string) => void;
@@ -47,12 +50,55 @@ const STORAGE_KEYS = {
 
 export function SynkProvider({ children }: { children: React.ReactNode }) {
   const [currentUser, setCurrentUser] = useState<Profile>(INITIAL_USER);
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
   const [spaces, setSpaces] = useState<Space[]>(INITIAL_SPACES);
   const [activeSpaceId, setActiveSpaceId] = useState<string>('space-couple');
   const [commitments, setCommitments] = useState<Commitment[]>(INITIAL_COMMITMENTS);
   const [restockItems, setRestockItems] = useState<RestockItem[]>(INITIAL_RESTOCK);
   const [mealPlans, setMealPlans] = useState<MealPlan[]>(INITIAL_MEALS);
   const [wishlistItems, setWishlistItems] = useState<WishlistItem[]>(INITIAL_WISHLIST);
+
+  // Sync Supabase Auth state if configured
+  useEffect(() => {
+    const client = supabase;
+    if (!isSupabaseConfigured || !client) return;
+
+    client.auth.getSession().then(({ data: { session } }) => {
+      if (session?.user) {
+        setIsAuthenticated(true);
+        // Load user profile from Supabase
+        client
+          .from('profiles')
+          .select('*')
+          .eq('id', session.user.id)
+          .single()
+          .then(({ data: profile }) => {
+            if (profile) {
+              const userObj = {
+                id: profile.id,
+                username: profile.username || 'user',
+                full_name: profile.full_name || 'User',
+                avatar_url: profile.avatar_url,
+                tagline: profile.tagline || 'Living intentionally',
+                created_at: profile.created_at || new Date().toISOString(),
+              };
+              setCurrentUser(userObj);
+              saveState(STORAGE_KEYS.USER, userObj);
+            }
+          });
+      }
+    });
+
+    const { data: { subscription } } = client.auth.onAuthStateChange((_event, session) => {
+      if (session?.user) {
+        setIsAuthenticated(true);
+      } else {
+        setIsAuthenticated(false);
+      }
+    });
+
+    return () => subscription.unsubscribe();
+  }, []);
 
   // Load from localStorage on mount & clean up legacy mock v1 caches
   useEffect(() => {
@@ -101,6 +147,13 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     const updated = spaces.map((s) => (s.id === id ? { ...s, ...updates } : s));
     setSpaces(updated);
     saveState(STORAGE_KEYS.SPACES, updated);
+  };
+
+  const signOut = async () => {
+    if (isSupabaseConfigured && supabase) {
+      await supabase.auth.signOut();
+    }
+    setIsAuthenticated(false);
   };
 
   const handleSetActiveSpaceId = (id: string) => {
@@ -267,6 +320,7 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     <SynkContext.Provider
       value={{
         currentUser,
+        isAuthenticated,
         spaces,
         activeSpaceId,
         setActiveSpaceId: handleSetActiveSpaceId,
@@ -278,6 +332,7 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
         streakCount,
         updateUser,
         updateSpace,
+        signOut,
         addCommitment,
         deleteCommitment,
         toggleCommitmentStatus,

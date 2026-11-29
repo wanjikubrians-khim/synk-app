@@ -2,13 +2,16 @@
 
 import React, { useState } from 'react';
 import { useSynk } from '@/lib/store';
-import { MapPin, ChevronDown, Check, Share2, Flame, Copy, Plus, HeartHandshake, Users } from 'lucide-react';
+import { MapPin, ChevronDown, Check, Share2, Flame, Copy, Plus, HeartHandshake, Users, LogOut, UserCheck, Smartphone } from 'lucide-react';
+import { AuthModal } from './AuthModal';
 
 export function TopBar() {
-  const { spaces, activeSpaceId, setActiveSpaceId, activeSpace, streakCount, currentUser, updateUser, updateSpace, createSpace } = useSynk();
+  const { spaces, activeSpaceId, setActiveSpaceId, activeSpace, streakCount, currentUser, updateUser, updateSpace, createSpace, isAuthenticated, signOut } = useSynk();
   const [showSpaceSheet, setShowSpaceSheet] = useState(false);
   const [showAddSpace, setShowAddSpace] = useState(false);
   const [showEditProfile, setShowEditProfile] = useState(false);
+  const [showAuthModal, setShowAuthModal] = useState(false);
+  const [authMode, setAuthMode] = useState<'signup' | 'signin'>('signup');
   const [editFullName, setEditFullName] = useState(currentUser.full_name || '');
   const [editUsername, setEditUsername] = useState(currentUser.username || '');
   const [editPartnerName, setEditPartnerName] = useState(activeSpace?.partner_name || '');
@@ -76,25 +79,39 @@ export function TopBar() {
             </button>
           </div>
 
-          {/* Right: Partner Story Avatar with Streak Ring */}
-          <button
-            onClick={() => setShowSpaceSheet(true)}
-            className="flex items-center gap-2 group active:scale-95 transition-transform"
-          >
-            {streakCount > 0 && (
-              <span className="flex items-center gap-1 text-xs font-bold text-[#FF3B69] bg-white px-2.5 py-1 rounded-full shadow-card border border-black/[0.02]">
-                <Flame className="w-3.5 h-3.5 fill-[#FF3B69]" />
-                {streakCount}
-              </span>
+          {/* Right: Actions & Partner Story Avatar */}
+          <div className="flex items-center gap-2">
+            {!isAuthenticated && (
+              <button
+                onClick={() => {
+                  setAuthMode('signup');
+                  setShowAuthModal(true);
+                }}
+                className="px-3.5 py-1.5 rounded-full bg-[#181A1D] text-white text-[11px] font-bold shadow-soft active:scale-95 transition-transform"
+              >
+                Sign In
+              </button>
             )}
 
-            <div className="relative">
-              <div className="w-10 h-10 rounded-full bg-[#181A1D] text-white flex items-center justify-center font-bold text-sm shadow-soft ring-2 ring-white">
-                {activeSpace?.partner_name ? activeSpace.partner_name[0] : currentUser.username[0].toUpperCase()}
+            <button
+              onClick={() => setShowSpaceSheet(true)}
+              className="flex items-center gap-2 group active:scale-95 transition-transform"
+            >
+              {streakCount > 0 && (
+                <span className="flex items-center gap-1 text-xs font-bold text-[#FF3B69] bg-white px-2.5 py-1 rounded-full shadow-card border border-black/[0.02]">
+                  <Flame className="w-3.5 h-3.5 fill-[#FF3B69]" />
+                  {streakCount}
+                </span>
+              )}
+
+              <div className="relative">
+                <div className="w-10 h-10 rounded-full bg-[#181A1D] text-white flex items-center justify-center font-bold text-sm shadow-soft ring-2 ring-white">
+                  {activeSpace?.partner_name ? activeSpace.partner_name[0] : currentUser.username[0].toUpperCase()}
+                </div>
+                <span className={`absolute bottom-0 right-0 w-3 h-3 rounded-full ring-2 ring-white ${isAuthenticated ? 'bg-[#00BA88]' : 'bg-[#A3AAB8]'}`} />
               </div>
-              <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-[#00BA88] ring-2 ring-white" />
-            </div>
-          </button>
+            </button>
+          </div>
         </div>
       </header>
 
@@ -292,9 +309,53 @@ export function TopBar() {
                 ))}
               </div>
             )}
+
+            {/* Account & Sync Status Banner */}
+            {!isAuthenticated ? (
+              <div className="p-4 rounded-2xl bg-[#E6F8F3] border border-[#00BA88]/20 flex items-center justify-between gap-3">
+                <div>
+                  <div className="text-xs font-bold text-[#111315]">Sync Across Devices</div>
+                  <div className="text-[11px] text-[#7E8695] mt-0.5">Sign up with Email or WhatsApp</div>
+                </div>
+                <button
+                  onClick={() => {
+                    setShowSpaceSheet(false);
+                    setAuthMode('signup');
+                    setShowAuthModal(true);
+                  }}
+                  className="px-3.5 py-1.5 rounded-full bg-[#181A1D] text-white text-xs font-bold shrink-0 active:scale-95 transition-transform"
+                >
+                  Join / Sign In
+                </button>
+              </div>
+            ) : (
+              <div className="p-3.5 rounded-2xl bg-[#F9FAFB] border border-[#EAECEF] flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <UserCheck className="w-4 h-4 text-[#00BA88]" />
+                  <div>
+                    <div className="text-xs font-bold text-[#111315]">Verified Account</div>
+                    <div className="text-[10px] text-[#7E8695]">{currentUser.full_name} (@{currentUser.username})</div>
+                  </div>
+                </div>
+                <button
+                  onClick={() => signOut()}
+                  className="px-3 py-1 rounded-full bg-[#FFF0F4] text-[#FF3B69] text-xs font-bold hover:bg-[#ffe3eb] active:scale-95 transition-all flex items-center gap-1"
+                >
+                  <LogOut className="w-3 h-3" />
+                  <span>Sign Out</span>
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}
+
+      {/* AUTH MODAL (Email & WhatsApp Verification) */}
+      <AuthModal
+        isOpen={showAuthModal}
+        onClose={() => setShowAuthModal(false)}
+        initialMode={authMode}
+      />
     </>
   );
 }
