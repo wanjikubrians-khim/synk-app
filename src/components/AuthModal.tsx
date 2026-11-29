@@ -177,9 +177,10 @@ export function AuthModal({ isOpen, onClose, initialMode = 'signup' }: AuthModal
         }
       }
     } catch (err: unknown) {
-      let message = err instanceof Error ? err.message : 'Authentication failed. Please try again.';
-      if (message.toLowerCase().includes('rate limit')) {
-        message = 'Supabase built-in email rate limit reached (~3-4 emails/hour). If your account was already created, tap "Sign In" below. To fix this permanently, disable "Confirm email" in Supabase Dashboard (Authentication > Providers > Email).';
+      let message = err instanceof Error ? err.message : 'Something went wrong. Please try again.';
+      const lower = message.toLowerCase();
+      if (lower.includes('rate limit') || lower.includes('too many requests')) {
+        message = 'Too many attempts. Please wait a few moments before trying again, or tap below to sign in.';
       }
       setErrorMessage(message);
     } finally {
@@ -251,10 +252,11 @@ export function AuthModal({ isOpen, onClose, initialMode = 'signup' }: AuthModal
       setTimeout(() => otpRefs.current[0]?.focus(), 150);
     } catch (err: unknown) {
       let message = err instanceof Error ? err.message : 'Failed to send verification code. Please try again.';
-      if (message.toLowerCase().includes('rate limit')) {
-        message = 'Supabase email rate limit reached (~3-4 emails/hour on default mailer). Please try again in a little while or sign in with your password.';
-      } else if (message.toLowerCase().includes('phone provider') || message.toLowerCase().includes('unsupported')) {
-        message = 'WhatsApp OTP requires a Twilio WhatsApp provider configured in Supabase. Please sign up using Email & Password in the meantime.';
+      const lower = message.toLowerCase();
+      if (lower.includes('rate limit') || lower.includes('too many requests')) {
+        message = 'Too many attempts. Please wait a few moments before requesting another code.';
+      } else if (lower.includes('phone provider') || lower.includes('unsupported')) {
+        message = 'WhatsApp verification is currently unavailable in this region. Please sign up using Email & Password.';
       }
       setErrorMessage(message);
     } finally {
@@ -405,9 +407,23 @@ export function AuthModal({ isOpen, onClose, initialMode = 'signup' }: AuthModal
 
         {/* Error Notification */}
         {errorMessage && (
-          <div className="p-3.5 rounded-2xl bg-[#FFF0F4] text-[#FF3B69] text-xs font-medium border border-[#FF3B69]/20 space-y-2">
-            <p>{errorMessage}</p>
-            {isCurrentChannelWhatsApp && (errorMessage.includes('Twilio') || errorMessage.includes('WhatsApp')) && (
+          <div className="p-3.5 rounded-2xl bg-[#FFF0F4] text-[#FF3B69] text-xs font-medium border border-[#FF3B69]/20 space-y-2.5">
+            <p className="leading-relaxed">{errorMessage}</p>
+            {isSignUp && (errorMessage.toLowerCase().includes('attempts') || errorMessage.toLowerCase().includes('sign in') || errorMessage.toLowerCase().includes('already')) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setIsSignUp(false);
+                  setSignInMethod('password');
+                  setErrorMessage(null);
+                }}
+                className="w-full py-2.5 rounded-xl bg-[#181A1D] text-white font-bold text-[11px] flex items-center justify-center gap-1.5 active:scale-98 transition-transform shadow-sm"
+              >
+                <Lock className="w-3.5 h-3.5" />
+                <span>Sign In with Password Instead</span>
+              </button>
+            )}
+            {isCurrentChannelWhatsApp && errorMessage.includes('WhatsApp') && (
               <button
                 type="button"
                 onClick={() => {
