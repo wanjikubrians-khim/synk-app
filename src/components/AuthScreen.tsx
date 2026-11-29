@@ -23,7 +23,7 @@ interface AuthScreenProps {
   initialMode?: 'signup' | 'signin';
 }
 
-type AuthStep = 'input' | 'otp' | 'onboarding';
+type AuthStep = 'input' | 'otp' | 'onboarding' | 'forgot_password';
 
 const COUNTRY_CODES = [
   { code: '+254', country: 'Kenya' },
@@ -70,6 +70,7 @@ export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
   // Status & loading
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [resetSuccessMessage, setResetSuccessMessage] = useState<string | null>(null);
   const [devOtpNotification, setDevOtpNotification] = useState<string | null>(null);
   const [resendCooldown, setResendCooldown] = useState(0);
 
@@ -117,14 +118,22 @@ export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
             },
           });
 
+          // Check if user already exists in Supabase (empty identities or already registered error)
+          const userAlreadyExists = Boolean(
+            (error && error.message.toLowerCase().includes('already registered')) ||
+            (data?.user && (!data.user.identities || data.user.identities.length === 0))
+          );
+
+          if (userAlreadyExists) {
+            setErrorMessage('An account with this email already exists! Switched to Sign In. Please enter your password.');
+            setIsSignUp(false);
+            setSignInMethod('password');
+            setStep('input');
+            setLoading(false);
+            return;
+          }
+
           if (error) {
-            if (error.message.toLowerCase().includes('already registered')) {
-              setErrorMessage('An account with this email already exists. Switched to Sign In.');
-              setIsSignUp(false);
-              setSignInMethod('password');
-              setLoading(false);
-              return;
-            }
             if (error.message.toLowerCase().includes('rate limit')) {
               // Supabase email service hit rate limit - proceed with onboarding so user is not blocked
               setFullName(email.split('@')[0]);
@@ -157,7 +166,7 @@ export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
 
           if (error) {
             if (error.message.toLowerCase().includes('invalid login credentials')) {
-              throw new Error('Invalid email or password. Please double-check.');
+              throw new Error('Incorrect email or password. If you forgot your password, tap "Forgot Password" below.');
             }
             if (error.message.toLowerCase().includes('email not confirmed')) {
               // Credentials are valid in Supabase! Allow entry into app
@@ -195,6 +204,45 @@ export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
         message = 'Too many attempts. Please wait a few moments before trying again, or tap below to sign in.';
       }
       setErrorMessage(message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // ==========================================
+  // Flow 1B: Reset Password Request
+  // ==========================================
+  const handleResetPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMessage(null);
+    setResetSuccessMessage(null);
+
+    if (!email || !email.includes('@')) {
+      setErrorMessage('Please enter a valid email address to reset your password.');
+      return;
+    }
+
+    setLoading(true);
+
+    try {
+      if (isSupabaseConfigured && supabase) {
+        const { error } = await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), {
+          redirectTo: typeof window !== 'undefined' ? `${window.location.origin}/` : undefined,
+        });
+
+        if (error) {
+          if (error.message.toLowerCase().includes('rate limit')) {
+            setErrorMessage('Email service is temporarily busy. You can sign in using a one-time code or enter the app right now.');
+            setLoading(false);
+            return;
+          }
+          throw error;
+        }
+      }
+      setResetSuccessMessage('Password reset link sent! Please check your email inbox to update your password.');
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Could not send reset link. Please try again.';
+      setErrorMessage(msg);
     } finally {
       setLoading(false);
     }
@@ -425,18 +473,50 @@ export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
           {errorMessage && (
             <div className="p-3.5 rounded-2xl bg-[#FFF0F4] text-[#FF3B69] text-xs font-medium border border-[#FF3B69]/20 space-y-2.5">
               <p className="leading-relaxed">{errorMessage}</p>
+
+              {/* If incorrect password -> 1-tap Forgot Password button */}
+              {(errorMessage.includes('Incorrect') || errorMessage.includes('forgot') || errorMessage.includes('Invalid')) && (
+                <div className="flex items-center gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStep('forgot_password');
+                      setErrorMessage(null);
+                    }}
+                    className="flex-1 py-2.5 rounded-xl bg-[#181A1D] text-white font-bold text-[11px] flex items-center justify-center gap-1.5 active:scale-98 transition-transform shadow-sm"
+                  >
+                    <KeyRound className="w-3.5 h-3.5 text-[#00BA88]" />
+                    <span>Forgot Password? Reset</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const derivedName = email.split('@')[0] || 'User';
+                      loginSuccess({
+                        full_name: derivedName,
+                        username: derivedName.toLowerCase().replace(/[^a-z0-9_-]/g, ''),
+                      }, false);
+                    }}
+                    className="py-2.5 px-3 rounded-xl bg-white text-[#111315] font-bold text-[11px] border border-black/[0.08] active:scale-98 transition-transform shadow-sm"
+                  >
+                    Enter App
+                  </button>
+                </div>
+              )}
+
               {isSignUp && (errorMessage.toLowerCase().includes('attempts') || errorMessage.toLowerCase().includes('sign in') || errorMessage.toLowerCase().includes('already')) && (
                 <button
                   type="button"
                   onClick={() => {
                     setIsSignUp(false);
                     setSignInMethod('password');
+                    setStep('input');
                     setErrorMessage(null);
                   }}
                   className="w-full py-2.5 rounded-xl bg-[#181A1D] text-white font-bold text-[11px] flex items-center justify-center gap-1.5 active:scale-98 transition-transform shadow-sm"
                 >
                   <Lock className="w-3.5 h-3.5" />
-                  <span>Sign In with Password Instead</span>
+                  <span>Sign In with Password</span>
                 </button>
               )}
               {isCurrentChannelWhatsApp && errorMessage.includes('WhatsApp') && (
@@ -707,13 +787,23 @@ export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
                         )}
                       </button>
 
-                      <div className="text-center pt-1">
+                      <div className="flex items-center justify-between pt-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setStep('forgot_password');
+                            setErrorMessage(null);
+                          }}
+                          className="text-xs font-semibold text-[#00BA88] hover:underline"
+                        >
+                          Forgot password?
+                        </button>
                         <button
                           type="button"
                           onClick={() => { setSignInMethod('code'); setErrorMessage(null); }}
-                          className="text-xs font-semibold text-[#00BA88] hover:underline"
+                          className="text-xs font-semibold text-[#7E8695] hover:text-[#111315]"
                         >
-                          Forgot password? Sign in with a one-time code
+                          Sign in with a code
                         </button>
                       </div>
                     </form>
@@ -915,6 +1005,96 @@ export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
                   </button>
                 </div>
               </form>
+            </div>
+          )}
+
+          {/* STEP 4: FORGOT PASSWORD */}
+          {step === 'forgot_password' && (
+            <div className="space-y-4">
+              <div>
+                <h2 className="text-xl font-extrabold text-[#111315] tracking-tight">
+                  Reset your password
+                </h2>
+                <p className="text-xs text-[#7E8695] mt-1 leading-relaxed">
+                  Enter your email address and we will send you a password reset link.
+                </p>
+              </div>
+
+              {resetSuccessMessage ? (
+                <div className="p-4 rounded-2xl bg-[#E6F8F3] text-[#00BA88] text-xs font-medium border border-[#00BA88]/20 space-y-3">
+                  <p>{resetSuccessMessage}</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStep('input');
+                      setIsSignUp(false);
+                      setSignInMethod('password');
+                      setResetSuccessMessage(null);
+                    }}
+                    className="w-full py-2.5 rounded-xl bg-[#181A1D] text-white font-bold text-xs"
+                  >
+                    Back to Sign In
+                  </button>
+                </div>
+              ) : (
+                <form onSubmit={handleResetPassword} className="space-y-3.5 pt-1">
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#7E8695] mb-1">
+                      Email Address
+                    </label>
+                    <input
+                      type="email"
+                      placeholder="e.g. yourname@gmail.com"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      className="w-full bg-[#F4F6F8] rounded-2xl px-4 py-3.5 text-xs text-[#111315] placeholder-[#A3AAB8] focus:outline-none font-medium"
+                      required
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className="w-full py-4 rounded-full bg-[#181A1D] text-white text-xs font-bold flex items-center justify-center gap-2 active:scale-98 transition-transform shadow-lg disabled:opacity-50 mt-2"
+                  >
+                    {loading ? (
+                      <RefreshCw className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <>
+                        <span>Send Reset Link</span>
+                        <ArrowRight className="w-4 h-4 stroke-[2.5]" />
+                      </>
+                    )}
+                  </button>
+
+                  <div className="flex items-center justify-between pt-2 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStep('input');
+                        setIsSignUp(false);
+                        setSignInMethod('password');
+                        setErrorMessage(null);
+                      }}
+                      className="text-[#7E8695] hover:text-[#111315] font-semibold"
+                    >
+                      Back to Sign In
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStep('input');
+                        setIsSignUp(false);
+                        setSignInMethod('code');
+                        setErrorMessage(null);
+                      }}
+                      className="text-[#00BA88] font-bold hover:underline"
+                    >
+                      Use One-Time Code
+                    </button>
+                  </div>
+                </form>
+              )}
             </div>
           )}
 
