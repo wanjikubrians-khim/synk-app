@@ -9,11 +9,21 @@ import { RestockModule } from '@/components/RestockModule';
 import { MealPlannerModule } from '@/components/MealPlannerModule';
 import { WishlistFinancesModule } from '@/components/WishlistFinancesModule';
 import { AuthScreen } from '@/components/AuthScreen';
-import { ShieldCheck, ExternalLink, Shield } from 'lucide-react';
+import { ShieldCheck, ExternalLink, Shield, AlertCircle, X } from 'lucide-react';
 import Link from 'next/link';
 
 export default function Home() {
-  const { restockItems, currentUser, isAuthenticated, isAuthReady, hasHadAccount } = useSynk();
+  const {
+    restockItems,
+    currentUser,
+    isAuthenticated,
+    isAuthReady,
+    needsOnboarding,
+    hasHadAccount,
+    isDemoMode,
+    lastSyncError,
+    clearLastSyncError,
+  } = useSynk();
   const [activeTab, setActiveTab] = useState<MobileTab>('dates');
 
   // Loading / hydration screen
@@ -30,16 +40,46 @@ export default function Home() {
   // Not signed in: gate with AuthScreen
   // If first time visiting -> Sign Up
   // If returning user who signed out or was inactive -> Sign In
-  if (!isAuthenticated) {
-    return <AuthScreen initialMode={hasHadAccount ? 'signin' : 'signup'} />;
+  // Signed out, or signed in but profile not set up yet
+  if (!isAuthenticated || needsOnboarding) {
+    return (
+      <AuthScreen
+        initialMode={hasHadAccount ? 'signin' : 'signup'}
+        startAtOnboarding={isAuthenticated && needsOnboarding}
+      />
+    );
   }
 
   const lowStockCount = restockItems.filter((i) => i.is_low && !i.is_completed).length;
 
   return (
     <div className="min-h-screen bg-[#F4F6F8] text-[#111315] flex flex-col font-sans selection:bg-[#00BA88]/20">
+      {isDemoMode && (
+        <div className="bg-[#FFF7E6] text-[#B26A00] text-[11px] font-bold text-center py-1.5 px-4">
+          Demo mode: Supabase is not configured, data stays on this device only.
+        </div>
+      )}
+
       {/* Top Header */}
       <TopBar />
+
+      {lastSyncError && (
+        <div className="max-w-md w-full mx-auto px-5 pt-2">
+          <div className="bg-[#FFF0F0] border border-[#FFD0D0] text-[#D32F2F] px-3.5 py-2.5 rounded-2xl flex items-center justify-between text-xs shadow-sm">
+            <div className="flex items-center gap-2 min-w-0 pr-2">
+              <AlertCircle className="w-4 h-4 shrink-0 text-[#D32F2F]" />
+              <span className="truncate">{lastSyncError}</span>
+            </div>
+            <button
+              onClick={clearLastSyncError}
+              className="text-[#D32F2F] hover:opacity-70 p-1 shrink-0 rounded-full"
+              aria-label="Dismiss error"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Main Single-Tab Viewport */}
       <main className="flex-1 max-w-md w-full mx-auto px-5 pt-2 pb-28">

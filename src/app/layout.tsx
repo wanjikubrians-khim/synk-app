@@ -14,7 +14,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Synk — Life, Date Commitment & Availability Hub",
+  title: "Synk: Life, Date Commitment & Availability Hub",
   description: "Intimate date commitments, anti-double-booking shield, smart restocks, meal planning, and shared wishlist.",
   manifest: "/manifest.json",
   appleWebApp: {

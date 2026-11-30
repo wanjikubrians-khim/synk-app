@@ -12,6 +12,12 @@ const FREQUENCY_OPTIONS: { key: GoalFrequency; label: string; desc: string }[] =
   { key: 'general', label: 'General Savings', desc: 'Open goal without a deadline' },
 ];
 
+function sanitizeDateOnly(val?: string): string | undefined {
+  if (!val) return undefined;
+  const match = val.trim().match(/^(\d{4}-\d{2}-\d{2})/);
+  return match ? match[1] : undefined;
+}
+
 export function WishlistFinancesModule() {
   const { wishlistItems, activeSpaceId, spaces, addWishlistItem, updateWishlistItem, deleteWishlistItem, contributeToWishlist } = useSynk();
   
@@ -60,15 +66,17 @@ export function WishlistFinancesModule() {
     e.preventDefault();
     if (!title.trim()) return;
 
+    const sanitizedDate = frequency === 'date' ? sanitizeDateOnly(targetDate) : undefined;
+
     addWishlistItem({
       space_id: activeSpaceId !== 'all' ? activeSpaceId : spaces[0]?.id || '',
       title: title.trim(),
       target_amount: Math.max(0, parseFloat(targetAmount) || 0),
       current_amount: 0,
       frequency,
-      target_date: frequency === 'date' && targetDate ? targetDate : undefined,
+      target_date: sanitizedDate,
       cooling_hours: frequency === 'weekly' ? 7 : frequency === 'monthly' ? 30 : 0,
-      cooling_until: frequency === 'date' && targetDate ? new Date(targetDate).toISOString() : undefined,
+      cooling_until: sanitizedDate ? `${sanitizedDate}T23:59:59.000Z` : undefined,
       url: url.trim() || undefined,
       is_purchased: false,
     });
@@ -87,14 +95,15 @@ export function WishlistFinancesModule() {
 
     const targetVal = Math.max(0, parseFloat(editTargetAmount) || 0);
     const currentVal = Math.max(0, parseFloat(editCurrentAmount) || 0);
+    const sanitizedDate = editFrequency === 'date' ? sanitizeDateOnly(editTargetDate) : undefined;
 
     updateWishlistItem(activeItem.id, {
       title: editTitle.trim(),
       target_amount: targetVal,
       current_amount: currentVal,
       frequency: editFrequency,
-      target_date: editFrequency === 'date' && editTargetDate ? editTargetDate : undefined,
-      cooling_until: editFrequency === 'date' && editTargetDate ? new Date(editTargetDate).toISOString() : undefined,
+      target_date: sanitizedDate,
+      cooling_until: sanitizedDate ? `${sanitizedDate}T23:59:59.000Z` : undefined,
       url: editUrl.trim() || undefined,
       is_purchased: targetVal > 0 && currentVal >= targetVal,
     });
@@ -105,7 +114,7 @@ export function WishlistFinancesModule() {
       target_amount: targetVal,
       current_amount: currentVal,
       frequency: editFrequency,
-      target_date: editFrequency === 'date' && editTargetDate ? editTargetDate : undefined,
+      target_date: sanitizedDate,
       url: editUrl.trim() || undefined,
       is_purchased: targetVal > 0 && currentVal >= targetVal,
     });

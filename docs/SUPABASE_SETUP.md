@@ -47,6 +47,31 @@ Navigate to **SQL Editor** in the Supabase Dashboard and run the entire SQL scri
 
 ---
 
+## 3b. Hardening Migration (required)
+
+After `schema.sql`, run [`supabase/migrations/20261130000000_auth_backend_hardening.sql`](../supabase/migrations/20261130000000_auth_backend_hardening.sql) in the SQL Editor. It is idempotent. It replaces all RLS policies, fixes the signup trigger, adds `space_invitations`, and adds the RPCs the app calls:
+
+| RPC | Who | Purpose |
+| :--- | :--- | :--- |
+| `create_space` | signed in | Create couple/circle space + owner membership |
+| `invite_to_space` / `list_my_invitations` / `respond_to_invitation` | signed in | Consent-based invites |
+| `join_space_by_code` / `leave_space` | signed in | Pair codes, leaving |
+| `search_profiles` | signed in | Invite search (never returns emails) |
+| `get_public_profile` / `get_public_busy_slots` / `request_booking` | anyone | `/book/[username]` |
+
+## 3c. Auth URL Configuration (required)
+
+Authentication -> URL Configuration:
+- **Site URL**: your production URL
+- **Redirect URLs**: `http://localhost:3000/auth/callback`, `https://<your-domain>/auth/callback`
+
+Authentication -> Email Templates:
+- **Confirm signup**: include `{{ .Token }}` so users can type the 6-digit code in the app (the link also works via `/auth/callback`).
+- **Magic Link**: include `{{ .Token }}` (used by "sign in with code").
+- **Reset Password**: keep `{{ .ConfirmationURL }}`; it lands on `/auth/callback` then `/auth/reset-password`.
+
+Authentication -> Sessions: set the inactivity timeout here (e.g. 14 days). The old client-side "14-day timer" in localStorage was removed because it was not real security.
+
 ## 4. WhatsApp & Email Authentication Setup
 
 ### A. Email OTP (Passwordless 6-Digit Code)

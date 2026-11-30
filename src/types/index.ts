@@ -18,6 +18,24 @@ export interface Space {
   partner_name?: string;
 }
 
+export interface SpaceMember {
+  space_id: string;
+  user_id: string;
+  role: string;
+  full_name: string | null;
+  username: string;
+}
+
+// A pending invitation to join someone else's space (id = invitation id)
+export interface PendingInvite {
+  id: string;
+  space_id: string;
+  name: string;
+  space_type: SpaceType;
+  /** Display name of the person who sent the invite */
+  partner_name?: string;
+}
+
 export type CommitmentStatus = 'locked' | 'soft' | 'pending';
 export type CommitmentVisibility = 'private' | 'busy_only' | 'space' | 'public';
 export type CommitmentCategory = 'date' | 'solo' | 'circle' | 'work' | 'health' | 'chore';
@@ -39,6 +57,8 @@ export interface Commitment {
   streak_count?: number;
   partner_approved?: boolean;
   reminder?: ReminderOption;
+  source?: 'app' | 'booking';
+  proposer_name?: string | null;
 }
 
 export type RestockCategory = 'produce' | 'fridge' | 'pantry' | 'household' | 'snacks' | 'personal';

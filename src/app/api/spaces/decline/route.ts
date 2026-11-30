@@ -1,38 +1,47 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
+import { requireUser } from '@/lib/supabase/server';
+import { rpcErrorResponse, unauthorized, UUID_RE } from '@/lib/api/errors';
 
+// POST { invitationId } -> decline a pending invite
+// POST { spaceId }      -> decline a pending invite for that space, or leave it if already a member
+// The acting user always comes from the session, never from the request body.
 export async function POST(req: NextRequest) {
+  const auth = await requireUser();
+  if (!auth) return unauthorized();
+
+  let body: { invitationId?: string; spaceId?: string };
   try {
-    const { spaceId, userId } = await req.json();
-
-    if (!spaceId || !userId) {
-      return NextResponse.json({ error: 'spaceId and userId required' }, { status: 400 });
-    }
-
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-
-    if (!supabaseUrl || !serviceKey) {
-      return NextResponse.json({ error: 'Server configuration error' }, { status: 500 });
-    }
-
-    const supabase = createClient(supabaseUrl, serviceKey, {
-      auth: { persistSession: false },
-    });
-
-    const { error } = await supabase
-      .from('space_members')
-      .delete()
-      .eq('space_id', spaceId)
-      .eq('user_id', userId);
-
-    if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
-    }
-
-    return NextResponse.json({ success: true });
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Unknown error';
-    return NextResponse.json({ error: message }, { status: 500 });
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
   }
+
+  let invitationId = body.invitationId && UUID_RE.test(body.invitationId) ? body.invitationId : null;
+  const spaceId = body.spaceId && UUID_RE.test(body.spaceId) ? body.spaceId : null;
+
+  if (!invitationId && spaceId) {
+    const { data: inv } = await auth.supabase
+      .from('space_invitations')
+      .select('id')
+      .eq('space_id', spaceId)
+      .eq('invited_user_id', auth.user.id)
+      .eq('status', 'pending')
+      .maybeSingle();
+    invitationId = inv?.id ?? null;
+
+    if (!invitationId) {
+      const { error } = await auth.supabase.rpc('leave_space', { p_space_id: spaceId });
+      if (error) return rpcErrorResponse(error);
+      return NextResponse.json({ success: true, status: 'left' });
+    }
+  }
+
+  if (!invitationId) return NextResponse.json({ error: 'invitationId or spaceId required' }, { status: 400 });
+
+  const { error } = await auth.supabase.rpc('respond_to_invitation', {
+    p_invitation_id: invitationId,
+    p_accept: false,
+  });
+  if (error) return rpcErrorResponse(error);
+  return NextResponse.json({ success: true, status: 'declined' });
 }

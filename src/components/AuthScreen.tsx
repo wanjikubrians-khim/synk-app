@@ -16,11 +16,13 @@ import {
   Shield 
 } from 'lucide-react';
 import { WhatsAppIcon } from './icons/WhatsAppIcon';
-import { supabase, isSupabaseConfigured } from '@/lib/supabase/client';
-import { useSynk } from '@/lib/store';
+import { supabase } from '@/lib/supabase/client';
+import { useSynk, normalizeUsername } from '@/lib/store';
 
 interface AuthScreenProps {
   initialMode?: 'signup' | 'signin';
+  /** True when a session exists but the profile has not been set up yet */
+  startAtOnboarding?: boolean;
 }
 
 type AuthStep = 'input' | 'otp' | 'onboarding' | 'forgot_password';
@@ -38,10 +40,11 @@ const COUNTRY_CODES = [
   { code: '+971', country: 'UAE' },
 ];
 
-export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
-  const { loginSuccess, createSpace } = useSynk();
+export function AuthScreen({ initialMode = 'signup', startAtOnboarding = false }: AuthScreenProps) {
+  const { enterDemoMode, completeOnboarding, currentUser } = useSynk();
   const [isSignUp, setIsSignUp] = useState(initialMode === 'signup');
-  const [step, setStep] = useState<AuthStep>('input');
+  const [step, setStep] = useState<AuthStep>(startAtOnboarding ? 'onboarding' : 'input');
+  const [otpPurpose, setOtpPurpose] = useState<'signup' | 'login'>('login');
 
   // Sign up method: 'email' (mandatory password) vs 'whatsapp'
   const [signUpMethod, setSignUpMethod] = useState<'email' | 'whatsapp'>('email');
@@ -62,14 +65,18 @@ export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
   const otpRefs = useRef<(HTMLInputElement | null)[]>([]);
 
   // Onboarding states
-  const [fullName, setFullName] = useState('');
-  const [username, setUsername] = useState('');
+  const [fullName, setFullName] = useState(startAtOnboarding ? currentUser.full_name || '' : '');
+  const [username, setUsername] = useState(startAtOnboarding ? currentUser.username || '' : '');
   const [partnerName, setPartnerName] = useState('');
   const [spacePreference, setSpacePreference] = useState<'couple' | 'personal'>('couple');
 
   // Status & loading
   const [loading, setLoading] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const err = new URLSearchParams(window.location.search).get('auth_error');
+    return err ? `That link did not work (${err}). Please sign in or request a new link.` : null;
+  });
   const [resetSuccessMessage, setResetSuccessMessage] = useState<string | null>(null);
   const [devOtpNotification, setDevOtpNotification] = useState<string | null>(null);
   const [resendCooldown, setResendCooldown] = useState(0);
@@ -82,204 +89,202 @@ export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
     return () => clearTimeout(timer);
   }, [resendCooldown]);
 
+  // When a session appears for a user who has not finished setup, jump to onboarding
+  // (adjust state during render instead of in an effect)
+  const [prevStartAtOnboarding, setPrevStartAtOnboarding] = useState(startAtOnboarding);
+  if (startAtOnboarding !== prevStartAtOnboarding) {
+    setPrevStartAtOnboarding(startAtOnboarding);
+    if (startAtOnboarding) {
+      setStep('onboarding');
+      if (currentUser.full_name && !fullName) setFullName(currentUser.full_name);
+      if (currentUser.username && !username) setUsername(currentUser.username);
+    }
+  }
+
+  // Clean ?auth_error= (from /auth/callback) out of the URL once shown
+  useEffect(() => {
+    if (typeof window !== 'undefined' && window.location.search.includes('auth_error')) {
+      window.history.replaceState(null, '', window.location.pathname);
+    }
+  }, []);
+
   const fullPhoneNumber = `${selectedCountryCode}${phoneLocal.replace(/^0+/, '').replace(/\s+/g, '')}`;
 
   // ==========================================
-  // Flow 1: Email + Password Authentication (Forced on Sign Up)
+  // Flow 1: Email + Password
+  // On success we do NOT flip any local "authenticated" flag: the Supabase
+  // session change is picked up by SynkProvider (onAuthStateChange).
   // ==========================================
+  const emailRedirectTo = () =>
+    typeof window !== 'undefined' ? `${window.location.origin}/auth/callback` : undefined;
+
+  const friendlyAuthError = (err: unknown, fallback: string) => {
+    const message = err instanceof Error ? err.message : fallback;
+    const lower = message.toLowerCase();
+    if (lower.includes('rate limit') || lower.includes('too many requests')) {
+      return 'Too many attempts. Please wait a minute and try again.';
+    }
+    return message;
+  };
+
+  const goToOtp = (purpose: 'signup' | 'login') => {
+    setOtpPurpose(purpose);
+    setOtp(['', '', '', '', '', '']);
+    setResendCooldown(45);
+    setStep('otp');
+    setTimeout(() => otpRefs.current[0]?.focus(), 150);
+  };
+
   const handlePasswordAuth = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
 
-    if (!email || !email.includes('@')) {
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       setErrorMessage('Please enter a valid email address.');
       return;
     }
-
-    if (!password || password.length < 6) {
-      setErrorMessage('Please create a password with at least 6 characters.');
+    if (isSignUp && password.length < 8) {
+      setErrorMessage('Please create a password with at least 8 characters.');
+      return;
+    }
+    if (!isSignUp && !password) {
+      setErrorMessage('Please enter your password.');
       return;
     }
 
     setLoading(true);
+    const derivedUsername = normalizeUsername(cleanEmail.split('@')[0]);
 
     try {
       if (isSignUp) {
-        // Enforced password signup for email
-        if (isSupabaseConfigured && supabase) {
-          const derivedUsername = email.split('@')[0].toLowerCase().replace(/[^a-z0-9_-]/g, '');
-          const { data, error } = await supabase.auth.signUp({
-            email: email.trim().toLowerCase(),
-            password,
-            options: {
-              data: {
-                username: derivedUsername,
-              },
-            },
-          });
-
-          // Check if user already exists in Supabase (empty identities or already registered error)
-          const userAlreadyExists = Boolean(
-            (error && error.message.toLowerCase().includes('already registered')) ||
-            (data?.user && (!data.user.identities || data.user.identities.length === 0))
-          );
-
-          if (userAlreadyExists) {
-            setErrorMessage('An account with this email already exists! Switched to Sign In. Please enter your password.');
-            setIsSignUp(false);
-            setSignInMethod('password');
-            setStep('input');
-            setLoading(false);
-            return;
-          }
-
-          if (error) {
-            if (error.message.toLowerCase().includes('rate limit')) {
-              // Supabase email service hit rate limit - proceed with onboarding so user is not blocked
-              setFullName(email.split('@')[0]);
-              setUsername(derivedUsername);
-              setStep('onboarding');
-              setLoading(false);
-              return;
-            }
-            throw error;
-          }
-
-          // Advance to onboarding step
-          setFullName(email.split('@')[0]);
+        if (!supabase) {
+          // Demo mode only
+          setFullName(cleanEmail.split('@')[0]);
           setUsername(derivedUsername);
+          setStep('onboarding');
+          return;
+        }
+
+        const { data, error } = await supabase.auth.signUp({
+          email: cleanEmail,
+          password,
+          options: {
+            emailRedirectTo: emailRedirectTo(),
+            data: { username: derivedUsername },
+          },
+        });
+
+        const alreadyExists =
+          (error && error.message.toLowerCase().includes('already registered')) ||
+          (data?.user && (!data.user.identities || data.user.identities.length === 0));
+
+        if (alreadyExists) {
+          setErrorMessage('An account with this email already exists. Please sign in.');
+          setIsSignUp(false);
+          setSignInMethod('password');
+          setStep('input');
+          return;
+        }
+        if (error) throw error;
+
+        setFullName(cleanEmail.split('@')[0]);
+        setUsername(derivedUsername);
+
+        if (data.session) {
+          // "Confirm email" is OFF in Supabase: signed in immediately
           setStep('onboarding');
         } else {
-          // Local simulation
-          const derivedUsername = email.split('@')[0].toLowerCase().replace(/[^a-z0-9_-]/g, '');
-          setFullName(email.split('@')[0]);
-          setUsername(derivedUsername);
-          setStep('onboarding');
+          // "Confirm email" is ON: user must enter the code (or click the link) first
+          goToOtp('signup');
         }
       } else {
-        // Sign In with Password
-        if (isSupabaseConfigured && supabase) {
-          const { data, error } = await supabase.auth.signInWithPassword({
-            email: email.trim().toLowerCase(),
-            password,
-          });
-
-          if (error) {
-            if (error.message.toLowerCase().includes('invalid login credentials')) {
-              throw new Error('Incorrect email or password. If you forgot your password, tap "Forgot Password" below.');
-            }
-            if (error.message.toLowerCase().includes('email not confirmed')) {
-              // Credentials are valid in Supabase! Allow entry into app
-              const derivedName = email.split('@')[0];
-              const derivedUser = email.split('@')[0].toLowerCase().replace(/[^a-z0-9_-]/g, '');
-              loginSuccess({
-                full_name: derivedName,
-                username: derivedUser,
-              }, false);
-              setLoading(false);
-              return;
-            }
-            throw error;
-          }
-
-          const user = data.user;
-          const derivedName = user?.user_metadata?.full_name || email.split('@')[0];
-          const derivedUser = user?.user_metadata?.username || email.split('@')[0];
-
-          loginSuccess({
-            full_name: derivedName,
-            username: derivedUser,
-          }, false);
-        } else {
-          loginSuccess({
-            full_name: email.split('@')[0],
-            username: email.split('@')[0],
-          }, false);
+        if (!supabase) {
+          enterDemoMode({ full_name: cleanEmail.split('@')[0], username: derivedUsername });
+          return;
         }
+
+        const { error } = await supabase.auth.signInWithPassword({ email: cleanEmail, password });
+        if (error) {
+          const lower = error.message.toLowerCase();
+          if (lower.includes('invalid login credentials')) {
+            throw new Error('Incorrect email or password. If you forgot your password, tap "Forgot Password" below.');
+          }
+          if (lower.includes('email not confirmed')) {
+            // Never let unconfirmed accounts in. Re-send the confirmation code instead.
+            await supabase.auth.resend({ type: 'signup', email: cleanEmail, options: { emailRedirectTo: emailRedirectTo() } });
+            setErrorMessage('Please confirm your email first. We just sent you a new code.');
+            goToOtp('signup');
+            return;
+          }
+          throw error;
+        }
+        // Success: SynkProvider receives SIGNED_IN and swaps this screen out.
       }
     } catch (err: unknown) {
-      let message = err instanceof Error ? err.message : 'Something went wrong. Please try again.';
-      const lower = message.toLowerCase();
-      if (lower.includes('rate limit') || lower.includes('too many requests')) {
-        message = 'Too many attempts. Please wait a few moments before trying again, or tap below to sign in.';
-      }
-      setErrorMessage(message);
+      setErrorMessage(friendlyAuthError(err, 'Something went wrong. Please try again.'));
     } finally {
       setLoading(false);
     }
   };
 
   // ==========================================
-  // Flow 1B: Reset Password Request
+  // Flow 1B: Reset Password Request (link lands on /auth/callback -> /auth/reset-password)
   // ==========================================
   const handleResetPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
     setResetSuccessMessage(null);
 
-    if (!email || !email.includes('@')) {
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
       setErrorMessage('Please enter a valid email address to reset your password.');
       return;
     }
 
     setLoading(true);
-
     try {
-      if (isSupabaseConfigured && supabase) {
-        const { error } = await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), {
-          redirectTo: typeof window !== 'undefined' ? `${window.location.origin}/` : undefined,
+      if (supabase) {
+        const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
+          redirectTo: typeof window !== 'undefined' ? `${window.location.origin}/auth/callback?next=/auth/reset-password` : undefined,
         });
-
-        if (error) {
-          if (error.message.toLowerCase().includes('rate limit')) {
-            setErrorMessage('Email service is temporarily busy. You can sign in using a one-time code or enter the app right now.');
-            setLoading(false);
-            return;
-          }
-          throw error;
-        }
+        if (error) throw error;
       }
-      setResetSuccessMessage('Password reset link sent! Please check your email inbox to update your password.');
+      // Same message whether or not the account exists (no account enumeration)
+      setResetSuccessMessage('If an account exists for that email, a reset link is on its way.');
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Could not send reset link. Please try again.';
-      setErrorMessage(msg);
+      setErrorMessage(friendlyAuthError(err, 'Could not send reset link. Please try again.'));
     } finally {
       setLoading(false);
     }
   };
 
   // ==========================================
-  // Flow 2: One-Time Code (WhatsApp signup or Sign-in recovery)
+  // Flow 2: One-Time Code (WhatsApp signup, or email/WhatsApp sign-in)
   // ==========================================
-  const handleSendCode = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSendCode = async (e?: React.FormEvent | React.MouseEvent) => {
+    e?.preventDefault();
     setErrorMessage(null);
 
     const isWhatsApp = isSignUp ? signUpMethod === 'whatsapp' : signInCodeChannel === 'whatsapp';
 
     if (isSignUp && !isWhatsApp) {
-      // Rule: Email signups MUST create a password for easy relogin!
       setErrorMessage('Please create a password for your email account to enable easy relogin.');
       return;
     }
 
     setLoading(true);
-
     try {
       if (!isWhatsApp) {
-        // Sign-in recovery via Email OTP
-        if (!email || !email.includes('@')) {
+        const cleanEmail = email.trim().toLowerCase();
+        if (!cleanEmail || !cleanEmail.includes('@')) {
           setErrorMessage('Please enter a valid email address.');
-          setLoading(false);
           return;
         }
-
-        if (isSupabaseConfigured && supabase) {
+        if (supabase) {
           const { error } = await supabase.auth.signInWithOtp({
-            email: email.trim().toLowerCase(),
-            options: {
-              shouldCreateUser: false,
-            },
+            email: cleanEmail,
+            options: { shouldCreateUser: false, emailRedirectTo: emailRedirectTo() },
           });
           if (error) throw error;
         } else {
@@ -288,19 +293,14 @@ export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
           sessionStorage.setItem('dev_simulated_otp', simulatedCode);
         }
       } else {
-        // WhatsApp OTP
-        if (!phoneLocal || phoneLocal.length < 5) {
+        if (!/^\+\d{8,15}$/.test(fullPhoneNumber)) {
           setErrorMessage('Please enter a valid phone number.');
-          setLoading(false);
           return;
         }
-
-        if (isSupabaseConfigured && supabase) {
+        if (supabase) {
           const { error } = await supabase.auth.signInWithOtp({
             phone: fullPhoneNumber,
-            options: {
-              channel: 'whatsapp',
-            },
+            options: { channel: 'whatsapp', shouldCreateUser: isSignUp },
           });
           if (error) throw error;
         } else {
@@ -310,16 +310,14 @@ export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
         }
       }
 
-      setResendCooldown(45);
-      setStep('otp');
-      setTimeout(() => otpRefs.current[0]?.focus(), 150);
+      goToOtp(isSignUp ? 'signup' : 'login');
     } catch (err: unknown) {
-      let message = err instanceof Error ? err.message : 'Failed to send verification code. Please try again.';
+      let message = friendlyAuthError(err, 'Failed to send verification code. Please try again.');
       const lower = message.toLowerCase();
-      if (lower.includes('rate limit') || lower.includes('too many requests')) {
-        message = 'Too many attempts. Please wait a few moments before requesting another code.';
-      } else if (lower.includes('phone provider') || lower.includes('unsupported')) {
-        message = 'WhatsApp verification is currently unavailable in this region. Please sign up using Email & Password.';
+      if (lower.includes('phone provider') || lower.includes('unsupported')) {
+        message = 'WhatsApp verification is currently unavailable. Please use Email & Password.';
+      } else if (lower.includes('signups not allowed') || lower.includes('user not found')) {
+        message = 'No account found for that address. Create an account first.';
       }
       setErrorMessage(message);
     } finally {
@@ -327,16 +325,38 @@ export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
     }
   };
 
+  // Resend: email signups re-send the confirmation code, everything else re-sends the login code
+  const handleResend = async () => {
+    const isWhatsApp = isSignUp ? signUpMethod === 'whatsapp' : signInCodeChannel === 'whatsapp';
+    if (otpPurpose === 'signup' && !isWhatsApp && supabase) {
+      setLoading(true);
+      setErrorMessage(null);
+      const { error } = await supabase.auth.resend({
+        type: 'signup',
+        email: email.trim().toLowerCase(),
+        options: { emailRedirectTo: emailRedirectTo() },
+      });
+      setLoading(false);
+      if (error) setErrorMessage(friendlyAuthError(error, 'Could not resend the code.'));
+      else setResendCooldown(45);
+      return;
+    }
+    await handleSendCode();
+  };
+
   // OTP inputs
   const handleOtpChange = (index: number, val: string) => {
     if (!/^\d*$/.test(val)) return;
+    // Support pasting the full code into one box
+    if (val.length === 6) {
+      setOtp(val.split(''));
+      otpRefs.current[5]?.focus();
+      return;
+    }
     const newOtp = [...otp];
     newOtp[index] = val.slice(-1);
     setOtp(newOtp);
-
-    if (val && index < 5) {
-      otpRefs.current[index + 1]?.focus();
-    }
+    if (val && index < 5) otpRefs.current[index + 1]?.focus();
   };
 
   const handleOtpKeyDown = (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -345,85 +365,70 @@ export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
     }
   };
 
-  // Verify OTP
   const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     const token = otp.join('');
-    if (token.length !== 6) {
+    if (!/^\d{6}$/.test(token)) {
       setErrorMessage('Please enter all 6 digits.');
       return;
     }
 
     setErrorMessage(null);
     setLoading(true);
-
     const isWhatsApp = isSignUp ? signUpMethod === 'whatsapp' : signInCodeChannel === 'whatsapp';
 
     try {
-      if (isSupabaseConfigured && supabase) {
-        if (!isWhatsApp) {
-          const { error } = await supabase.auth.verifyOtp({
-            email: email.trim().toLowerCase(),
-            token,
-            type: 'email',
-          });
-          if (error) throw error;
+      if (supabase) {
+        const { error } = isWhatsApp
+          ? await supabase.auth.verifyOtp({ phone: fullPhoneNumber, token, type: 'sms' })
+          : await supabase.auth.verifyOtp({
+              email: email.trim().toLowerCase(),
+              token,
+              type: otpPurpose === 'signup' ? 'signup' : 'email',
+            });
+        if (error) throw error;
+        // Session is now set. SynkProvider decides between onboarding and the dashboard.
+        if (otpPurpose === 'signup') {
+          if (!fullName) setFullName(isWhatsApp ? '' : email.split('@')[0]);
+          setStep('onboarding');
+        }
+      } else {
+        const simulated = sessionStorage.getItem('dev_simulated_otp');
+        if (!simulated || token !== simulated) throw new Error('Invalid verification code.');
+        if (otpPurpose === 'signup') {
+          setStep('onboarding');
         } else {
-          const { error } = await supabase.auth.verifyOtp({
-            phone: fullPhoneNumber,
-            token,
-            type: 'sms',
-          });
-          if (error) throw error;
+          const derivedName = !isWhatsApp ? email.split('@')[0] : 'User';
+          enterDemoMode({ full_name: derivedName, username: normalizeUsername(derivedName) });
         }
-      } else {
-        const simulated = sessionStorage.getItem('dev_simulated_otp') || '123456';
-        if (token !== simulated && token !== '123456') {
-          throw new Error('Invalid verification code.');
-        }
-      }
-
-      if (isSignUp) {
-        const derivedName = 'User';
-        setFullName(derivedName);
-        setUsername(`user_${Math.floor(1000 + Math.random() * 9000)}`);
-        setStep('onboarding');
-      } else {
-        const derivedName = !isWhatsApp ? email.split('@')[0] : 'User';
-        loginSuccess({
-          full_name: derivedName,
-          username: derivedName.toLowerCase().replace(/[^a-z0-9]/g, ''),
-        }, false);
       }
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Invalid code. Please try again.';
-      setErrorMessage(message);
+      setErrorMessage(message.toLowerCase().includes('expired') ? 'That code is invalid or has expired. Tap Resend Code.' : message);
     } finally {
       setLoading(false);
     }
   };
 
-  // Step 3: Complete Onboarding Profile & Spaces
-  const handleCompleteOnboarding = (e: React.FormEvent) => {
+  // Step 3: Complete Onboarding (persists profile to the database)
+  const handleCompleteOnboarding = async (e: React.FormEvent) => {
     e.preventDefault();
+    setErrorMessage(null);
     if (!fullName.trim()) {
       setErrorMessage('Please enter your name to complete setup.');
       return;
     }
 
-    const cleanUsername = (username || fullName)
-      .trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9_-]/g, '');
-
-    loginSuccess({
-      full_name: fullName.trim(),
-      username: cleanUsername,
-    }, true);
-
-    if (spacePreference === 'couple' && partnerName.trim()) {
-      createSpace('Us (Date & Life)', 'couple', partnerName.trim());
-    }
+    setLoading(true);
+    if (!supabase) enterDemoMode();
+    const res = await completeOnboarding({
+      fullName,
+      username: username || fullName,
+      spacePreference,
+      partnerName,
+    });
+    setLoading(false);
+    if (!res.success) setErrorMessage(res.message || 'Could not finish setup.');
   };
 
   const isCurrentChannelWhatsApp = isSignUp 
@@ -487,19 +492,6 @@ export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
                   >
                     <KeyRound className="w-3.5 h-3.5 text-[#00BA88]" />
                     <span>Forgot Password? Reset</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const derivedName = email.split('@')[0] || 'User';
-                      loginSuccess({
-                        full_name: derivedName,
-                        username: derivedName.toLowerCase().replace(/[^a-z0-9_-]/g, ''),
-                      }, false);
-                    }}
-                    className="py-2.5 px-3 rounded-xl bg-white text-[#111315] font-bold text-[11px] border border-black/[0.08] active:scale-98 transition-transform shadow-sm"
-                  >
-                    Enter App
                   </button>
                 </div>
               )}
@@ -920,7 +912,7 @@ export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
                   </p>
                 ) : (
                   <p>
-                    Don't have an account?{' '}
+                    Don&apos;t have an account?{' '}
                     <button
                       type="button"
                       onClick={() => {
@@ -998,7 +990,7 @@ export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
                   <button
                     type="button"
                     disabled={resendCooldown > 0 || loading}
-                    onClick={handleSendCode}
+                    onClick={handleResend}
                     className="font-bold text-[#00BA88] disabled:text-[#A3AAB8] hover:underline"
                   >
                     {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend Code'}
@@ -1109,7 +1101,7 @@ export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
                   Complete your profile
                 </h2>
                 <p className="text-xs text-[#7E8695] mt-1 leading-relaxed">
-                  Let's set up your profile and primary space.
+                  Let&apos;s set up your profile and primary space.
                 </p>
               </div>
 
@@ -1186,7 +1178,7 @@ export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
                 {spacePreference === 'couple' && (
                   <div>
                     <label className="block text-[11px] font-bold text-[#7E8695] mb-1">
-                      Partner's First Name
+                      Partner&apos;s First Name
                     </label>
                     <input
                       type="text"

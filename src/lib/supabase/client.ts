@@ -1,20 +1,16 @@
-import { createClient } from '@supabase/supabase-js';
+'use client';
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
-const supabasePublishableKey = 
-  process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || 
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 
-  '';
+import { createBrowserClient } from '@supabase/ssr';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, isSupabaseConfigured } from './env';
 
-export const isSupabaseConfigured = Boolean(
-  supabaseUrl && 
-  supabasePublishableKey && 
-  !supabaseUrl.includes('your-project-id') &&
-  !supabasePublishableKey.includes('your-publishable-key') &&
-  !supabasePublishableKey.includes('your-anon-public-key')
-);
+export { isSupabaseConfigured };
 
-export const supabase = isSupabaseConfigured
-  ? createClient(supabaseUrl, supabasePublishableKey)
+/**
+ * Browser client. Session is stored in cookies (not localStorage) so the
+ * server (proxy, route handlers) sees the same session and can enforce auth.
+ * createBrowserClient is a singleton internally.
+ */
+export const supabase: SupabaseClient | null = isSupabaseConfigured
+  ? createBrowserClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY)
   : null;
-

@@ -8,16 +8,13 @@ import {
   Check, 
   Flame, 
   Copy, 
-  Plus, 
   LogOut, 
   UserCheck, 
   X,
   Share2,
-  UserPlus,
   Search,
-  Sparkles
+  AlertCircle
 } from 'lucide-react';
-import { AuthModal } from './AuthModal';
 
 export function TopBar() {
   const { 
@@ -35,7 +32,12 @@ export function TopBar() {
     pendingInvites,
     acceptSpaceInvite,
     declineSpaceInvite,
-    inviteUserByUsername
+    leaveSpace,
+    joinSpaceByCode,
+    inviteUserByUsername,
+    getSpacePartnerName,
+    activePartnerName,
+    spaceMembers
   } = useSynk();
 
   // Modals & Sheets
@@ -43,13 +45,18 @@ export function TopBar() {
   const [showSpaceSheet, setShowSpaceSheet] = useState(false);
   const [showAddSpace, setShowAddSpace] = useState(false);
   const [showInviteSection, setShowInviteSection] = useState(false);
-  const [showAuthModal, setShowAuthModal] = useState(false);
-  const [authMode, setAuthMode] = useState<'signup' | 'signin'>('signup');
+
+  // Invite & Join Code state
+  const [inviteActionError, setInviteActionError] = useState<string | null>(null);
+  const [joinCodeInput, setJoinCodeInput] = useState('');
+  const [joinCodeStatus, setJoinCodeStatus] = useState<{ text: string; isError?: boolean } | null>(null);
+  const [leavingSpaceId, setLeavingSpaceId] = useState<string | null>(null);
+  const [leaveSpaceError, setLeaveSpaceError] = useState<string | null>(null);
 
   // Username Invite state
   const [searchUsername, setSearchUsername] = useState('');
   const [isSearchingUser, setIsSearchingUser] = useState(false);
-  const [userSearchResults, setUserSearchResults] = useState<{ id: string; username: string; full_name: string | null; email?: string }[]>([]);
+  const [userSearchResults, setUserSearchResults] = useState<{ id: string; username: string; full_name: string | null }[]>([]);
   const [inviteStatusMessage, setInviteStatusMessage] = useState<{ text: string; isError?: boolean } | null>(null);
 
   // Profile Edit fields
@@ -57,6 +64,7 @@ export function TopBar() {
   const [editUsername, setEditUsername] = useState(currentUser.username || '');
   const [editPartnerName, setEditPartnerName] = useState(activeSpace?.partner_name || '');
   const [saveSuccess, setSaveSuccess] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   // New Space fields
   const [newSpaceName, setNewSpaceName] = useState('');
@@ -66,6 +74,47 @@ export function TopBar() {
   // Clipboard state
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedPairCode, setCopiedPairCode] = useState(false);
+
+  const handleAcceptInvite = async (id: string) => {
+    setInviteActionError(null);
+    const res = await acceptSpaceInvite(id);
+    if (!res.success) {
+      setInviteActionError(res.message || 'Failed to accept invitation.');
+    }
+  };
+
+  const handleDeclineInvite = async (id: string) => {
+    setInviteActionError(null);
+    const res = await declineSpaceInvite(id);
+    if (!res.success) {
+      setInviteActionError(res.message || 'Failed to decline invitation.');
+    }
+  };
+
+  const handleJoinByCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = joinCodeInput.trim().toUpperCase();
+    if (!clean) return;
+    setJoinCodeStatus(null);
+    const res = await joinSpaceByCode(clean);
+    if (res.success) {
+      setJoinCodeStatus({ text: res.message || 'Joined space successfully!', isError: false });
+      setJoinCodeInput('');
+      setTimeout(() => setJoinCodeStatus(null), 3000);
+    } else {
+      setJoinCodeStatus({ text: res.message || 'Invalid or expired code.', isError: true });
+    }
+  };
+
+  const handleLeaveSpace = async (spaceId: string) => {
+    setLeaveSpaceError(null);
+    setLeavingSpaceId(spaceId);
+    const res = await leaveSpace(spaceId);
+    setLeavingSpaceId(null);
+    if (!res.success) {
+      setLeaveSpaceError(res.message || 'Failed to leave space.');
+    }
+  };
 
   const handleSearchUsers = async (query: string) => {
     setSearchUsername(query);
@@ -124,14 +173,24 @@ export function TopBar() {
     setShowAddSpace(false);
   };
 
-  const handleSaveProfile = (e: React.FormEvent) => {
+  const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    updateUser({
-      full_name: editFullName.trim() || 'You',
-      username: editUsername.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '') || 'user',
+    setSaveError(null);
+    setSaveSuccess(false);
+    const res = await updateUser({
+      full_name: editFullName.trim() || null,
+      username: editUsername,
     });
+    if (!res.success) {
+      setSaveError(res.message || 'Could not save your profile.');
+      return;
+    }
     if (activeSpace && activeSpace.space_type === 'couple' && editPartnerName.trim()) {
-      updateSpace(activeSpace.id, { partner_name: editPartnerName.trim() });
+      const spaceRes = await updateSpace(activeSpace.id, { partner_name: editPartnerName.trim() });
+      if (!spaceRes.success) {
+        setSaveError(spaceRes.message || 'Could not update the partner name.');
+        return;
+      }
     }
     setSaveSuccess(true);
     setTimeout(() => setSaveSuccess(false), 2500);
@@ -147,6 +206,11 @@ export function TopBar() {
       {pendingInvites.length > 0 && (
         <div className="bg-[#E6F8F3] border-b border-[#00BA88]/20 px-5 py-2.5">
           <div className="max-w-md mx-auto space-y-2">
+            {inviteActionError && (
+              <div className="p-2 rounded-xl bg-[#FFF0F4] text-[#FF3B69] text-xs font-semibold">
+                {inviteActionError}
+              </div>
+            )}
             {pendingInvites.map((invite) => (
               <div
                 key={invite.id}
@@ -160,13 +224,13 @@ export function TopBar() {
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
                   <button
-                    onClick={() => acceptSpaceInvite(invite.id)}
+                    onClick={() => handleAcceptInvite(invite.id)}
                     className="px-3 py-1 rounded-full bg-[#00BA88] text-white font-bold active:scale-95 shadow-sm"
                   >
                     Accept
                   </button>
                   <button
-                    onClick={() => declineSpaceInvite(invite.id)}
+                    onClick={() => handleDeclineInvite(invite.id)}
                     className="px-2.5 py-1 rounded-full bg-white text-[#7E8695] font-bold border border-black/[0.04] active:scale-95"
                   >
                     Decline
@@ -206,17 +270,6 @@ export function TopBar() {
 
           {/* Right: Streak & Profile Avatar */}
           <div className="flex items-center gap-2">
-            {!isAuthenticated && (
-              <button
-                onClick={() => {
-                  setAuthMode('signup');
-                  setShowAuthModal(true);
-                }}
-                className="px-3.5 py-1.5 rounded-full bg-[#181A1D] text-white text-[11px] font-bold shadow-soft active:scale-95 transition-transform"
-              >
-                Sign In
-              </button>
-            )}
 
             {/* Profile Icon: Clicking this ONLY opens Profile Info & Settings */}
             <button
@@ -355,15 +408,29 @@ export function TopBar() {
               {activeSpace && activeSpace.space_type === 'couple' && (
                 <div>
                   <label className="block text-[11px] font-bold text-[#7E8695] mb-1">
-                    Partner's Name
+                    Partner&apos;s Name
                   </label>
-                  <input
-                    type="text"
-                    value={editPartnerName}
-                    onChange={(e) => setEditPartnerName(e.target.value)}
-                    className="w-full bg-[#F4F6F8] rounded-2xl px-4 py-3 text-xs text-[#111315] focus:outline-none font-medium"
-                    placeholder="Partner name"
-                  />
+                  {spaceMembers.some((m) => m.space_id === activeSpace.id && m.user_id !== currentUser.id) ? (
+                    <div className="w-full bg-[#F4F6F8] rounded-2xl px-4 py-3 text-xs text-[#111315] font-medium flex items-center justify-between">
+                      <span>{activePartnerName}</span>
+                      <span className="text-[10px] font-bold text-[#00BA88] bg-[#E6F8F3] px-2 py-0.5 rounded-full">
+                        Connected
+                      </span>
+                    </div>
+                  ) : (
+                    <>
+                      <input
+                        type="text"
+                        value={editPartnerName}
+                        onChange={(e) => setEditPartnerName(e.target.value)}
+                        className="w-full bg-[#F4F6F8] rounded-2xl px-4 py-3 text-xs text-[#111315] focus:outline-none font-medium"
+                        placeholder="Partner name"
+                      />
+                      <p className="text-[10px] text-[#A3AAB8] mt-1">
+                        Fallback label until your partner joins. Once they join, their verified name is shown.
+                      </p>
+                    </>
+                  )}
                 </div>
               )}
 
@@ -371,6 +438,12 @@ export function TopBar() {
                 <div className="p-2.5 rounded-xl bg-[#E6F8F3] text-[#00BA88] text-xs font-bold flex items-center justify-center gap-1.5">
                   <Check className="w-3.5 h-3.5 stroke-[3]" />
                   <span>Profile updated successfully!</span>
+                </div>
+              )}
+
+              {saveError && (
+                <div className="p-3 rounded-2xl bg-[#FFF0F4] text-[#FF3B69] text-xs font-semibold">
+                  {saveError}
                 </div>
               )}
 
@@ -396,20 +469,7 @@ export function TopBar() {
                   <LogOut className="w-3.5 h-3.5" />
                   <span>Sign Out of Synk</span>
                 </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowProfileSheet(false);
-                    setAuthMode('signin');
-                    setShowAuthModal(true);
-                  }}
-                  className="w-full py-3 rounded-2xl bg-[#E6F8F3] text-[#00BA88] font-bold text-xs flex items-center justify-center gap-1.5 active:scale-98 transition-transform"
-                >
-                  <UserCheck className="w-3.5 h-3.5" />
-                  <span>Sign In with Account</span>
-                </button>
-              )}
+              ) : null}
             </div>
           </div>
         </div>
@@ -492,7 +552,6 @@ export function TopBar() {
                           </div>
                           <div className="text-[10px] text-[#7E8695] truncate">
                             @{u.username}
-                            {u.email && <span className="text-[#A3AAB8]"> &middot; {u.email}</span>}
                           </div>
                         </div>
                         <button
@@ -557,6 +616,42 @@ export function TopBar() {
               </div>
             )}
 
+            {/* Join Space with Code */}
+            <form onSubmit={handleJoinByCode} className="p-3 rounded-2xl bg-[#F9FAFB] border border-[#EAECEF] space-y-2">
+              <div className="text-xs font-bold text-[#111315]">Join with Code</div>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  placeholder="Enter 6-char code"
+                  value={joinCodeInput}
+                  onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
+                  className="flex-1 bg-white rounded-xl px-3 py-2 text-xs font-mono text-[#111315] uppercase tracking-wider placeholder-[#A3AAB8] border border-[#EAECEF] focus:outline-none"
+                  maxLength={12}
+                />
+                <button
+                  type="submit"
+                  disabled={!joinCodeInput.trim()}
+                  className="px-4 py-2 rounded-xl bg-[#181A1D] text-white text-xs font-bold active:scale-95 disabled:opacity-50 shadow-sm"
+                >
+                  Join
+                </button>
+              </div>
+              {joinCodeStatus && (
+                <div className={`p-2 rounded-xl text-xs font-bold ${
+                  joinCodeStatus.isError ? 'bg-[#FFF0F4] text-[#FF3B69]' : 'bg-[#E6F8F3] text-[#00BA88]'
+                }`}>
+                  {joinCodeStatus.text}
+                </div>
+              )}
+            </form>
+
+            {leaveSpaceError && (
+              <div className="p-2.5 rounded-xl bg-[#FFF0F4] text-[#FF3B69] text-xs font-bold flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{leaveSpaceError}</span>
+              </div>
+            )}
+
             {showAddSpace ? (
               <form onSubmit={handleCreateSpaceSubmit} className="space-y-3 pt-2 border-t border-[#F4F6F8]">
                 <div className="grid grid-cols-2 gap-2">
@@ -596,7 +691,7 @@ export function TopBar() {
                 {newSpaceType === 'couple' && (
                   <input
                     type="text"
-                    placeholder="Partner's name (e.g. Sarah)"
+                    placeholder="Partner name (e.g. Sarah)"
                     value={newPartnerName}
                     onChange={(e) => setNewPartnerName(e.target.value)}
                     className="w-full bg-[#F4F6F8] rounded-2xl px-4 py-3 text-xs text-[#111315] placeholder-[#A3AAB8] focus:outline-none"
@@ -628,27 +723,45 @@ export function TopBar() {
                 </button>
 
                 {spaces.map((s) => (
-                  <button
+                  <div
                     key={s.id}
-                    onClick={() => { setActiveSpaceId(s.id); setShowSpaceSheet(false); }}
                     className={`w-full flex items-center justify-between p-3.5 rounded-2xl border transition-all ${
                       activeSpaceId === s.id
                         ? 'bg-[#E6F8F3] border-[#00BA88]/40 shadow-sm'
                         : 'bg-[#F9FAFB] border-transparent hover:bg-[#F4F6F8]'
                     }`}
                   >
-                    <div className="text-left">
-                      <div className="text-sm font-bold text-[#111315]">{s.name}</div>
-                      <div className="text-xs text-[#7E8695]">
+                    <button
+                      type="button"
+                      onClick={() => { setActiveSpaceId(s.id); setShowSpaceSheet(false); }}
+                      className="text-left flex-1 min-w-0"
+                    >
+                      <div className="text-sm font-bold text-[#111315] truncate">{s.name}</div>
+                      <div className="text-xs text-[#7E8695] truncate">
                         {s.space_type === 'couple'
-                          ? `Shared with ${s.partner_name || 'Partner'}`
+                          ? `Shared with ${getSpacePartnerName(s) || 'Partner'}`
                           : s.space_type === 'personal'
                           ? 'Private solo space'
                           : 'Group circle'}
                       </div>
+                    </button>
+                    <div className="flex items-center gap-2 shrink-0 ml-2">
+                      {s.space_type !== 'personal' && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleLeaveSpace(s.id);
+                          }}
+                          disabled={leavingSpaceId === s.id}
+                          className="text-[11px] font-bold text-[#FF3B69] hover:bg-[#FFF0F4] px-2.5 py-1 rounded-full transition-colors active:scale-95"
+                        >
+                          {leavingSpaceId === s.id ? 'Leaving...' : 'Leave'}
+                        </button>
+                      )}
+                      {activeSpaceId === s.id && <Check className="w-5 h-5 text-[#00BA88] stroke-[2.5]" />}
                     </div>
-                    {activeSpaceId === s.id && <Check className="w-5 h-5 text-[#00BA88] stroke-[2.5]" />}
-                  </button>
+                  </div>
                 ))}
               </div>
             )}
@@ -656,12 +769,6 @@ export function TopBar() {
         </div>
       )}
 
-      {/* AUTH MODAL */}
-      <AuthModal
-        isOpen={showAuthModal}
-        onClose={() => setShowAuthModal(false)}
-        initialMode={authMode}
-      />
     </>
   );
 }

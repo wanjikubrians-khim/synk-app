@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { useSynk } from '@/lib/store';
 import { MealPlan } from '@/types';
-import { Utensils, ChefHat, Plus, Trash2, Calendar, ShoppingBag, Clock, Edit3, X } from 'lucide-react';
+import { ChefHat, Plus, Trash2, Calendar, ShoppingBag, Edit3, X } from 'lucide-react';
 import { createWhatsAppShareUrl } from '@/lib/whatsapp';
 import { WhatsAppIcon } from './icons/WhatsAppIcon';
 
@@ -20,16 +20,24 @@ const PRESET_MEAL_TYPES = [
 ];
 
 export function MealPlannerModule() {
-  const { mealPlans, activeSpaceId, spaces, activeSpace, addMealPlan, updateMealPlan, deleteMealPlan, addRestockItem } = useSynk();
+  const {
+    mealPlans,
+    activeSpaceId,
+    spaces,
+    activePartnerName,
+    addMealPlan,
+    updateMealPlan,
+    deleteMealPlan,
+    addRestockItem,
+  } = useSynk();
   const [durationFilter, setDurationFilter] = useState<DurationFilter>('week');
   const [showAddSheet, setShowAddSheet] = useState(false);
-  const [planDate, setPlanDate] = useState('2026-11-29');
+  const [pushedMessage, setPushedMessage] = useState<string | null>(null);
+  const [planDate, setPlanDate] = useState(() => new Date().toLocaleDateString('en-CA'));
   const [mealTypeChoice, setMealTypeChoice] = useState('Dinner');
   const [customMealType, setCustomMealType] = useState('');
   const [title, setTitle] = useState('');
   const [notes, setNotes] = useState('');
-  const [ingredientToPush, setIngredientToPush] = useState('');
-  const [pushedMessage, setPushedMessage] = useState<string | null>(null);
 
   // Edit meal state
   const [editingMeal, setEditingMeal] = useState<MealPlan | null>(null);
@@ -112,23 +120,9 @@ export function MealPlannerModule() {
     setShowAddSheet(false);
   };
 
-  const handlePushToRestock = (meal: MealPlan) => {
-    if (!ingredientToPush) return;
-    addRestockItem({
-      space_id: meal.space_id,
-      name: ingredientToPush,
-      category: 'produce',
-      is_low: true,
-      is_completed: false,
-    });
-    setPushedMessage(`Added "${ingredientToPush}" to restock list`);
-    setIngredientToPush('');
-    setTimeout(() => setPushedMessage(null), 3000);
-  };
-
   const handleShareMealsWhatsApp = () => {
     if (sortedMeals.length === 0) return;
-    const partner = activeSpace?.partner_name ? ` ${activeSpace.partner_name}` : '';
+    const partner = activePartnerName ? ` ${activePartnerName}` : '';
     const text =
       `Hey${partner}! Here is our meal plan for the upcoming days:\n\n` +
       sortedMeals

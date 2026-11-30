@@ -1,4 +1,4 @@
-# Synk — Life, Date Commitment & Availability System
+# Synk: Life, Date Commitment & Availability System
 
 A modern, serene, and engaging life management system designed to protect couple date commitments, balance solo focus routines, sync supermarket restocks in real-time, plan weekly dinners, and curb impulse buys with cooldown timers.
 
@@ -31,15 +31,15 @@ Built mobile-first as an installable Progressive Web App (PWA) for iOS and Andro
   Details confidential · Slot unavailable
   ```
 - Private event titles, notes, and partner details remain completely confidential.
-- Visitors can propose a plan in an open window, sending a pending invite directly to your dashboard.
+- Visitors can propose a plan in an open window through rate-limited `POST /api/book`, sending a pending request directly to your dashboard for one-click approval.
 
-### 3. Authentication & Persistent Sessions
+### 3. Authentication & Cookie-Backed Sessions
 - **Email & WhatsApp Verification**: 6-digit OTP verification via Email or WhatsApp (using Supabase Phone Auth + Twilio WhatsApp).
 - **Smart App Gating**:
   - Brand new visitors see the **Sign Up** screen by default.
   - Returning users who signed out or were inactive see the **Sign In** screen ("Welcome back").
-- **Persistent Sessions**: Once signed in, you stay signed in across browser reloads, device restarts, and tab closures without re-entering credentials.
-- **Inactivity Timeout**: Sessions automatically expire after 14 days of total inactivity for security and privacy.
+- **Server & Proxy Session Refresh**: Authenticated sessions are securely stored in HTTP cookies via `@supabase/ssr` and refreshed transparently by Next.js 16 proxy routing (`src/proxy.ts`).
+- **Onboarding Gate**: Enforces username and initial space setup before allowing access to main modules.
 
 ### 4. Multi-Space Architecture
 - **Solo Space**: Private personal routines, gym sessions, solo meal prep, and personal wishlists.

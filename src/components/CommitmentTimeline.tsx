@@ -4,7 +4,6 @@ import React, { useState } from 'react';
 import { useSynk } from '@/lib/store';
 import { Commitment, ConflictAlert, ReminderOption } from '@/types';
 import { 
-  Lock, 
   Clock, 
   Plus, 
   Trash2, 
@@ -33,18 +32,30 @@ export function CommitmentTimeline() {
   const { 
     commitments, 
     activeSpaceId, 
-    setActiveSpaceId,
+    setActiveSpaceId, 
     activeSpace,
     spaces, 
     addCommitment, 
-    updateCommitment,
+    updateCommitment, 
     deleteCommitment, 
-    toggleCommitmentStatus 
+    toggleCommitmentStatus,
+    activePartnerName
   } = useSynk();
 
+  const getTodayLocal = () => {
+    const d = new Date();
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    return `${yyyy}-${mm}-${dd}`;
+  };
+
   const [viewMode, setViewMode] = useState<'schedule' | 'calendar'>('schedule');
-  const [selectedCalendarDate, setSelectedCalendarDate] = useState<string>('2026-11-29');
-  const [currentMonthDate, setCurrentMonthDate] = useState<Date>(new Date('2026-11-01'));
+  const [selectedCalendarDate, setSelectedCalendarDate] = useState<string>(getTodayLocal);
+  const [currentMonthDate, setCurrentMonthDate] = useState<Date>(() => {
+    const d = new Date();
+    return new Date(d.getFullYear(), d.getMonth(), 1);
+  });
 
   const [showAddSheet, setShowAddSheet] = useState(false);
   const [activeActionCommitment, setActiveActionCommitment] = useState<Commitment | null>(null);
@@ -55,9 +66,9 @@ export function CommitmentTimeline() {
   const [title, setTitle] = useState('');
   const [location, setLocation] = useState('');
   const [notes, setNotes] = useState('');
-  const [startTime, setStartTime] = useState('2026-11-29T19:00');
-  const [endTime, setEndTime] = useState('2026-11-29T21:00');
-  const [category, setCategory] = useState<Commitment['category']>('date');
+  const [startTime, setStartTime] = useState(() => `${getTodayLocal()}T19:00`);
+  const [endTime, setEndTime] = useState(() => `${getTodayLocal()}T21:00`);
+  const [category] = useState<Commitment['category']>('date');
   const [status, setStatus] = useState<Commitment['status']>('locked');
   const [reminder, setReminder] = useState<ReminderOption>('1h');
   const [targetSpaceId, setTargetSpaceId] = useState(activeSpaceId !== 'all' ? activeSpaceId : spaces[0]?.id || '');
@@ -77,13 +88,18 @@ export function CommitmentTimeline() {
 
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const localStartStr = startTime.includes('T') && startTime.split('T')[1].length === 5 ? `${startTime}:00` : startTime;
+    const localEndStr = endTime.includes('T') && endTime.split('T')[1].length === 5 ? `${endTime}:00` : endTime;
+    const localStartDate = new Date(localStartStr);
+    const localEndDate = new Date(localEndStr);
+
     const data: Omit<Commitment, 'id' | 'user_id'> = {
       space_id: targetSpaceId || spaces[0]?.id || '',
       title,
       location,
       notes,
-      start_time: new Date(startTime).toISOString(),
-      end_time: new Date(endTime).toISOString(),
+      start_time: localStartDate.toISOString(),
+      end_time: localEndDate.toISOString(),
       category,
       status,
       visibility: 'space',
@@ -132,7 +148,7 @@ export function CommitmentTimeline() {
   };
 
   const handleShareWhatsApp = (c: Commitment, isReminder = false) => {
-    const text = formatCommitmentWhatsAppMessage(c, activeSpace?.partner_name, isReminder);
+    const text = formatCommitmentWhatsAppMessage(c, activePartnerName, isReminder);
     const url = createWhatsAppShareUrl(text);
     window.open(url, '_blank');
     setActiveActionCommitment(null);
@@ -185,16 +201,27 @@ export function CommitmentTimeline() {
       {sortedCommitments.length > 0 && (
         <div className="relative overflow-hidden bg-white rounded-[32px] p-5 shadow-card border border-black/[0.02]">
           <div className="text-[11px] font-bold uppercase tracking-wider text-[#7E8695] mb-3 flex items-center justify-between">
-            <span>Up Next</span>
-            <span className="text-[#00BA88] font-semibold text-[11px] flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#00BA88] animate-pulse" />
-              Confirmed
-            </span>
+            <span>{sortedCommitments[0].source === 'booking' ? 'Booking Request' : 'Up Next'}</span>
+            {sortedCommitments[0].status === 'pending' ? (
+              <span className="text-[#D97706] font-semibold text-[11px] flex items-center gap-1">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#D97706] animate-pulse" />
+                Pending Approval
+              </span>
+            ) : (
+              <span className="text-[#00BA88] font-semibold text-[11px] flex items-center gap-1">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#00BA88] animate-pulse" />
+                Confirmed
+              </span>
+            )}
           </div>
 
           <div className="flex items-center gap-4">
             {/* Emerald Gradient Calendar Block */}
-            <div className="w-16 h-20 rounded-2xl bg-gradient-to-br from-[#00BA88] to-[#008f68] text-white flex flex-col items-center justify-center shrink-0 shadow-sm">
+            <div className={`w-16 h-20 rounded-2xl flex flex-col items-center justify-center shrink-0 shadow-sm text-white ${
+              sortedCommitments[0].status === 'pending'
+                ? 'bg-gradient-to-br from-[#F59E0B] to-[#D97706]'
+                : 'bg-gradient-to-br from-[#00BA88] to-[#008f68]'
+            }`}>
               <span className="text-[10px] font-bold uppercase tracking-wider opacity-90">
                 {getDateBadge(sortedCommitments[0].start_time).weekday}
               </span>
@@ -211,6 +238,11 @@ export function CommitmentTimeline() {
               <h3 className="text-base font-extrabold text-[#111315] tracking-tight truncate">
                 {sortedCommitments[0].title}
               </h3>
+              {sortedCommitments[0].source === 'booking' && (
+                <div className="text-xs font-bold text-[#D97706] mt-0.5">
+                  Proposed by {sortedCommitments[0].proposer_name || 'Visitor'}
+                </div>
+              )}
               <div className="flex items-center gap-1.5 text-xs text-[#7E8695] mt-1 flex-wrap">
                 <Clock className="w-3.5 h-3.5 text-[#A3AAB8] shrink-0" />
                 <span className="font-semibold text-[#111315]">
@@ -230,19 +262,39 @@ export function CommitmentTimeline() {
                 )}
               </div>
               <div className="mt-2.5 flex items-center gap-2">
-                <button
-                  onClick={() => setActiveActionCommitment(sortedCommitments[0])}
-                  className="px-3.5 py-1.5 rounded-full bg-[#F4F6F8] text-[#111315] text-[11px] font-bold hover:bg-[#EAECEF] active:scale-95 transition-all"
-                >
-                  Manage Plan
-                </button>
-                <button
-                  onClick={() => handleShareWhatsApp(sortedCommitments[0], false)}
-                  className="px-3 py-1.5 rounded-full bg-[#E6F8F3] text-[#111315] text-[11px] font-bold flex items-center gap-1.5 hover:bg-[#d6f6e1] active:scale-95 transition-all shadow-sm"
-                >
-                  <WhatsAppIcon className="w-3.5 h-3.5 text-[#25D366]" />
-                  <span>WhatsApp</span>
-                </button>
+                {sortedCommitments[0].source === 'booking' && sortedCommitments[0].status === 'pending' ? (
+                  <>
+                    <button
+                      onClick={() => updateCommitment(sortedCommitments[0].id, { status: 'locked' })}
+                      className="px-3.5 py-1.5 rounded-full bg-[#00BA88] text-white text-[11px] font-bold hover:bg-[#009b70] active:scale-95 transition-all shadow-sm flex items-center gap-1"
+                    >
+                      <Check className="w-3.5 h-3.5 stroke-[3]" />
+                      <span>Approve</span>
+                    </button>
+                    <button
+                      onClick={() => deleteCommitment(sortedCommitments[0].id)}
+                      className="px-3 py-1.5 rounded-full bg-[#FFF0F4] text-[#FF3B69] text-[11px] font-bold hover:bg-[#ffe2ea] active:scale-95 transition-all"
+                    >
+                      Decline
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      onClick={() => setActiveActionCommitment(sortedCommitments[0])}
+                      className="px-3.5 py-1.5 rounded-full bg-[#F4F6F8] text-[#111315] text-[11px] font-bold hover:bg-[#EAECEF] active:scale-95 transition-all"
+                    >
+                      Manage Plan
+                    </button>
+                    <button
+                      onClick={() => handleShareWhatsApp(sortedCommitments[0], false)}
+                      className="px-3 py-1.5 rounded-full bg-[#E6F8F3] text-[#111315] text-[11px] font-bold flex items-center gap-1.5 hover:bg-[#d6f6e1] active:scale-95 transition-all shadow-sm"
+                    >
+                      <WhatsAppIcon className="w-3.5 h-3.5 text-[#25D366]" />
+                      <span>WhatsApp</span>
+                    </button>
+                  </>
+                )}
               </div>
             </div>
           </div>
@@ -441,6 +493,11 @@ export function CommitmentTimeline() {
                     <h4 className="text-sm font-extrabold text-[#111315] tracking-tight truncate">
                       {c.title}
                     </h4>
+                    {c.source === 'booking' && (
+                      <div className="text-[10px] text-[#D97706] font-bold mt-0.5">
+                        Proposed by {c.proposer_name || 'Visitor'}
+                      </div>
+                    )}
                     <div className="flex items-center gap-2 text-[11px] text-[#7E8695] mt-0.5 flex-wrap">
                       <span className="font-semibold text-[#111315]">{dateBadge.time}</span>
                       {c.location && (
@@ -459,14 +516,33 @@ export function CommitmentTimeline() {
                   </div>
                 </div>
 
-                {/* Right: Single Calm Action Trigger */}
-                <button
-                  onClick={() => setActiveActionCommitment(c)}
-                  className="p-2 rounded-full text-[#A3AAB8] hover:text-[#111315] hover:bg-[#F4F6F8] shrink-0 active:scale-90 transition-transform"
-                  title="Manage plan"
-                >
-                  <MoreHorizontal className="w-4 h-4" />
-                </button>
+                {/* Right: Actions */}
+                {c.source === 'booking' && c.status === 'pending' ? (
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      onClick={() => updateCommitment(c.id, { status: 'locked' })}
+                      className="px-2.5 py-1 rounded-full bg-[#00BA88] text-white text-[11px] font-bold active:scale-95 shadow-sm"
+                      title="Approve booking"
+                    >
+                      Approve
+                    </button>
+                    <button
+                      onClick={() => deleteCommitment(c.id)}
+                      className="px-2 py-1 rounded-full bg-[#FFF0F4] text-[#FF3B69] text-[11px] font-bold active:scale-95"
+                      title="Decline booking"
+                    >
+                      Decline
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    onClick={() => setActiveActionCommitment(c)}
+                    className="p-2 rounded-full text-[#A3AAB8] hover:text-[#111315] hover:bg-[#F4F6F8] shrink-0 active:scale-90 transition-transform"
+                    title="Manage plan"
+                  >
+                    <MoreHorizontal className="w-4 h-4" />
+                  </button>
+                )}
               </div>
             );
           })
@@ -485,6 +561,11 @@ export function CommitmentTimeline() {
               <h3 className="text-base font-extrabold text-[#111315]">
                 {activeActionCommitment.title}
               </h3>
+              {activeActionCommitment.source === 'booking' && (
+                <div className="text-xs font-bold text-[#D97706] mt-0.5">
+                  Booking Request from {activeActionCommitment.proposer_name || 'Visitor'}
+                </div>
+              )}
               <p className="text-xs text-[#7E8695] mt-0.5">
                 {getDateBadge(activeActionCommitment.start_time).weekday}, {getDateBadge(activeActionCommitment.start_time).month} {getDateBadge(activeActionCommitment.start_time).day} at {getDateBadge(activeActionCommitment.start_time).time}
               </p>
@@ -521,6 +602,31 @@ export function CommitmentTimeline() {
             </div>
 
             <div className="space-y-2 pt-1">
+              {activeActionCommitment.source === 'booking' && activeActionCommitment.status === 'pending' && (
+                <div className="grid grid-cols-2 gap-2 pb-1">
+                  <button
+                    onClick={() => {
+                      updateCommitment(activeActionCommitment.id, { status: 'locked' });
+                      setActiveActionCommitment(null);
+                    }}
+                    className="p-3.5 rounded-2xl bg-[#00BA88] text-white font-bold text-xs flex items-center justify-center gap-1.5 active:scale-98 transition-transform shadow-md"
+                  >
+                    <Check className="w-4 h-4 stroke-[3]" />
+                    <span>Approve Booking</span>
+                  </button>
+                  <button
+                    onClick={() => {
+                      deleteCommitment(activeActionCommitment.id);
+                      setActiveActionCommitment(null);
+                    }}
+                    className="p-3.5 rounded-2xl bg-[#FFF0F4] text-[#FF3B69] font-bold text-xs flex items-center justify-center gap-1.5 active:scale-98 transition-transform"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    <span>Decline</span>
+                  </button>
+                </div>
+              )}
+
               <button
                 onClick={() => handleDownloadCalendar(activeActionCommitment)}
                 className="w-full p-3.5 rounded-2xl bg-[#E6F8F3] text-[#00BA88] font-bold text-xs flex items-center justify-between active:scale-98 transition-transform"
@@ -537,7 +643,7 @@ export function CommitmentTimeline() {
                 className="w-full p-3.5 rounded-2xl bg-[#F9FAFB] text-[#111315] font-bold text-xs flex items-center gap-2 hover:bg-[#F4F6F8] active:scale-98 transition-transform"
               >
                 <WhatsAppIcon className="w-4 h-4 text-[#25D366]" />
-                <span>Send WhatsApp Reminder Nudge to Partner</span>
+                <span>Send WhatsApp Reminder Nudge to {activePartnerName || 'Partner'}</span>
               </button>
 
               <button
@@ -545,7 +651,7 @@ export function CommitmentTimeline() {
                 className="w-full p-3.5 rounded-2xl bg-[#F9FAFB] text-[#111315] font-bold text-xs flex items-center gap-2 hover:bg-[#F4F6F8] active:scale-98 transition-transform"
               >
                 <WhatsAppIcon className="w-4 h-4 text-[#25D366]" />
-                <span>Send WhatsApp Invite to Partner</span>
+                <span>Send WhatsApp Invite to {activePartnerName || 'Partner'}</span>
               </button>
 
               <button

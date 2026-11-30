@@ -1,15 +1,12 @@
 'use client';
 
-import React, { useState, useRef } from 'react';
+import React, { useState } from 'react';
 import { RestockItem } from '@/types';
 import { 
   Printer, 
   Download, 
-  Share2, 
   X, 
-  Check, 
-  ShoppingBag,
-  Sparkles
+  Check 
 } from 'lucide-react';
 import { WhatsAppIcon } from './icons/WhatsAppIcon';
 import { createWhatsAppShareUrl, formatRestockWhatsAppMessage } from '@/lib/whatsapp';
@@ -30,6 +27,14 @@ export function RestockReceiptModal({
   const [filterMode, setFilterMode] = useState<'needed' | 'all'>('needed');
   const [downloading, setDownloading] = useState(false);
   const [shareSuccess, setShareSuccess] = useState(false);
+  const receiptNumber = React.useMemo(() => {
+    let hash = 5381;
+    for (let i = 0; i < spaceName.length; i++) hash = ((hash << 5) + hash) + spaceName.charCodeAt(i);
+    for (const item of items) {
+      for (let i = 0; i < item.name.length; i++) hash = ((hash << 5) + hash) + item.name.charCodeAt(i);
+    }
+    return Math.abs((hash % 900000) + 100000).toString();
+  }, [items, spaceName]);
 
   // Filter items based on selected mode
   const displayedItems = filterMode === 'needed'
@@ -37,7 +42,6 @@ export function RestockReceiptModal({
     : items;
 
   const lowCount = items.filter((i) => i.is_low && !i.is_completed).length;
-  const completedCount = items.filter((i) => i.is_completed).length;
 
   const currentDateStr = new Date().toLocaleDateString('en-US', {
     weekday: 'short',
@@ -49,11 +53,6 @@ export function RestockReceiptModal({
     hour: '2-digit',
     minute: '2-digit',
   });
-
-  // Unique pseudo receipt order number
-  const receiptNumber = useRef(
-    Math.floor(100000 + Math.random() * 900000).toString()
-  ).current;
 
   if (!isOpen) return null;
 
@@ -209,7 +208,6 @@ export function RestockReceiptModal({
       // Realistic Thermal Barcode Lines
       currentY += 24 * scale;
       const barcodeX = 50 * scale;
-      const barcodeWidth = width - 100 * scale;
       const barcodeHeight = 36 * scale;
       ctx.fillStyle = '#111315';
 

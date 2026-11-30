@@ -15,7 +15,6 @@ import {
   Smile,
   Meh,
   Frown,
-  Activity,
   Edit3,
   X
 } from 'lucide-react';
@@ -521,6 +520,22 @@ export function RestockModule() {
             </div>
 
             <form onSubmit={handleAddSubmit} className="space-y-3 pt-1">
+              {activeSpaceId === 'all' && (
+                <div>
+                  <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Space</label>
+                  <select
+                    value={targetSpaceId}
+                    onChange={(e) => setTargetSpaceId(e.target.value)}
+                    className="w-full bg-[#F4F6F8] rounded-2xl px-4 py-2.5 text-xs text-[#111315] focus:outline-none"
+                  >
+                    {spaces.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name} ({s.space_type})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <div>
                 <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Item Name</label>
                 <input
