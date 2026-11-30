@@ -27,6 +27,32 @@ import {
   getReminderLabel 
 } from '@/lib/notifications';
 
+const COUPLE_DATE_IDEAS = [
+  { id: 'picnic', title: 'Picnic in the Park', category: 'date' as const, location: 'Park / Green Gardens' },
+  { id: 'movie', title: 'Movie Night', category: 'date' as const, location: 'Cinema / Living Room' },
+  { id: 'dinner', title: 'Dinner Date', category: 'date' as const, location: 'Romantic Restaurant' },
+  { id: 'stargazing', title: 'Stargazing Night', category: 'date' as const, location: 'Scenic Viewpoint' },
+  { id: 'cooking', title: 'Cooking Dinner Together', category: 'date' as const, location: 'Home Kitchen' },
+  { id: 'coffee', title: 'Coffee Walk', category: 'date' as const, location: 'Local Cafe' },
+  { id: 'getaway', title: 'Weekend Getaway', category: 'date' as const, location: 'Resort / Staycation' },
+];
+
+function getPlanTag(c: Commitment): { label: string; type: 'date' | 'movie' | 'picnic' | 'getaway' | 'general' } {
+  const text = `${c.title} ${c.notes || ''} ${c.location || ''}`.toLowerCase();
+  if (text.includes('movie') || text.includes('cinema') || text.includes('film') || text.includes('netflix')) {
+    return { label: 'Movie Night', type: 'movie' };
+  }
+  if (text.includes('picnic') || text.includes('park')) {
+    return { label: 'Picnic', type: 'picnic' };
+  }
+  if (text.includes('getaway') || text.includes('trip') || text.includes('vacation') || text.includes('resort')) {
+    return { label: 'Getaway', type: 'getaway' };
+  }
+  if (c.category === 'date' || text.includes('date') || text.includes('dinner') || text.includes('lunch') || text.includes('stargazing')) {
+    return { label: 'Date Night', type: 'date' };
+  }
+  return { label: 'Plan', type: 'general' };
+}
 
 export function CommitmentTimeline() {
   const { 
@@ -61,6 +87,7 @@ export function CommitmentTimeline() {
   const [activeActionCommitment, setActiveActionCommitment] = useState<Commitment | null>(null);
   const [conflictWarning, setConflictWarning] = useState<ConflictAlert | null>(null);
   const [pendingCommitment, setPendingCommitment] = useState<Omit<Commitment, 'id' | 'user_id'> | null>(null);
+  const [planFilter, setPlanFilter] = useState<'all' | 'date' | 'movie' | 'picnic' | 'getaway'>('all');
 
   // Form fields
   const [title, setTitle] = useState('');
@@ -68,7 +95,7 @@ export function CommitmentTimeline() {
   const [notes, setNotes] = useState('');
   const [startTime, setStartTime] = useState(() => `${getTodayLocal()}T19:00`);
   const [endTime, setEndTime] = useState(() => `${getTodayLocal()}T21:00`);
-  const [category] = useState<Commitment['category']>('date');
+  const [category, setCategory] = useState<Commitment['category']>('date');
   const [status, setStatus] = useState<Commitment['status']>('locked');
   const [reminder, setReminder] = useState<ReminderOption>('1h');
 
@@ -82,8 +109,10 @@ export function CommitmentTimeline() {
   }
 
   const filteredCommitments = commitments.filter((c) => {
-    if (activeSpaceId === 'all') return true;
-    return c.space_id === activeSpaceId;
+    if (activeSpaceId !== 'all' && c.space_id !== activeSpaceId) return false;
+    if (planFilter === 'all') return true;
+    const tag = getPlanTag(c);
+    return tag.type === planFilter;
   });
 
   const displayedCommitments = viewMode === 'calendar'
@@ -261,9 +290,16 @@ export function CommitmentTimeline() {
 
             {/* Details */}
             <div className="flex-1 min-w-0">
-              <h3 className="text-base font-extrabold text-[#111315] tracking-tight truncate">
-                {sortedCommitments[0].title}
-              </h3>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="text-base font-extrabold text-[#111315] tracking-tight truncate">
+                  {sortedCommitments[0].title}
+                </h3>
+                {getPlanTag(sortedCommitments[0]).type !== 'general' && (
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FFF0F4] text-[#FF3B69] shrink-0">
+                    {getPlanTag(sortedCommitments[0]).label}
+                  </span>
+                )}
+              </div>
               {sortedCommitments[0].source === 'booking' && (
                 <div className="text-xs font-bold text-[#D97706] mt-0.5">
                   Proposed by {sortedCommitments[0].proposer_name || 'Visitor'}
@@ -374,6 +410,61 @@ export function CommitmentTimeline() {
           </button>
         </div>
       </div>
+
+      {/* Date Inspiration & Quick Lock for Couples */}
+      {activeSpace?.space_type === 'couple' && (
+        <div className="bg-[#FFF8F2] border border-[#FFE6D5] rounded-[24px] p-3.5 space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-[#111315]">
+              Date Ideas for {activePartnerName || 'You Two'}
+            </span>
+            <span className="text-[10px] text-[#A3AAB8] font-semibold">Tap to schedule</span>
+          </div>
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+            {COUPLE_DATE_IDEAS.map((idea) => (
+              <button
+                key={idea.id}
+                type="button"
+                onClick={() => {
+                  setTitle(idea.title);
+                  setLocation(idea.location);
+                  setCategory(idea.category as Commitment['category']);
+                  setStatus('locked');
+                  setShowAddSheet(true);
+                }}
+                className="px-3 py-1.5 rounded-full bg-white text-[#111315] border border-black/[0.04] text-[11px] font-bold shadow-xs whitespace-nowrap active:scale-95 transition-all hover:bg-[#181A1D] hover:text-white"
+              >
+                {idea.title}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Plan Category Filter Pills (Date, Movie, Picnic, etc.) */}
+      {(activeSpace?.space_type === 'couple' || spaces.some((s) => s.space_type === 'couple')) && (
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+          {[
+            { id: 'all', label: 'All Plans' },
+            { id: 'date', label: 'Date Nights' },
+            { id: 'movie', label: 'Movies' },
+            { id: 'picnic', label: 'Picnics' },
+            { id: 'getaway', label: 'Getaways' },
+          ].map((pill) => (
+            <button
+              key={pill.id}
+              onClick={() => setPlanFilter(pill.id as typeof planFilter)}
+              className={`px-3 py-1.5 rounded-full text-xs font-bold shrink-0 transition-all ${
+                planFilter === pill.id
+                  ? 'bg-[#181A1D] text-white shadow-sm'
+                  : 'bg-white text-[#7E8695] hover:text-[#111315] border border-black/[0.04]'
+              }`}
+            >
+              {pill.label}
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* CALENDAR VIEW */}
       {viewMode === 'calendar' && (
@@ -519,10 +610,15 @@ export function CommitmentTimeline() {
 
                   {/* Details */}
                   <div className="min-w-0">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <h4 className="text-sm font-extrabold text-[#111315] tracking-tight truncate">
                         {c.title}
                       </h4>
+                      {getPlanTag(c).type !== 'general' && (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FFF0F4] text-[#FF3B69] shrink-0">
+                          {getPlanTag(c).label}
+                        </span>
+                      )}
                       {activeSpaceId === 'all' && (
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#F4F6F8] text-[#7E8695] shrink-0">
                           {spaces.find((s) => s.id === c.space_id)?.name || 'Space'}
@@ -587,10 +683,10 @@ export function CommitmentTimeline() {
 
       {/* COMMITMENT ACTION SHEET (Decluttered from every card) */}
       {activeActionCommitment && (
-        <div className="fixed inset-0 z-[70] bg-black/50 backdrop-blur-sm flex flex-col justify-end p-4 pb-12">
+        <div className="fixed inset-0 z-[70] bg-black/50 backdrop-blur-sm flex flex-col justify-end p-3 sm:p-4 pb-4 sm:pb-12 overflow-y-auto">
           <div className="absolute inset-0" onClick={() => setActiveActionCommitment(null)} />
 
-          <div className="relative bg-white rounded-[32px] p-6 max-w-md w-full mx-auto shadow-2xl space-y-4">
+          <div className="relative bg-white rounded-[32px] p-5 sm:p-6 max-w-md w-full mx-auto shadow-2xl space-y-4 max-h-[85dvh] overflow-y-auto overscroll-contain my-auto sm:my-0">
             <div className="w-12 h-1.5 rounded-full bg-[#EAECEF] mx-auto -mt-2 mb-2" />
 
             <div>
@@ -728,8 +824,8 @@ export function CommitmentTimeline() {
 
       {/* CLASH ALERT SHEET */}
       {conflictWarning && (
-        <div className="fixed inset-0 z-[70] bg-black/50 backdrop-blur-sm flex flex-col justify-end p-4 pb-12">
-          <div className="bg-white rounded-[32px] p-6 shadow-2xl max-w-md w-full mx-auto space-y-4 border border-black/[0.04]">
+        <div className="fixed inset-0 z-[70] bg-black/50 backdrop-blur-sm flex flex-col justify-end p-3 sm:p-4 pb-4 sm:pb-12 overflow-y-auto">
+          <div className="relative bg-white rounded-[32px] p-5 sm:p-6 shadow-2xl max-w-md w-full mx-auto space-y-4 border border-black/[0.04] max-h-[85dvh] overflow-y-auto overscroll-contain my-auto sm:my-0">
             <div className="flex items-center gap-3">
               <div className="w-12 h-12 rounded-2xl bg-[#FFF0F4] flex items-center justify-center text-[#FF3B69] shrink-0">
                 <AlertCircle className="w-6 h-6 stroke-[2.5]" />
@@ -767,10 +863,10 @@ export function CommitmentTimeline() {
 
       {/* ADD COMMITMENT SHEET */}
       {showAddSheet && (
-        <div className="fixed inset-0 z-[70] bg-black/50 backdrop-blur-sm flex flex-col justify-end p-4 pb-10">
+        <div className="fixed inset-0 z-[70] bg-black/50 backdrop-blur-sm flex flex-col justify-end p-3 sm:p-4 pb-4 sm:pb-10 overflow-y-auto">
           <div className="absolute inset-0" onClick={() => setShowAddSheet(false)} />
 
-          <div className="relative bg-white rounded-[32px] p-6 max-w-md w-full mx-auto shadow-2xl space-y-4">
+          <div className="relative bg-white rounded-[32px] p-5 sm:p-6 max-w-md w-full mx-auto shadow-2xl space-y-4 max-h-[85dvh] overflow-y-auto overscroll-contain my-auto sm:my-0">
             <div className="w-12 h-1.5 rounded-full bg-[#EAECEF] mx-auto -mt-2 mb-2" />
 
             <div className="flex items-center justify-between">
@@ -801,6 +897,30 @@ export function CommitmentTimeline() {
                       </option>
                     ))}
                   </select>
+                </div>
+              )}
+
+              {(activeSpace?.space_type === 'couple' || spaces.find((s) => s.id === (activeSpaceId !== 'all' ? activeSpaceId : targetSpaceId))?.space_type === 'couple') && (
+                <div>
+                  <label className="block text-[11px] font-bold text-[#7E8695] mb-1.5">
+                    Couple Date Inspiration
+                  </label>
+                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
+                    {COUPLE_DATE_IDEAS.map((idea) => (
+                      <button
+                        key={idea.id}
+                        type="button"
+                        onClick={() => {
+                          setTitle(idea.title);
+                          setLocation(idea.location);
+                          setCategory(idea.category);
+                        }}
+                        className="px-2.5 py-1 rounded-full bg-[#F4F6F8] hover:bg-[#EAECEF] text-[#111315] text-[11px] font-bold whitespace-nowrap active:scale-95 transition-all"
+                      >
+                        {idea.title}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               )}
 

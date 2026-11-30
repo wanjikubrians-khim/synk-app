@@ -3,10 +3,10 @@
 import React, { useState } from 'react';
 import { useSynk } from '@/lib/store';
 import { WishlistItem, GoalFrequency } from '@/types';
-import { PiggyBank, Plus, CheckCircle2, ExternalLink, Calendar, Edit3, Trash2, X, DollarSign } from 'lucide-react';
+import { PiggyBank, Plus, CheckCircle2, ExternalLink, Calendar, Edit3, Trash2, X } from 'lucide-react';
 
 const FREQUENCY_OPTIONS: { key: GoalFrequency; label: string; desc: string }[] = [
-  { key: 'monthly', label: 'Monthly Goal', desc: 'Saved or spent every month' },
+  { key: 'monthly', label: 'Monthly Goal', desc: 'Saved or spent each month' },
   { key: 'weekly', label: 'Weekly Goal', desc: 'Saved or budgeted each week' },
   { key: 'date', label: 'By Target Date', desc: 'A specific target deadline' },
   { key: 'general', label: 'General Savings', desc: 'Open goal without a deadline' },
@@ -18,20 +18,54 @@ function sanitizeDateOnly(val?: string): string | undefined {
   return match ? match[1] : undefined;
 }
 
+function getCurrentYearMonth(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function getEndOfMonthDate(yearMonth: string): string {
+  const parts = yearMonth.split('-');
+  const y = parseInt(parts[0], 10);
+  const m = parseInt(parts[1], 10);
+  const lastDay = new Date(y, m, 0).getDate();
+  return `${parts[0]}-${String(m).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+}
+
 export function WishlistFinancesModule() {
   const { wishlistItems, activeSpaceId, spaces, addWishlistItem, updateWishlistItem, deleteWishlistItem, contributeToWishlist } = useSynk();
   
+  const [currency, setCurrency] = useState<string>(() => {
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem('synk_currency_pref') || 'KSh';
+    }
+    return 'KSh';
+  });
+
+  const handleCurrencyChange = (newCurr: string) => {
+    setCurrency(newCurr);
+    try {
+      localStorage.setItem('synk_currency_pref', newCurr);
+    } catch {}
+  };
+
+  const formatMoney = (amount: number, curr = currency) => {
+    return `${curr} ${Math.round(amount || 0).toLocaleString()}`;
+  };
+
   const [selectedFilter, setSelectedFilter] = useState<'all' | GoalFrequency>('all');
   const [showAddSheet, setShowAddSheet] = useState(false);
   const [pickerSpaceId, setPickerSpaceId] = useState('');
   const [addError, setAddError] = useState<string | null>(null);
   const [activeItem, setActiveItem] = useState<WishlistItem | null>(null);
   const [isEditingActive, setIsEditingActive] = useState(false);
+  const [quickAmounts, setQuickAmounts] = useState<Record<string, string>>({});
 
   // Form states (Add)
   const [title, setTitle] = useState('');
   const [targetAmount, setTargetAmount] = useState('100');
   const [frequency, setFrequency] = useState<GoalFrequency>('monthly');
+  const [targetMonth, setTargetMonth] = useState(getCurrentYearMonth);
+  const [isRecurringMonthly, setIsRecurringMonthly] = useState(false);
   const [targetDate, setTargetDate] = useState('');
   const [url, setUrl] = useState('');
 
@@ -40,6 +74,8 @@ export function WishlistFinancesModule() {
   const [editTargetAmount, setEditTargetAmount] = useState('100');
   const [editCurrentAmount, setEditCurrentAmount] = useState('0');
   const [editFrequency, setEditFrequency] = useState<GoalFrequency>('monthly');
+  const [editTargetMonth, setEditTargetMonth] = useState(getCurrentYearMonth);
+  const [editIsRecurringMonthly, setEditIsRecurringMonthly] = useState(false);
   const [editTargetDate, setEditTargetDate] = useState('');
   const [editUrl, setEditUrl] = useState('');
   const [customAddAmount, setCustomAddAmount] = useState('');
@@ -64,7 +100,20 @@ export function WishlistFinancesModule() {
     setEditTitle(item.title);
     setEditTargetAmount(String(item.target_amount));
     setEditCurrentAmount(String(item.current_amount));
-    setEditFrequency(item.frequency || (item.target_date ? 'date' : 'monthly'));
+    const itemFreq = item.frequency || (item.target_date ? 'date' : 'monthly');
+    setEditFrequency(itemFreq);
+    if (itemFreq === 'monthly') {
+      if (item.target_date) {
+        setEditTargetMonth(item.target_date.substring(0, 7));
+        setEditIsRecurringMonthly(false);
+      } else {
+        setEditTargetMonth(getCurrentYearMonth());
+        setEditIsRecurringMonthly(true);
+      }
+    } else {
+      setEditTargetMonth(getCurrentYearMonth());
+      setEditIsRecurringMonthly(false);
+    }
     setEditTargetDate(item.target_date || (item.cooling_until ? item.cooling_until.split('T')[0] : ''));
     setEditUrl(item.url || '');
     setCustomAddAmount('');
@@ -80,7 +129,12 @@ export function WishlistFinancesModule() {
       return;
     }
 
-    const sanitizedDate = frequency === 'date' ? sanitizeDateOnly(targetDate) : undefined;
+    let sanitizedDate: string | undefined;
+    if (frequency === 'date') {
+      sanitizedDate = sanitizeDateOnly(targetDate);
+    } else if (frequency === 'monthly') {
+      sanitizedDate = isRecurringMonthly ? undefined : getEndOfMonthDate(targetMonth);
+    }
 
     const res = addWishlistItem({
       space_id: effectiveSpaceId,
@@ -103,6 +157,8 @@ export function WishlistFinancesModule() {
     setTitle('');
     setTargetAmount('100');
     setFrequency('monthly');
+    setTargetMonth(getCurrentYearMonth());
+    setIsRecurringMonthly(false);
     setTargetDate('');
     setUrl('');
     setPickerSpaceId('');
@@ -116,7 +172,13 @@ export function WishlistFinancesModule() {
 
     const targetVal = Math.max(0, parseFloat(editTargetAmount) || 0);
     const currentVal = Math.max(0, parseFloat(editCurrentAmount) || 0);
-    const sanitizedDate = editFrequency === 'date' ? sanitizeDateOnly(editTargetDate) : undefined;
+
+    let sanitizedDate: string | undefined;
+    if (editFrequency === 'date') {
+      sanitizedDate = sanitizeDateOnly(editTargetDate);
+    } else if (editFrequency === 'monthly') {
+      sanitizedDate = editIsRecurringMonthly ? undefined : getEndOfMonthDate(editTargetMonth);
+    }
 
     updateWishlistItem(activeItem.id, {
       title: editTitle.trim(),
@@ -170,7 +232,19 @@ export function WishlistFinancesModule() {
   const getFrequencyBadge = (item: WishlistItem) => {
     const freq = item.frequency || (item.target_date ? 'date' : 'monthly');
     if (freq === 'weekly') return 'Weekly Goal';
-    if (freq === 'monthly') return 'Monthly Goal';
+    if (freq === 'monthly') {
+      if (item.target_date) {
+        const parts = item.target_date.split('-');
+        if (parts.length >= 2) {
+          const y = parseInt(parts[0], 10);
+          const m = parseInt(parts[1], 10);
+          const dateObj = new Date(y, m - 1, 1);
+          const label = dateObj.toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+          return `${label} Goal`;
+        }
+      }
+      return 'Recurring Monthly';
+    }
     if (freq === 'date' && (item.target_date || item.cooling_until)) {
       const d = item.target_date || item.cooling_until?.split('T')[0];
       return `Target: ${d}`;
@@ -191,14 +265,29 @@ export function WishlistFinancesModule() {
           </p>
         </div>
 
-        <button
-          onClick={handleOpenAddSheet}
-          disabled={spaces.length === 0}
-          className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#181A1D] text-white text-xs font-bold shadow-soft active:scale-95 transition-transform disabled:opacity-50 disabled:pointer-events-none"
-        >
-          <Plus className="w-3.5 h-3.5 stroke-[3]" />
-          <span>New Goal</span>
-        </button>
+        <div className="flex items-center gap-2">
+          {/* Currency Selector */}
+          <select
+            value={currency}
+            onChange={(e) => handleCurrencyChange(e.target.value)}
+            className="bg-white border border-black/[0.08] text-[#111315] text-[11px] font-bold rounded-full px-2.5 py-1.5 focus:outline-none shadow-xs cursor-pointer"
+            title="Currency"
+          >
+            <option value="KSh">KSh</option>
+            <option value="$">$</option>
+            <option value="€">€</option>
+            <option value="£">£</option>
+          </select>
+
+          <button
+            onClick={handleOpenAddSheet}
+            disabled={spaces.length === 0}
+            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#181A1D] text-white text-xs font-bold shadow-soft active:scale-95 transition-transform disabled:opacity-50 disabled:pointer-events-none"
+          >
+            <Plus className="w-3.5 h-3.5 stroke-[3]" />
+            <span>New Goal</span>
+          </button>
+        </div>
       </div>
 
       {/* Frequency Filter Pills */}
@@ -312,9 +401,9 @@ export function WishlistFinancesModule() {
                       {item.title}
                     </h3>
                     <div className="text-xs text-[#7E8695] mt-0.5">
-                      <span className="font-bold text-[#111315]">${item.current_amount}</span> saved of ${item.target_amount}
+                      <span className="font-bold text-[#111315]">{formatMoney(item.current_amount)}</span> saved of {formatMoney(item.target_amount)}
                       {!item.is_purchased && remaining > 0 && (
-                        <span className="text-[#A3AAB8]"> (${remaining} to go)</span>
+                        <span className="text-[#A3AAB8]"> ({formatMoney(remaining)} to go)</span>
                       )}
                     </div>
                   </div>
@@ -336,40 +425,55 @@ export function WishlistFinancesModule() {
                   />
                 </div>
 
-                {/* Quick Contribute & Click Hint */}
+                {/* Quick Contribute & Spacebox */}
                 <div 
-                  className="flex items-center justify-between pt-1 border-t border-[#F4F6F8]"
+                  className="flex items-center justify-between pt-2 border-t border-[#F4F6F8] gap-2"
                   onClick={(e) => e.stopPropagation()}
                 >
-                  <span className="text-[11px] font-medium text-[#7E8695]">Quick add:</span>
-                  <div className="flex items-center gap-1.5">
+                  <span className="text-[11px] font-medium text-[#7E8695] shrink-0">Quick adjust:</span>
+                  <div className="flex items-center gap-1.5 shrink-0">
                     {!item.is_purchased && (
-                      <>
+                      <div className="flex items-center bg-[#F4F6F8] rounded-full p-0.5 border border-black/[0.04]">
                         <button
-                          onClick={() => contributeToWishlist(item.id, 10)}
-                          className="px-2.5 py-1 rounded-full bg-[#F4F6F8] text-[#111315] text-[11px] font-bold active:scale-95 transition-transform"
+                          type="button"
+                          onClick={() => {
+                            const step = parseFloat(quickAmounts[item.id] || '100') || 0;
+                            if (step > 0) contributeToWishlist(item.id, -step);
+                          }}
+                          className="w-7 h-7 rounded-full bg-white text-[#111315] hover:bg-[#EAECEF] flex items-center justify-center text-xs font-black shadow-xs active:scale-90 transition-transform"
+                          title="Subtract amount"
                         >
-                          +$10
+                          -
                         </button>
+                        <div className="flex items-center px-1.5">
+                          <span className="text-[10px] font-bold text-[#7E8695] mr-0.5">{currency}</span>
+                          <input
+                            type="number"
+                            min="1"
+                            value={quickAmounts[item.id] ?? '100'}
+                            onChange={(e) => setQuickAmounts((prev) => ({ ...prev, [item.id]: e.target.value }))}
+                            className="w-14 bg-transparent text-center text-xs font-bold text-[#111315] focus:outline-none py-0.5"
+                            title="Quick adjustment amount"
+                          />
+                        </div>
                         <button
-                          onClick={() => contributeToWishlist(item.id, 25)}
-                          className="px-2.5 py-1 rounded-full bg-[#F4F6F8] text-[#111315] text-[11px] font-bold active:scale-95 transition-transform"
+                          type="button"
+                          onClick={() => {
+                            const step = parseFloat(quickAmounts[item.id] || '100') || 0;
+                            if (step > 0) contributeToWishlist(item.id, step);
+                          }}
+                          className="w-7 h-7 rounded-full bg-[#00BA88] text-white hover:bg-[#009b70] flex items-center justify-center text-xs font-black shadow-xs active:scale-90 transition-transform"
+                          title="Add amount"
                         >
-                          +$25
+                          +
                         </button>
-                        <button
-                          onClick={() => contributeToWishlist(item.id, 50)}
-                          className="px-2.5 py-1 rounded-full bg-[#F4F6F8] text-[#111315] text-[11px] font-bold active:scale-95 transition-transform"
-                        >
-                          +$50
-                        </button>
-                      </>
+                      </div>
                     )}
                     <button
                       onClick={() => handleOpenCard(item)}
-                      className="px-2.5 py-1 rounded-full bg-[#181A1D] text-white text-[11px] font-bold active:scale-95 transition-transform ml-1"
+                      className="px-2.5 py-1.5 rounded-full bg-[#181A1D] text-white text-[11px] font-bold active:scale-95 transition-transform ml-1"
                     >
-                      View & Edit
+                      Details
                     </button>
                   </div>
                 </div>
@@ -381,10 +485,10 @@ export function WishlistFinancesModule() {
 
       {/* CARD DETAILS & EDIT MODAL */}
       {activeItem && (
-        <div className="fixed inset-0 z-[70] bg-black/40 backdrop-blur-sm flex flex-col justify-end p-4 pb-12">
+        <div className="fixed inset-0 z-[70] bg-black/40 backdrop-blur-sm flex flex-col justify-end p-3 sm:p-4 pb-4 sm:pb-12 overflow-y-auto">
           <div className="absolute inset-0" onClick={() => setActiveItem(null)} />
 
-          <div className="relative bg-white rounded-[32px] p-6 max-w-md w-full mx-auto shadow-2xl space-y-4 max-h-[85vh] overflow-y-auto">
+          <div className="relative bg-white rounded-[32px] p-5 sm:p-6 max-w-md w-full mx-auto shadow-2xl space-y-4 max-h-[85dvh] overflow-y-auto overscroll-contain my-auto sm:my-0">
             <div className="w-12 h-1.5 rounded-full bg-[#EAECEF] mx-auto -mt-2 mb-2" />
 
             <div className="flex items-center justify-between">
@@ -424,13 +528,13 @@ export function WishlistFinancesModule() {
                   <div className="flex items-center justify-between">
                     <span className="text-xs text-[#7E8695]">Current Balance</span>
                     <span className="text-sm font-extrabold text-[#111315]">
-                      ${activeItem.current_amount}
+                      {formatMoney(activeItem.current_amount)}
                     </span>
                   </div>
                   <div className="flex items-center justify-between">
                     <span className="text-xs text-[#7E8695]">Target Amount</span>
                     <span className="text-sm font-bold text-[#111315]">
-                      ${activeItem.target_amount}
+                      {formatMoney(activeItem.target_amount)}
                     </span>
                   </div>
                   <div className="w-full h-2 rounded-full bg-[#EAECEF] overflow-hidden mt-1">
@@ -451,13 +555,15 @@ export function WishlistFinancesModule() {
                 {/* Add Custom Money Form */}
                 <form onSubmit={handleAddCustomMoney} className="flex gap-2">
                   <div className="relative flex-1">
-                    <DollarSign className="w-4 h-4 text-[#7E8695] absolute left-3 top-1/2 -translate-y-1/2" />
+                    <span className="text-xs font-bold text-[#7E8695] absolute left-3 top-1/2 -translate-y-1/2">
+                      {currency}
+                    </span>
                     <input
                       type="number"
                       placeholder="Add amount..."
                       value={customAddAmount}
                       onChange={(e) => setCustomAddAmount(e.target.value)}
-                      className="w-full bg-[#F4F6F8] rounded-2xl pl-8 pr-3 py-2.5 text-xs text-[#111315] focus:outline-none"
+                      className="w-full bg-[#F4F6F8] rounded-2xl pl-11 pr-3 py-2.5 text-xs text-[#111315] focus:outline-none"
                     />
                   </div>
                   <button
@@ -516,7 +622,7 @@ export function WishlistFinancesModule() {
 
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Target Budget ($)</label>
+                    <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Target Budget ({currency})</label>
                     <input
                       type="number"
                       value={editTargetAmount}
@@ -526,7 +632,7 @@ export function WishlistFinancesModule() {
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Current Saved ($)</label>
+                    <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Current Saved ({currency})</label>
                     <input
                       type="number"
                       value={editCurrentAmount}
@@ -556,6 +662,35 @@ export function WishlistFinancesModule() {
                     ))}
                   </div>
                 </div>
+
+                {editFrequency === 'monthly' && (
+                  <div className="space-y-2 bg-[#F9FAFB] p-3 rounded-2xl border border-[#EAECEF]">
+                    <div className="flex items-center justify-between">
+                      <label className="text-[11px] font-bold text-[#111315]">Designated Month</label>
+                      <label className="flex items-center gap-1.5 text-[11px] text-[#7E8695] font-semibold cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={editIsRecurringMonthly}
+                          onChange={(e) => setEditIsRecurringMonthly(e.target.checked)}
+                          className="rounded border-[#EAECEF] text-[#00BA88] focus:ring-0"
+                        />
+                        <span>Recurring every month</span>
+                      </label>
+                    </div>
+                    {!editIsRecurringMonthly && (
+                      <div className="relative">
+                        <Calendar className="w-4 h-4 text-[#7E8695] absolute left-3 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="month"
+                          value={editTargetMonth}
+                          onChange={(e) => setEditTargetMonth(e.target.value)}
+                          className="w-full bg-white rounded-xl pl-9 pr-4 py-2 text-xs font-semibold text-[#111315] border border-black/[0.06] focus:outline-none"
+                          required={!editIsRecurringMonthly}
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {editFrequency === 'date' && (
                   <div>
@@ -602,10 +737,10 @@ export function WishlistFinancesModule() {
 
       {/* CREATE NEW GOAL SHEET */}
       {showAddSheet && (
-        <div className="fixed inset-0 z-[70] bg-black/40 backdrop-blur-sm flex flex-col justify-end p-4 pb-12">
+        <div className="fixed inset-0 z-[70] bg-black/40 backdrop-blur-sm flex flex-col justify-end p-3 sm:p-4 pb-4 sm:pb-12 overflow-y-auto">
           <div className="absolute inset-0" onClick={() => setShowAddSheet(false)} />
 
-          <div className="relative bg-white rounded-[32px] p-6 max-w-md w-full mx-auto shadow-2xl space-y-4 max-h-[85vh] overflow-y-auto">
+          <div className="relative bg-white rounded-[32px] p-5 sm:p-6 max-w-md w-full mx-auto shadow-2xl space-y-4 max-h-[85dvh] overflow-y-auto overscroll-contain my-auto sm:my-0">
             <div className="w-12 h-1.5 rounded-full bg-[#EAECEF] mx-auto -mt-2 mb-2" />
 
             <div className="flex items-center justify-between">
@@ -660,7 +795,7 @@ export function WishlistFinancesModule() {
               </div>
 
               <div>
-                <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Target Budget ($)</label>
+                <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Target Budget ({currency})</label>
                 <input
                   type="number"
                   placeholder="e.g. 200"
@@ -691,6 +826,35 @@ export function WishlistFinancesModule() {
                   ))}
                 </div>
               </div>
+
+              {frequency === 'monthly' && (
+                <div className="space-y-2 bg-[#F9FAFB] p-3 rounded-2xl border border-[#EAECEF]">
+                  <div className="flex items-center justify-between">
+                    <label className="text-[11px] font-bold text-[#111315]">Designated Month</label>
+                    <label className="flex items-center gap-1.5 text-[11px] text-[#7E8695] font-semibold cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={isRecurringMonthly}
+                        onChange={(e) => setIsRecurringMonthly(e.target.checked)}
+                        className="rounded border-[#EAECEF] text-[#00BA88] focus:ring-0"
+                      />
+                      <span>Recurring every month</span>
+                    </label>
+                  </div>
+                  {!isRecurringMonthly && (
+                    <div className="relative">
+                      <Calendar className="w-4 h-4 text-[#7E8695] absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="month"
+                        value={targetMonth}
+                        onChange={(e) => setTargetMonth(e.target.value)}
+                        className="w-full bg-white rounded-xl pl-9 pr-4 py-2 text-xs font-semibold text-[#111315] border border-black/[0.06] focus:outline-none"
+                        required={!isRecurringMonthly}
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
 
               {frequency === 'date' && (
                 <div>

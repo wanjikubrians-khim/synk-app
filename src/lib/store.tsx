@@ -940,9 +940,9 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
 
   const contributeToWishlist = (id: string, amount: number) => {
     const item = wishlistItems.find((i) => i.id === id);
-    if (!item || !(amount > 0)) return;
-    const nextAmount = Math.min(item.current_amount + amount, item.target_amount);
-    updateWishlistItem(id, { current_amount: nextAmount, is_purchased: nextAmount >= item.target_amount });
+    if (!item || !amount) return;
+    const nextAmount = Math.max(0, Math.min(item.current_amount + amount, item.target_amount));
+    updateWishlistItem(id, { current_amount: nextAmount, is_purchased: item.target_amount > 0 && nextAmount >= item.target_amount });
   };
 
   // ------------------------------------------------------------------
