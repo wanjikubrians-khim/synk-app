@@ -3,13 +3,14 @@ import { createClient } from '@supabase/supabase-js';
 
 export async function POST(req: NextRequest) {
   try {
-    const { username, spaceId } = await req.json();
+    const { username, identifier, spaceId } = await req.json();
+    const targetInput = (identifier || username || '').trim();
 
-    if (!username || !spaceId) {
-      return NextResponse.json({ error: 'Username and spaceId are required' }, { status: 400 });
+    if (!targetInput || !spaceId) {
+      return NextResponse.json({ error: 'Username or email and spaceId are required' }, { status: 400 });
     }
 
-    const cleanUsername = username.trim().replace(/^@/, '');
+    const cleanInput = targetInput.replace(/^@/, '');
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
@@ -21,15 +22,68 @@ export async function POST(req: NextRequest) {
       auth: { persistSession: false },
     });
 
-    // 1. Find user by username (case-insensitive)
-    const { data: targetUser, error: findError } = await supabase
+    let targetUser: { id: string; username: string; full_name: string | null } | null = null;
+
+    // 1. First, search profiles by username
+    const { data: profileByUsername } = await supabase
       .from('profiles')
       .select('id, username, full_name')
-      .ilike('username', cleanUsername)
+      .ilike('username', cleanInput)
       .maybeSingle();
 
-    if (findError || !targetUser) {
-      return NextResponse.json({ error: `User "@${cleanUsername}" was not found. Please double-check their username.` }, { status: 404 });
+    if (profileByUsername) {
+      targetUser = profileByUsername;
+    } else {
+      // 2. Try finding by email or username in auth.admin.listUsers()
+      try {
+        const { data: authData } = await supabase.auth.admin.listUsers();
+        const foundAuth = authData?.users?.find(
+          (u) =>
+            u.email?.toLowerCase() === cleanInput.toLowerCase() ||
+            (cleanInput.includes('@') && u.email?.toLowerCase().includes(cleanInput.toLowerCase())) ||
+            (u.user_metadata?.username && String(u.user_metadata.username).toLowerCase() === cleanInput.toLowerCase())
+        );
+
+        if (foundAuth) {
+          // Check if profile exists for foundAuth.id
+          const { data: p } = await supabase
+            .from('profiles')
+            .select('id, username, full_name')
+            .eq('id', foundAuth.id)
+            .maybeSingle();
+
+          if (p) {
+            targetUser = p;
+          } else {
+            const generatedUsername = (foundAuth.user_metadata?.username as string) ||
+              foundAuth.email?.split('@')[0].toLowerCase().replace(/[^a-z0-9_-]/g, '') ||
+              'user';
+            const fallbackName = (foundAuth.user_metadata?.full_name as string) || generatedUsername;
+
+            const { data: newProfile } = await supabase
+              .from('profiles')
+              .insert({
+                id: foundAuth.id,
+                username: generatedUsername,
+                full_name: fallbackName,
+              })
+              .select('id, username, full_name')
+              .maybeSingle();
+
+            targetUser = newProfile || { id: foundAuth.id, username: generatedUsername, full_name: fallbackName };
+          }
+        }
+      } catch (authErr) {
+        console.error('Error querying auth users for invite:', authErr);
+      }
+    }
+
+    if (!targetUser) {
+      return NextResponse.json({ 
+        error: cleanInput.includes('@')
+          ? `No account found with email "${cleanInput}". Please ensure they have created an account first.`
+          : `That username does not exist. Try searching by their email address to connect easily.`
+      }, { status: 404 });
     }
 
     // 2. Check if user is already a member

@@ -49,7 +49,7 @@ export function TopBar() {
   // Username Invite state
   const [searchUsername, setSearchUsername] = useState('');
   const [isSearchingUser, setIsSearchingUser] = useState(false);
-  const [userSearchResults, setUserSearchResults] = useState<{ id: string; username: string; full_name: string | null }[]>([]);
+  const [userSearchResults, setUserSearchResults] = useState<{ id: string; username: string; full_name: string | null; email?: string }[]>([]);
   const [inviteStatusMessage, setInviteStatusMessage] = useState<{ text: string; isError?: boolean } | null>(null);
 
   // Profile Edit fields
@@ -460,7 +460,7 @@ export function TopBar() {
                     Invite to &ldquo;{activeSpace?.name || 'Personal Space'}&rdquo;
                   </div>
                   <div className="text-[11px] text-[#7E8695]">
-                    Enter their username. They can accept the request inside their app.
+                    Enter their username or email. They can accept the request inside their app.
                   </div>
                 </div>
 
@@ -468,7 +468,7 @@ export function TopBar() {
                   <Search className="w-4 h-4 text-[#7E8695] absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
-                    placeholder="Search by username (e.g. maryann)"
+                    placeholder="Search by username or email (e.g. maryann or mary@gmail.com)"
                     value={searchUsername}
                     onChange={(e) => handleSearchUsers(e.target.value)}
                     className="w-full bg-white rounded-xl pl-9 pr-4 py-2 text-xs text-[#111315] placeholder-[#A3AAB8] border border-[#EAECEF] focus:outline-none"
@@ -476,7 +476,7 @@ export function TopBar() {
                 </div>
 
                 {isSearchingUser && (
-                  <div className="text-xs text-[#7E8695] text-center py-1">Searching users...</div>
+                  <div className="text-xs text-[#7E8695] text-center py-1">Searching...</div>
                 )}
 
                 {userSearchResults.length > 0 && (
@@ -490,7 +490,10 @@ export function TopBar() {
                           <div className="text-xs font-bold text-[#111315] truncate">
                             {u.full_name || u.username}
                           </div>
-                          <div className="text-[10px] text-[#7E8695]">@{u.username}</div>
+                          <div className="text-[10px] text-[#7E8695] truncate">
+                            @{u.username}
+                            {u.email && <span className="text-[#A3AAB8]"> &middot; {u.email}</span>}
+                          </div>
                         </div>
                         <button
                           type="button"
@@ -505,7 +508,7 @@ export function TopBar() {
                 )}
 
                 {inviteStatusMessage && (
-                  <div className={`p-2 rounded-xl text-xs font-bold ${
+                  <div className={`p-2.5 rounded-xl text-xs font-bold ${
                     inviteStatusMessage.isError ? 'bg-[#FFF0F4] text-[#FF3B69]' : 'bg-[#E6F8F3] text-[#00BA88]'
                   }`}>
                     {inviteStatusMessage.text}
@@ -513,13 +516,24 @@ export function TopBar() {
                 )}
 
                 {searchUsername.trim().length >= 2 && userSearchResults.length === 0 && !isSearchingUser && (
-                  <button
-                    type="button"
-                    onClick={() => handleSendInvite(searchUsername)}
-                    className="w-full py-2.5 rounded-full bg-[#181A1D] text-white text-xs font-bold active:scale-95 shadow-sm"
-                  >
-                    Send Invite to @{searchUsername.replace(/^@/, '')}
-                  </button>
+                  searchUsername.includes('@') ? (
+                    <button
+                      type="button"
+                      onClick={() => handleSendInvite(searchUsername)}
+                      className="w-full py-2.5 rounded-full bg-[#181A1D] text-white text-xs font-bold active:scale-95 shadow-sm"
+                    >
+                      Send Invite to {searchUsername.trim()}
+                    </button>
+                  ) : (
+                    <div className="p-3 rounded-2xl bg-[#FFF8E7] border border-[#FDE68A] text-left space-y-1">
+                      <div className="text-xs font-bold text-[#92400E]">
+                        That username does not exist.
+                      </div>
+                      <p className="text-[11px] text-[#78350F] leading-relaxed">
+                        Try searching by their email address to connect easily. If they have an account, you can connect directly.
+                      </p>
+                    </div>
+                  )
                 )}
               </div>
             )}

@@ -7,7 +7,6 @@ import {
   Lock, 
   Clock, 
   Plus, 
-  Sparkles, 
   Trash2, 
   ShieldAlert, 
   Calendar,
@@ -29,14 +28,6 @@ import {
   getReminderLabel 
 } from '@/lib/notifications';
 
-const SPONTANEOUS_IDEAS = [
-  { title: 'Night Market & Street Food Crawl', category: 'date' as const },
-  { title: 'Cook a 3-Course Dinner from Scratch', category: 'date' as const },
-  { title: 'Sunset Walk & Coffee Catch-Up', category: 'date' as const },
-  { title: 'Living Room Board Game Championship', category: 'date' as const },
-  { title: 'Spontaneous Bookstore & Dessert Hunt', category: 'date' as const },
-  { title: 'Digital Detox Stargazing Session', category: 'date' as const },
-];
 
 export function CommitmentTimeline() {
   const { 
@@ -138,13 +129,6 @@ export function CommitmentTimeline() {
     setNotes('');
     setReminder('1h');
     setShowAddSheet(false);
-  };
-
-  const handlePickSpontaneous = () => {
-    const random = SPONTANEOUS_IDEAS[Math.floor(Math.random() * SPONTANEOUS_IDEAS.length)];
-    setTitle(random.title);
-    setCategory(random.category);
-    setShowAddSheet(true);
   };
 
   const handleShareWhatsApp = (c: Commitment, isReminder = false) => {
@@ -487,25 +471,6 @@ export function CommitmentTimeline() {
             );
           })
         )}
-      </div>
-
-      {/* QUIET SPONTANEOUS INSPIRATION PILL */}
-      <div className="bg-[#FFFFFF]/70 border border-black/[0.02] rounded-[24px] p-4 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-8 h-8 rounded-full bg-[#FEF3C7] flex items-center justify-center text-[#D97706] shrink-0">
-            <Sparkles className="w-4 h-4" />
-          </div>
-          <div className="min-w-0">
-            <div className="text-xs font-bold text-[#111315]">Looking for inspiration?</div>
-            <div className="text-[11px] text-[#7E8695] truncate">Pick a spontaneous date idea</div>
-          </div>
-        </div>
-        <button
-          onClick={handlePickSpontaneous}
-          className="px-3 py-1.5 rounded-full bg-white text-[#111315] text-[11px] font-bold shadow-sm border border-black/[0.04] shrink-0 active:scale-95 transition-transform"
-        >
-          Roll Idea
-        </button>
       </div>
 
       {/* COMMITMENT ACTION SHEET (Decluttered from every card) */}

@@ -3,7 +3,8 @@ import { createClient } from '@supabase/supabase-js';
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
-  const q = searchParams.get('q')?.trim().replace(/^@/, '');
+  const rawQ = searchParams.get('q')?.trim() || '';
+  const q = rawQ.replace(/^@/, '');
 
   if (!q || q.length < 2) {
     return NextResponse.json({ users: [] });
@@ -20,15 +21,57 @@ export async function GET(req: NextRequest) {
     auth: { persistSession: false },
   });
 
-  const { data, error } = await supabase
+  const resultMap = new Map<string, { id: string; username: string; full_name: string | null; email?: string; avatar_url?: string | null }>();
+
+  // 1. Search profiles by username or full_name
+  const { data: profileMatches } = await supabase
     .from('profiles')
     .select('id, username, full_name, avatar_url')
-    .ilike('username', `%${q}%`)
-    .limit(8);
+    .or(`username.ilike.%${q}%,full_name.ilike.%${q}%`)
+    .limit(10);
 
-  if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  if (profileMatches) {
+    for (const p of profileMatches) {
+      resultMap.set(p.id, {
+        id: p.id,
+        username: p.username,
+        full_name: p.full_name,
+        avatar_url: p.avatar_url,
+      });
+    }
   }
 
-  return NextResponse.json({ users: data || [] });
+  // 2. Search auth.users by email using admin client (if service key available)
+  try {
+    const { data: authData } = await supabase.auth.admin.listUsers();
+    if (authData?.users) {
+      const qLower = q.toLowerCase();
+      const matchedAuth = authData.users.filter(
+        (u) => u.email?.toLowerCase().includes(qLower) ||
+               (u.user_metadata?.username && String(u.user_metadata.username).toLowerCase().includes(qLower))
+      );
+
+      for (const u of matchedAuth) {
+        const existing = resultMap.get(u.id);
+        if (existing) {
+          existing.email = u.email;
+        } else {
+          // Look up or fallback profile data
+          const username = (u.user_metadata?.username as string) || u.email?.split('@')[0] || 'user';
+          const full_name = (u.user_metadata?.full_name as string) || username;
+          resultMap.set(u.id, {
+            id: u.id,
+            username,
+            full_name,
+            email: u.email,
+            avatar_url: (u.user_metadata?.avatar_url as string) || null,
+          });
+        }
+      }
+    }
+  } catch {
+    // If admin listing is not permitted with current key, profile matches will still work
+  }
+
+  return NextResponse.json({ users: Array.from(resultMap.values()).slice(0, 8) });
 }
