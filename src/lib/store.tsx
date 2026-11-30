@@ -302,7 +302,19 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
         .from('space_members')
         .select('space_id, user_id, role, profiles(id, full_name, username)'),
     ]);
-    if (spacesRes.error) return reportError('load spaces', spacesRes.error.message);
+    let rawSpacesData = spacesRes.data;
+    if (spacesRes.error) {
+      if (spacesRes.error.message.includes('partner_name')) {
+        const retryRes = await client
+          .from('space_members')
+          .select('spaces(id, name, space_type, invite_code, created_by)')
+          .eq('user_id', uid);
+        if (retryRes.error) return reportError('load spaces', retryRes.error.message);
+        rawSpacesData = retryRes.data as unknown as typeof spacesRes.data;
+      } else {
+        return reportError('load spaces', spacesRes.error.message);
+      }
+    }
 
     type MemberRow = {
       space_id: string;
@@ -319,7 +331,7 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     }));
     setSpaceMembers(loadedMembers);
 
-    const rows = (spacesRes.data ?? [])
+    const rows = (rawSpacesData ?? [])
       .map((r) => (r as unknown as { spaces: Space | null }).spaces)
       .filter((s): s is Space => Boolean(s))
       .map((s) => {
