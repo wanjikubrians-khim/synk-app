@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState, Suspense } from 'react';
-import { Lock, Clock, Calendar, ShieldCheck, CheckCircle2, Send, ArrowLeft, AlertCircle } from 'lucide-react';
+import { Lock, Clock, Calendar, CheckCircle2, Send, ArrowLeft, AlertCircle } from 'lucide-react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase/client';
@@ -178,7 +178,7 @@ function PublicBookingContent() {
                   {displayName}
                 </h1>
                 <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#E6F8F3] text-[#00BA88] flex items-center gap-1">
-                  <ShieldCheck className="w-3 h-3" />
+                  <CheckCircle2 className="w-3 h-3" />
                   Live Schedule
                 </span>
               </div>

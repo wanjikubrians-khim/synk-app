@@ -1,9 +1,9 @@
 'use client';
 
 import React from 'react';
-import { Calendar, ShoppingBag, Utensils, PiggyBank, ShieldCheck } from 'lucide-react';
+import { Calendar, ShoppingBag, Utensils, PiggyBank } from 'lucide-react';
 
-export type MobileTab = 'dates' | 'restock' | 'meals' | 'wishlist' | 'availability';
+export type MobileTab = 'dates' | 'restock' | 'meals' | 'wishlist';
 
 interface BottomTabBarProps {
   activeTab: MobileTab;
@@ -17,7 +17,6 @@ export function BottomTabBar({ activeTab, onTabChange, restockBadgeCount = 0 }: 
     { key: 'restock', label: 'Restock', icon: ShoppingBag, badge: restockBadgeCount },
     { key: 'meals', label: 'Meals', icon: Utensils },
     { key: 'wishlist', label: 'Goals', icon: PiggyBank },
-    { key: 'availability', label: 'Free Time', icon: ShieldCheck },
   ];
 
   return (

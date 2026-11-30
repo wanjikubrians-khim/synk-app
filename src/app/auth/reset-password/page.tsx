@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { KeyRound, Shield, CheckCircle2 } from 'lucide-react';
+import { KeyRound, CheckCircle2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase/client';
 
 export default function ResetPasswordPage() {
@@ -37,7 +37,7 @@ export default function ResetPasswordPage() {
       <div className="max-w-md w-full bg-white rounded-[32px] p-7 shadow-card border border-black/[0.03] space-y-5">
         <div className="flex items-center gap-3">
           <div className="w-12 h-12 rounded-2xl bg-[#181A1D] flex items-center justify-center text-[#00BA88]">
-            <Shield className="w-6 h-6" />
+            <KeyRound className="w-6 h-6" />
           </div>
           <div>
             <h1 className="text-lg font-extrabold text-[#111315]">Set a new password</h1>

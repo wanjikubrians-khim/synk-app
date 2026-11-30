@@ -351,20 +351,20 @@ export function TopBar() {
               </div>
             </div>
 
-            {/* Booking Link Share */}
+            {/* Share Schedule Link */}
             <div className="p-3.5 rounded-2xl bg-[#F9FAFB] border border-[#EAECEF] flex items-center justify-between gap-2">
               <div className="min-w-0">
-                <div className="text-[10px] font-bold text-[#7E8695] uppercase">Public Booking Link</div>
-                <div className="text-xs font-mono text-[#111315] truncate mt-0.5">
-                  /book/{currentUser.username}
+                <div className="text-[10px] font-bold text-[#7E8695] uppercase">Share Your Schedule</div>
+                <div className="text-xs text-[#111315] font-medium truncate mt-0.5">
+                  Let friends see when you are free
                 </div>
               </div>
               <button
                 onClick={handleCopyBooking}
-                className="px-3 py-1.5 rounded-full bg-white text-[#111315] text-xs font-bold shadow-sm border border-black/[0.04] flex items-center gap-1 shrink-0 active:scale-95 transition-transform"
+                className="px-3.5 py-1.5 rounded-full bg-white text-[#111315] text-xs font-bold shadow-sm border border-black/[0.04] flex items-center gap-1.5 shrink-0 active:scale-95 transition-transform"
               >
                 {copiedLink ? <Check className="w-3.5 h-3.5 text-[#00BA88]" /> : <Share2 className="w-3.5 h-3.5 text-[#7E8695]" />}
-                <span>{copiedLink ? 'Copied' : 'Share'}</span>
+                <span>{copiedLink ? 'Copied' : 'Share Link'}</span>
               </button>
             </div>
 
@@ -390,7 +390,7 @@ export function TopBar() {
 
               <div>
                 <label className="block text-[11px] font-bold text-[#7E8695] mb-1">
-                  Username / Booking Handle
+                  Username
                 </label>
                 <div className="relative">
                   <span className="absolute left-4 top-3 text-xs font-mono text-[#7E8695]">@</span>

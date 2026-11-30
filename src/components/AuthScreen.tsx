@@ -5,15 +5,14 @@ import {
   Mail, 
   ArrowRight, 
   CheckCircle2, 
-  ShieldCheck, 
   RefreshCw, 
   Lock, 
   KeyRound,
   Eye,
   EyeOff,
-  Sparkles, 
   HeartHandshake, 
-  Shield 
+  User,
+  Calendar
 } from 'lucide-react';
 import { WhatsAppIcon } from './icons/WhatsAppIcon';
 import { supabase } from '@/lib/supabase/client';
@@ -441,7 +440,7 @@ export function AuthScreen({ initialMode = 'signup', startAtOnboarding = false }
         {/* App Logo & Branding */}
         <div className="text-center space-y-2">
           <div className="w-14 h-14 rounded-3xl bg-[#181A1D] text-white flex items-center justify-center mx-auto shadow-card ring-4 ring-white">
-            <Shield className="w-7 h-7 text-[#00BA88] stroke-[2.2]" />
+            <Calendar className="w-7 h-7 text-[#00BA88] stroke-[2.2]" />
           </div>
           <div>
             <h1 className="text-2xl font-black text-[#111315] tracking-tight">
@@ -619,7 +618,7 @@ export function AuthScreen({ initialMode = 'signup', startAtOnboarding = false }
                       </div>
 
                       <div className="p-3 rounded-2xl bg-[#F9FAFB] border border-[#EAECEF] flex items-center gap-2">
-                        <ShieldCheck className="w-4 h-4 text-[#00BA88] shrink-0" />
+                        <Lock className="w-4 h-4 text-[#00BA88] shrink-0" />
                         <p className="text-[10px] text-[#7E8695] leading-snug">
                           A password is created so you and your partner can easily log in on any device anytime.
                         </p>
@@ -669,7 +668,7 @@ export function AuthScreen({ initialMode = 'signup', startAtOnboarding = false }
                           />
                         </div>
                         <p className="text-[10px] text-[#7E8695] mt-1.5 flex items-center gap-1">
-                          <ShieldCheck className="w-3 h-3 text-[#00BA88]" />
+                          <CheckCircle2 className="w-3 h-3 text-[#00BA88]" />
                           We will send a 6-digit verification code to your WhatsApp
                         </p>
                       </div>
@@ -1136,7 +1135,7 @@ export function AuthScreen({ initialMode = 'signup', startAtOnboarding = false }
                     />
                   </div>
                   <p className="text-[10px] text-[#A3AAB8] mt-1">
-                    Used for your schedule link: synk.life/book/{username || 'you'}
+                    Used for your personal username: @{username || 'you'}
                   </p>
                 </div>
 
@@ -1168,7 +1167,7 @@ export function AuthScreen({ initialMode = 'signup', startAtOnboarding = false }
                           : 'border-[#EAECEF] bg-[#F9FAFB]'
                       }`}
                     >
-                      <Shield className={`w-4 h-4 mb-1.5 ${spacePreference === 'personal' ? 'text-[#00BA88]' : 'text-[#7E8695]'}`} />
+                      <User className={`w-4 h-4 mb-1.5 ${spacePreference === 'personal' ? 'text-[#00BA88]' : 'text-[#7E8695]'}`} />
                       <div className="text-xs font-bold text-[#111315]">Personal Space</div>
                       <div className="text-[10px] text-[#7E8695]">For your own plans & lists</div>
                     </button>
@@ -1194,8 +1193,8 @@ export function AuthScreen({ initialMode = 'signup', startAtOnboarding = false }
                   type="submit"
                   className="w-full py-4 rounded-full bg-[#181A1D] text-white text-xs font-bold active:scale-98 transition-transform shadow-lg flex items-center justify-center gap-1.5 mt-2"
                 >
-                  <span>Launch My Synk Hub</span>
-                  <Sparkles className="w-4 h-4 text-[#00BA88]" />
+                  <span>Get Started</span>
+                  <ArrowRight className="w-4 h-4 text-[#00BA88]" />
                 </button>
               </form>
             </div>

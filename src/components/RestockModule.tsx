@@ -9,7 +9,8 @@ import {
   Trash2, 
   Check, 
   RotateCcw,
-  Sparkles,
+  CheckCircle2,
+  ListChecks,
   Printer,
   Laugh,
   Smile,
@@ -128,7 +129,7 @@ export function RestockModule() {
   const getHealthDetails = () => {
     if (totalItemsCount === 0) {
       return {
-        icon: Sparkles,
+        icon: CheckCircle2,
         iconAnim: 'animate-pulse',
         status: 'All Clear',
         funnySubtext: 'Your list is empty. Add items whenever you run out.',
@@ -272,7 +273,7 @@ export function RestockModule() {
             }`}
             title="Shopping Checklist View"
           >
-            <Sparkles className="w-4 h-4" />
+            <ListChecks className="w-4 h-4" />
           </button>
 
           {restockItems.length > 0 && (
