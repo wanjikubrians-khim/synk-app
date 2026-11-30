@@ -71,7 +71,15 @@ export function CommitmentTimeline() {
   const [category] = useState<Commitment['category']>('date');
   const [status, setStatus] = useState<Commitment['status']>('locked');
   const [reminder, setReminder] = useState<ReminderOption>('1h');
-  const [targetSpaceId, setTargetSpaceId] = useState(activeSpaceId !== 'all' ? activeSpaceId : spaces[0]?.id || '');
+
+  // Re-sync picker when activeSpaceId changes (adjusting state during render)
+  const [prevActiveSpaceId, setPrevActiveSpaceId] = useState(activeSpaceId);
+  const [targetSpaceId, setTargetSpaceId] = useState(activeSpaceId !== 'all' ? activeSpaceId : '');
+
+  if (prevActiveSpaceId !== activeSpaceId) {
+    setPrevActiveSpaceId(activeSpaceId);
+    setTargetSpaceId(activeSpaceId !== 'all' ? activeSpaceId : '');
+  }
 
   const filteredCommitments = commitments.filter((c) => {
     if (activeSpaceId === 'all') return true;
@@ -88,13 +96,19 @@ export function CommitmentTimeline() {
 
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const effectiveSpaceId = activeSpaceId !== 'all' ? activeSpaceId : targetSpaceId;
+    if (!effectiveSpaceId) {
+      setConflictWarning({ hasConflict: true, message: 'Please select a space for this commitment.' });
+      return;
+    }
+
     const localStartStr = startTime.includes('T') && startTime.split('T')[1].length === 5 ? `${startTime}:00` : startTime;
     const localEndStr = endTime.includes('T') && endTime.split('T')[1].length === 5 ? `${endTime}:00` : endTime;
     const localStartDate = new Date(localStartStr);
     const localEndDate = new Date(localEndStr);
 
     const data: Omit<Commitment, 'id' | 'user_id'> = {
-      space_id: targetSpaceId || spaces[0]?.id || '',
+      space_id: effectiveSpaceId,
       title,
       location,
       notes,
@@ -107,9 +121,13 @@ export function CommitmentTimeline() {
     };
 
     const result = addCommitment(data);
-    if (!result.success && result.conflict) {
-      setConflictWarning(result.conflict);
-      setPendingCommitment(data);
+    if (!result.success) {
+      if (result.conflict) {
+        setPendingCommitment(data);
+        setConflictWarning(result.conflict);
+      } else {
+        setConflictWarning({ hasConflict: true, message: result.message || 'Failed to add commitment.' });
+      }
       return;
     }
 
@@ -144,6 +162,7 @@ export function CommitmentTimeline() {
     setLocation('');
     setNotes('');
     setReminder('1h');
+    setTargetSpaceId(activeSpaceId !== 'all' ? activeSpaceId : '');
     setShowAddSheet(false);
   };
 
@@ -201,7 +220,14 @@ export function CommitmentTimeline() {
       {sortedCommitments.length > 0 && (
         <div className="relative overflow-hidden bg-white rounded-[32px] p-5 shadow-card border border-black/[0.02]">
           <div className="text-[11px] font-bold uppercase tracking-wider text-[#7E8695] mb-3 flex items-center justify-between">
-            <span>{sortedCommitments[0].source === 'booking' ? 'Booking Request' : 'Up Next'}</span>
+            <div className="flex items-center gap-2">
+              <span>{sortedCommitments[0].source === 'booking' ? 'Booking Request' : 'Up Next'}</span>
+              {activeSpaceId === 'all' && (
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#F4F6F8] text-[#7E8695]">
+                  {spaces.find((s) => s.id === sortedCommitments[0].space_id)?.name || 'Space'}
+                </span>
+              )}
+            </div>
             {sortedCommitments[0].status === 'pending' ? (
               <span className="text-[#D97706] font-semibold text-[11px] flex items-center gap-1">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#D97706] animate-pulse" />
@@ -340,7 +366,8 @@ export function CommitmentTimeline() {
           {/* Primary Lock Plan Button */}
           <button
             onClick={() => setShowAddSheet(true)}
-            className="flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-[#181A1D] text-white text-xs font-bold shadow-soft active:scale-95 transition-transform"
+            disabled={spaces.length === 0}
+            className="flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-[#181A1D] text-white text-xs font-bold shadow-soft active:scale-95 transition-transform disabled:opacity-50 disabled:pointer-events-none"
           >
             <Plus className="w-3.5 h-3.5 stroke-[3]" />
             <span>Lock In</span>
@@ -415,7 +442,8 @@ export function CommitmentTimeline() {
                 setEndTime(`${selectedCalendarDate}T21:00`);
                 setShowAddSheet(true);
               }}
-              className="text-[#00BA88] font-bold text-xs hover:underline"
+              disabled={spaces.length === 0}
+              className="text-[#00BA88] font-bold text-xs hover:underline disabled:opacity-50 disabled:pointer-events-none"
             >
               + Add for date
             </button>
@@ -441,7 +469,8 @@ export function CommitmentTimeline() {
             <div className="flex flex-col items-center gap-2 pt-1">
               <button
                 onClick={() => setShowAddSheet(true)}
-                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#181A1D] text-white text-xs font-bold active:scale-95 transition-transform shadow-soft"
+                disabled={spaces.length === 0}
+                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#181A1D] text-white text-xs font-bold active:scale-95 transition-transform shadow-soft disabled:opacity-50 disabled:pointer-events-none"
               >
                 <Plus className="w-3.5 h-3.5 stroke-[3]" />
                 <span>Add First Plan</span>
@@ -490,9 +519,16 @@ export function CommitmentTimeline() {
 
                   {/* Details */}
                   <div className="min-w-0">
-                    <h4 className="text-sm font-extrabold text-[#111315] tracking-tight truncate">
-                      {c.title}
-                    </h4>
+                    <div className="flex items-center gap-2">
+                      <h4 className="text-sm font-extrabold text-[#111315] tracking-tight truncate">
+                        {c.title}
+                      </h4>
+                      {activeSpaceId === 'all' && (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#F4F6F8] text-[#7E8695] shrink-0">
+                          {spaces.find((s) => s.id === c.space_id)?.name || 'Space'}
+                        </span>
+                      )}
+                    </div>
                     {c.source === 'booking' && (
                       <div className="text-[10px] text-[#D97706] font-bold mt-0.5">
                         Proposed by {c.proposer_name || 'Visitor'}
@@ -749,20 +785,24 @@ export function CommitmentTimeline() {
             </div>
 
             <form onSubmit={handleFormSubmit} className="space-y-3 pt-1">
-              <div>
-                <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Context</label>
-                <select
-                  value={targetSpaceId}
-                  onChange={(e) => setTargetSpaceId(e.target.value)}
-                  className="w-full bg-[#F4F6F8] rounded-2xl px-4 py-3 text-xs text-[#111315] focus:outline-none"
-                >
-                  {spaces.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name} ({s.space_type})
-                    </option>
-                  ))}
-                </select>
-              </div>
+              {activeSpaceId === 'all' && (
+                <div>
+                  <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Space</label>
+                  <select
+                    value={targetSpaceId}
+                    onChange={(e) => setTargetSpaceId(e.target.value)}
+                    className="w-full bg-[#F4F6F8] rounded-2xl px-4 py-3 text-xs text-[#111315] focus:outline-none"
+                    required
+                  >
+                    <option value="" disabled>Select a space...</option>
+                    {spaces.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name} ({s.space_type})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               <div>
                 <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Title</label>

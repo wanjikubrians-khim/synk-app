@@ -23,6 +23,8 @@ export function WishlistFinancesModule() {
   
   const [selectedFilter, setSelectedFilter] = useState<'all' | GoalFrequency>('all');
   const [showAddSheet, setShowAddSheet] = useState(false);
+  const [pickerSpaceId, setPickerSpaceId] = useState('');
+  const [addError, setAddError] = useState<string | null>(null);
   const [activeItem, setActiveItem] = useState<WishlistItem | null>(null);
   const [isEditingActive, setIsEditingActive] = useState(false);
 
@@ -50,6 +52,12 @@ export function WishlistFinancesModule() {
       return itemFreq === selectedFilter;
     });
 
+  const handleOpenAddSheet = () => {
+    setPickerSpaceId('');
+    setAddError(null);
+    setShowAddSheet(true);
+  };
+
   const handleOpenCard = (item: WishlistItem) => {
     setActiveItem(item);
     setIsEditingActive(false);
@@ -66,10 +74,16 @@ export function WishlistFinancesModule() {
     e.preventDefault();
     if (!title.trim()) return;
 
+    const effectiveSpaceId = activeSpaceId !== 'all' ? activeSpaceId : pickerSpaceId;
+    if (!effectiveSpaceId) {
+      setAddError('Pick a space first');
+      return;
+    }
+
     const sanitizedDate = frequency === 'date' ? sanitizeDateOnly(targetDate) : undefined;
 
-    addWishlistItem({
-      space_id: activeSpaceId !== 'all' ? activeSpaceId : spaces[0]?.id || '',
+    const res = addWishlistItem({
+      space_id: effectiveSpaceId,
       title: title.trim(),
       target_amount: Math.max(0, parseFloat(targetAmount) || 0),
       current_amount: 0,
@@ -81,11 +95,18 @@ export function WishlistFinancesModule() {
       is_purchased: false,
     });
 
+    if (!res.success) {
+      setAddError(res.message || 'Failed to add goal');
+      return;
+    }
+
     setTitle('');
     setTargetAmount('100');
     setFrequency('monthly');
     setTargetDate('');
     setUrl('');
+    setPickerSpaceId('');
+    setAddError(null);
     setShowAddSheet(false);
   };
 
@@ -171,8 +192,9 @@ export function WishlistFinancesModule() {
         </div>
 
         <button
-          onClick={() => setShowAddSheet(true)}
-          className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#181A1D] text-white text-xs font-bold shadow-soft active:scale-95 transition-transform"
+          onClick={handleOpenAddSheet}
+          disabled={spaces.length === 0}
+          className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#181A1D] text-white text-xs font-bold shadow-soft active:scale-95 transition-transform disabled:opacity-50 disabled:pointer-events-none"
         >
           <Plus className="w-3.5 h-3.5 stroke-[3]" />
           <span>New Goal</span>
@@ -247,8 +269,9 @@ export function WishlistFinancesModule() {
               </p>
             </div>
             <button
-              onClick={() => setShowAddSheet(true)}
-              className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#181A1D] text-white text-xs font-bold active:scale-95 transition-transform shadow-soft"
+              onClick={handleOpenAddSheet}
+              disabled={spaces.length === 0}
+              className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#181A1D] text-white text-xs font-bold active:scale-95 transition-transform shadow-soft disabled:opacity-50 disabled:pointer-events-none"
             >
               <Plus className="w-3.5 h-3.5 stroke-[3]" />
               <span>Create Goal</span>
@@ -273,6 +296,11 @@ export function WishlistFinancesModule() {
                       <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-[#F4F6F8] text-[#555A64]">
                         {getFrequencyBadge(item)}
                       </span>
+                      {activeSpaceId === 'all' && (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#F4F6F8] text-[#7E8695]">
+                          {spaces.find((s) => s.id === item.space_id)?.name || 'Space'}
+                        </span>
+                      )}
                       {item.is_purchased && (
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#E6F8F3] text-[#00BA88] flex items-center gap-1">
                           <CheckCircle2 className="w-3 h-3" />
@@ -594,7 +622,31 @@ export function WishlistFinancesModule() {
               </button>
             </div>
 
+            {addError && (
+              <div className="p-3 rounded-2xl bg-[#FFF0F4] text-[#FF3B69] text-xs font-bold">
+                {addError}
+              </div>
+            )}
+
             <form onSubmit={handleAddSubmit} className="space-y-3 pt-1">
+              {activeSpaceId === 'all' && (
+                <div>
+                  <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Space</label>
+                  <select
+                    value={pickerSpaceId}
+                    onChange={(e) => setPickerSpaceId(e.target.value)}
+                    className="w-full bg-[#F4F6F8] rounded-2xl px-4 py-2.5 text-xs text-[#111315] focus:outline-none"
+                    required
+                  >
+                    <option value="" disabled>Select a space...</option>
+                    {spaces.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name} ({s.space_type})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <div>
                 <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Goal Name</label>
                 <input

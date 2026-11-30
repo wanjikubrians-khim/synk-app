@@ -64,19 +64,19 @@ interface SynkContextType {
   updateUser: (profile: Partial<Profile>) => Promise<Result>;
   updateSpace: (id: string, updates: Partial<Space>) => Promise<Result>;
   signOut: () => Promise<void>;
-  addCommitment: (commitment: Omit<Commitment, 'id' | 'user_id'>, force?: boolean) => { success: boolean; conflict?: ConflictAlert };
+  addCommitment: (commitment: Omit<Commitment, 'id' | 'user_id'>, force?: boolean) => { success: boolean; conflict?: ConflictAlert; message?: string };
   updateCommitment: (id: string, updates: Partial<Commitment>) => void;
   deleteCommitment: (id: string) => void;
   toggleCommitmentStatus: (id: string) => void;
-  addRestockItem: (item: Omit<RestockItem, 'id'>) => void;
+  addRestockItem: (item: Omit<RestockItem, 'id'>) => Result;
   toggleRestockLow: (id: string) => void;
   toggleRestockComplete: (id: string) => void;
   updateRestockItem: (id: string, updates: Partial<RestockItem>) => void;
   deleteRestockItem: (id: string) => void;
-  addMealPlan: (meal: Omit<MealPlan, 'id'>) => void;
+  addMealPlan: (meal: Omit<MealPlan, 'id'>) => Result;
   updateMealPlan: (id: string, updates: Partial<MealPlan>) => void;
   deleteMealPlan: (id: string) => void;
-  addWishlistItem: (item: Omit<WishlistItem, 'id'>) => void;
+  addWishlistItem: (item: Omit<WishlistItem, 'id'>) => Result;
   updateWishlistItem: (id: string, updates: Partial<WishlistItem>) => void;
   deleteWishlistItem: (id: string) => void;
   contributeToWishlist: (id: string, amount: number) => void;
@@ -571,10 +571,16 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     saveState(STORAGE_KEYS.ACTIVE_SPACE, id);
   };
 
-  const resolveSpaceId = (preferredId?: string): string => {
-    if (preferredId && preferredId !== 'all' && spaces.some((s) => s.id === preferredId)) return preferredId;
-    if (activeSpaceId && activeSpaceId !== 'all' && spaces.some((s) => s.id === activeSpaceId)) return activeSpaceId;
-    return spaces[0]?.id ?? preferredId ?? '';
+  const resolveSpaceId = (preferredId?: string): string | null => {
+    if (preferredId && preferredId !== 'all') {
+      const found = spaces.find((s) => s.id === preferredId);
+      return found ? found.id : null;
+    }
+    if (activeSpaceId && activeSpaceId !== 'all') {
+      const found = spaces.find((s) => s.id === activeSpaceId);
+      return found ? found.id : null;
+    }
+    return null;
   };
 
   const updateSpace = async (id: string, updates: Partial<Space>): Promise<Result> => {
@@ -724,11 +730,23 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
   // ------------------------------------------------------------------
   // Commitments
   // ------------------------------------------------------------------
-  const addCommitment = (commitmentData: Omit<Commitment, 'id' | 'user_id'>, force = false) => {
+  const addCommitment = (
+    commitmentData: Omit<Commitment, 'id' | 'user_id'>,
+    force = false
+  ): { success: boolean; conflict?: ConflictAlert; message?: string } => {
+    const targetSpaceId = resolveSpaceId(commitmentData.space_id);
+    if (!targetSpaceId) {
+      return { success: false, message: 'Pick a space first' };
+    }
+
     const proposedStart = new Date(commitmentData.start_time);
     const proposedEnd = new Date(commitmentData.end_time);
     if (!(proposedEnd > proposedStart)) {
-      return { success: false, conflict: { hasConflict: true, message: 'End time must be after start time.' } };
+      return {
+        success: false,
+        message: 'End time must be after start time.',
+        conflict: { hasConflict: true, message: 'End time must be after start time.' },
+      };
     }
 
     const clash = checkCommitmentClash(proposedStart, proposedEnd, commitments, spaces);
@@ -737,7 +755,7 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     const newCommitment: Commitment = {
       ...commitmentData,
       id: generateUUID(),
-      space_id: resolveSpaceId(commitmentData.space_id),
+      space_id: targetSpaceId,
       user_id: currentUser.id,
       streak_count: streakCount,
     };
@@ -784,8 +802,12 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
   // ------------------------------------------------------------------
   // Restock
   // ------------------------------------------------------------------
-  const addRestockItem = (itemData: Omit<RestockItem, 'id'>) => {
-    const newItem: RestockItem = { ...itemData, id: generateUUID(), space_id: resolveSpaceId(itemData.space_id) };
+  const addRestockItem = (itemData: Omit<RestockItem, 'id'>): Result => {
+    const targetSpaceId = resolveSpaceId(itemData.space_id);
+    if (!targetSpaceId) {
+      return { success: false, message: 'Pick a space first' };
+    }
+    const newItem: RestockItem = { ...itemData, id: generateUUID(), space_id: targetSpaceId };
     const updated = [newItem, ...restockItems];
     setRestockItems(updated);
     saveState(STORAGE_KEYS.RESTOCK, updated);
@@ -796,6 +818,7 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
         ...pick<RestockItem>({ ...newItem, quantity: newItem.quantity || '1' }, RESTOCK_COLS),
       }));
     }
+    return { success: true };
   };
 
   const updateRestockItem = (id: string, updates: Partial<RestockItem>) => {
@@ -829,14 +852,19 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
   // ------------------------------------------------------------------
   // Meals
   // ------------------------------------------------------------------
-  const addMealPlan = (mealData: Omit<MealPlan, 'id'>) => {
-    const newMeal: MealPlan = { ...mealData, id: generateUUID(), space_id: resolveSpaceId(mealData.space_id) };
+  const addMealPlan = (mealData: Omit<MealPlan, 'id'>): Result => {
+    const targetSpaceId = resolveSpaceId(mealData.space_id);
+    if (!targetSpaceId) {
+      return { success: false, message: 'Pick a space first' };
+    }
+    const newMeal: MealPlan = { ...mealData, id: generateUUID(), space_id: targetSpaceId };
     const updated = [newMeal, ...mealPlans];
     setMealPlans(updated);
     saveState(STORAGE_KEYS.MEALS, updated);
     if (cloud && isValidUUID(newMeal.space_id)) {
       persist('add meal', 'meal_plans', cloud.from('meal_plans').insert({ id: newMeal.id, ...pick<MealPlan>(newMeal, MEAL_COLS) }));
     }
+    return { success: true };
   };
 
   const updateMealPlan = (id: string, updates: Partial<MealPlan>) => {
@@ -860,8 +888,12 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
   // ------------------------------------------------------------------
   // Wishlist
   // ------------------------------------------------------------------
-  const addWishlistItem = (itemData: Omit<WishlistItem, 'id'>) => {
-    const newItem: WishlistItem = { ...itemData, id: generateUUID(), space_id: resolveSpaceId(itemData.space_id) };
+  const addWishlistItem = (itemData: Omit<WishlistItem, 'id'>): Result => {
+    const targetSpaceId = resolveSpaceId(itemData.space_id);
+    if (!targetSpaceId) {
+      return { success: false, message: 'Pick a space first' };
+    }
+    const newItem: WishlistItem = { ...itemData, id: generateUUID(), space_id: targetSpaceId };
     const updated = [newItem, ...wishlistItems];
     setWishlistItems(updated);
     saveState(STORAGE_KEYS.WISHLIST, updated);
@@ -871,6 +903,7 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
       if (typeof row.target_date === 'string' && !/^\d{4}-\d{2}-\d{2}$/.test(row.target_date)) row.target_date = null;
       persist('add wishlist item', 'wishlist_items', cloud.from('wishlist_items').insert({ id: newItem.id, user_id: authUserId, ...row }));
     }
+    return { success: true };
   };
 
   const updateWishlistItem = (id: string, updates: Partial<WishlistItem>) => {

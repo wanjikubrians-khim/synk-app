@@ -16,6 +16,9 @@ interface RestockReceiptModalProps {
   onClose: () => void;
   items: RestockItem[];
   spaceName: string;
+  spaces?: { id: string; name: string; space_type: string }[];
+  selectedSpaceId?: string;
+  onSelectSpace?: (spaceId: string) => void;
 }
 
 export function RestockReceiptModal({
@@ -23,6 +26,9 @@ export function RestockReceiptModal({
   onClose,
   items,
   spaceName,
+  spaces,
+  selectedSpaceId,
+  onSelectSpace,
 }: RestockReceiptModalProps) {
   const [filterMode, setFilterMode] = useState<'needed' | 'all'>('needed');
   const [downloading, setDownloading] = useState(false);
@@ -347,6 +353,23 @@ export function RestockReceiptModal({
             All Items ({items.length})
           </button>
         </div>
+
+        {spaces && spaces.length > 1 && onSelectSpace && (
+          <div className="flex items-center justify-center gap-2 pt-1 text-center">
+            <span className="text-[11px] font-bold text-white/70">Space:</span>
+            <select
+              value={selectedSpaceId}
+              onChange={(e) => onSelectSpace(e.target.value)}
+              className="bg-white/10 text-white border border-white/20 rounded-full px-3 py-1 text-xs font-semibold focus:outline-none"
+            >
+              {spaces.map((s) => (
+                <option key={s.id} value={s.id} className="text-[#111315]">
+                  {s.name} ({s.space_type})
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
 
         {/* ======================================================== */}
         {/* PRINTER HOUSING & ANIMATED PAPER EMERGENCE               */}

@@ -51,7 +51,9 @@ export function RestockModule() {
   const [name, setName] = useState('');
   const [category, setCategory] = useState<RestockCategory>('produce');
   const [quantity, setQuantity] = useState('1');
-  const [targetSpaceId, setTargetSpaceId] = useState(activeSpaceId !== 'all' ? activeSpaceId : spaces[0]?.id || '');
+  const [pickerSpaceId, setPickerSpaceId] = useState('');
+  const [addError, setAddError] = useState<string | null>(null);
+  const [receiptSpaceId, setReceiptSpaceId] = useState<string>('');
 
   // Edit item state
   const [editingItem, setEditingItem] = useState<RestockItem | null>(null);
@@ -86,6 +88,8 @@ export function RestockModule() {
     if (selectedCategory !== 'all') {
       setCategory(selectedCategory as RestockCategory);
     }
+    setPickerSpaceId('');
+    setAddError(null);
     setShowAddSheet(true);
   };
 
@@ -186,23 +190,53 @@ export function RestockModule() {
   const HealthIcon = healthConfig.icon;
 
   const handleShareWhatsAppGroceries = () => {
-    const text = formatRestockWhatsAppMessage(restockItems, activeSpace?.name || 'Our Home');
-    window.open(createWhatsAppShareUrl(text), '_blank');
+    if (activeSpaceId !== 'all') {
+      const itemsForSpace = restockItems.filter((i) => i.space_id === activeSpaceId);
+      const text = formatRestockWhatsAppMessage(itemsForSpace, activeSpace?.name || 'Our Space');
+      window.open(createWhatsAppShareUrl(text), '_blank');
+    } else {
+      const lines: string[] = ['*GROCERY RESTOCK LIST* (All Spaces)\n'];
+      for (const space of spaces) {
+        const spaceItems = restockItems.filter((i) => i.space_id === space.id && i.is_low && !i.is_completed);
+        if (spaceItems.length > 0) {
+          lines.push(`*${space.name.toUpperCase()}* (${space.space_type})`);
+          spaceItems.forEach((i) => lines.push(`• [ ] ${i.name}${i.quantity ? ` (${i.quantity})` : ''}`));
+          lines.push('');
+        }
+      }
+      lines.push('Sent via Synk');
+      window.open(createWhatsAppShareUrl(lines.join('\n')), '_blank');
+    }
   };
 
   const handleAddSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    setAddError(null);
     if (!name.trim()) return;
-    addRestockItem({
-      space_id: targetSpaceId || spaces[0]?.id || '',
+
+    const effectiveSpaceId = activeSpaceId !== 'all' ? activeSpaceId : pickerSpaceId;
+    if (!effectiveSpaceId) {
+      setAddError('Pick a space first');
+      return;
+    }
+
+    const res = addRestockItem({
+      space_id: effectiveSpaceId,
       name: name.trim(),
       category,
       quantity: quantity.trim() || undefined,
       is_low: true,
       is_completed: false,
     });
+
+    if (!res.success) {
+      setAddError(res.message || 'Pick a space first');
+      return;
+    }
+
     setName('');
     setQuantity('1');
+    setPickerSpaceId('');
     setShowAddSheet(false);
   };
 
@@ -254,7 +288,8 @@ export function RestockModule() {
           {/* Automatic Add Button matching current active tab */}
           <button
             onClick={handleOpenAddSheet}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#181A1D] text-white text-xs font-bold shadow-soft active:scale-95 transition-transform"
+            disabled={spaces.length === 0}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#181A1D] text-white text-xs font-bold shadow-soft active:scale-95 transition-transform disabled:opacity-50 disabled:pointer-events-none"
           >
             <Plus className="w-3.5 h-3.5 stroke-[3]" />
             <span>Add {activeAddLabel}</span>
@@ -364,9 +399,16 @@ export function RestockModule() {
                     <h4 className={`font-extrabold text-[#111315] truncate ${supermarketMode ? 'text-base' : 'text-sm'}`}>
                       {item.name}
                     </h4>
-                    <span className="text-[11px] text-[#7E8695] font-semibold uppercase">
-                      {item.category} {item.quantity ? `· ${item.quantity}` : ''}
-                    </span>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-[11px] text-[#7E8695] font-semibold uppercase">
+                        {item.category} {item.quantity ? `· ${item.quantity}` : ''}
+                      </span>
+                      {activeSpaceId === 'all' && (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#F4F6F8] text-[#7E8695]">
+                          {spaces.find((s) => s.id === item.space_id)?.name || 'Space'}
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
 
@@ -417,7 +459,8 @@ export function RestockModule() {
             </div>
             <button
               onClick={handleOpenAddSheet}
-              className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#181A1D] text-white text-xs font-bold active:scale-95 transition-transform shadow-soft"
+              disabled={spaces.length === 0}
+              className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#181A1D] text-white text-xs font-bold active:scale-95 transition-transform shadow-soft disabled:opacity-50 disabled:pointer-events-none"
             >
               <Plus className="w-3.5 h-3.5 stroke-[3]" />
               <span>Add {activeAddLabel}</span>
@@ -446,9 +489,16 @@ export function RestockModule() {
                       {item.name}
                       <Edit3 className="w-2.5 h-2.5 text-[#A3AAB8] inline" />
                     </span>
-                    <span className="text-[10px] text-[#7E8695] uppercase font-semibold">
-                      {item.category} {item.quantity ? `· ${item.quantity}` : ''}
-                    </span>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-[10px] text-[#7E8695] uppercase font-semibold">
+                        {item.category} {item.quantity ? `· ${item.quantity}` : ''}
+                      </span>
+                      {activeSpaceId === 'all' && (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#F4F6F8] text-[#7E8695]">
+                          {spaces.find((s) => s.id === item.space_id)?.name || 'Space'}
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
 
@@ -485,6 +535,11 @@ export function RestockModule() {
                 className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white shadow-soft text-xs text-[#7E8695] border border-black/[0.03]"
               >
                 <span className="line-through">{item.name}</span>
+                {activeSpaceId === 'all' && (
+                  <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-[#F4F6F8] text-[#7E8695]">
+                    {spaces.find((s) => s.id === item.space_id)?.name || 'Space'}
+                  </span>
+                )}
                 <button
                   onClick={() => toggleRestockComplete(item.id)}
                   className="hover:text-[#111315]"
@@ -520,14 +575,21 @@ export function RestockModule() {
             </div>
 
             <form onSubmit={handleAddSubmit} className="space-y-3 pt-1">
+              {addError && (
+                <div className="p-3 rounded-2xl bg-[#FFF0F4] text-[#FF3B69] text-xs font-bold">
+                  {addError}
+                </div>
+              )}
               {activeSpaceId === 'all' && (
                 <div>
                   <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Space</label>
                   <select
-                    value={targetSpaceId}
-                    onChange={(e) => setTargetSpaceId(e.target.value)}
+                    value={pickerSpaceId}
+                    onChange={(e) => setPickerSpaceId(e.target.value)}
                     className="w-full bg-[#F4F6F8] rounded-2xl px-4 py-2.5 text-xs text-[#111315] focus:outline-none"
+                    required
                   >
+                    <option value="" disabled>Select a space...</option>
                     {spaces.map((s) => (
                       <option key={s.id} value={s.id}>
                         {s.name} ({s.space_type})
@@ -684,8 +746,17 @@ export function RestockModule() {
       <RestockReceiptModal
         isOpen={showReceiptModal}
         onClose={() => setShowReceiptModal(false)}
-        items={allSpaceItems}
-        spaceName={activeSpace?.name || 'Our Home'}
+        items={restockItems.filter(
+          (i) => i.space_id === (activeSpaceId !== 'all' ? activeSpaceId : receiptSpaceId || spaces[0]?.id)
+        )}
+        spaceName={
+          activeSpaceId !== 'all'
+            ? activeSpace?.name || 'Our Space'
+            : spaces.find((s) => s.id === (receiptSpaceId || spaces[0]?.id))?.name || 'Our Space'
+        }
+        spaces={activeSpaceId === 'all' ? spaces : undefined}
+        selectedSpaceId={activeSpaceId === 'all' ? receiptSpaceId || spaces[0]?.id : undefined}
+        onSelectSpace={activeSpaceId === 'all' ? (id) => setReceiptSpaceId(id) : undefined}
       />
     </div>
   );

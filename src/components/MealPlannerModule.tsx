@@ -32,6 +32,8 @@ export function MealPlannerModule() {
   } = useSynk();
   const [durationFilter, setDurationFilter] = useState<DurationFilter>('week');
   const [showAddSheet, setShowAddSheet] = useState(false);
+  const [pickerSpaceId, setPickerSpaceId] = useState('');
+  const [addError, setAddError] = useState<string | null>(null);
   const [pushedMessage, setPushedMessage] = useState<string | null>(null);
   const [planDate, setPlanDate] = useState(() => new Date().toLocaleDateString('en-CA'));
   const [mealTypeChoice, setMealTypeChoice] = useState('Dinner');
@@ -96,9 +98,21 @@ export function MealPlannerModule() {
     (a, b) => new Date(a.plan_date).getTime() - new Date(b.plan_date).getTime()
   );
 
+  const handleOpenAddSheet = () => {
+    setPickerSpaceId('');
+    setAddError(null);
+    setShowAddSheet(true);
+  };
+
   const handleAddSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title) return;
+    if (!title.trim()) return;
+
+    const effectiveSpaceId = activeSpaceId !== 'all' ? activeSpaceId : pickerSpaceId;
+    if (!effectiveSpaceId) {
+      setAddError('Pick a space first');
+      return;
+    }
 
     const finalMealType = (
       mealTypeChoice === 'Custom' && customMealType
@@ -106,17 +120,24 @@ export function MealPlannerModule() {
         : mealTypeChoice.toLowerCase()
     ) as MealPlan['meal_type'];
 
-    addMealPlan({
-      space_id: activeSpaceId !== 'all' ? activeSpaceId : spaces[0]?.id || '',
+    const res = addMealPlan({
+      space_id: effectiveSpaceId,
       plan_date: planDate,
       meal_type: finalMealType,
-      title,
-      notes,
+      title: title.trim(),
+      notes: notes.trim() || undefined,
     });
+
+    if (!res.success) {
+      setAddError(res.message || 'Failed to add meal plan');
+      return;
+    }
 
     setTitle('');
     setNotes('');
     setCustomMealType('');
+    setPickerSpaceId('');
+    setAddError(null);
     setShowAddSheet(false);
   };
 
@@ -161,8 +182,9 @@ export function MealPlannerModule() {
           )}
 
           <button
-            onClick={() => setShowAddSheet(true)}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#181A1D] text-white text-xs font-bold shadow-soft active:scale-95 transition-transform"
+            onClick={handleOpenAddSheet}
+            disabled={spaces.length === 0}
+            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#181A1D] text-white text-xs font-bold shadow-soft active:scale-95 transition-transform disabled:opacity-50 disabled:pointer-events-none"
           >
             <Plus className="w-3.5 h-3.5 stroke-[3]" />
             <span>Plan Meal</span>
@@ -213,8 +235,9 @@ export function MealPlannerModule() {
               </p>
             </div>
             <button
-              onClick={() => setShowAddSheet(true)}
-              className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#181A1D] text-white text-xs font-bold active:scale-95 transition-transform shadow-soft"
+              onClick={handleOpenAddSheet}
+              disabled={spaces.length === 0}
+              className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#181A1D] text-white text-xs font-bold active:scale-95 transition-transform shadow-soft disabled:opacity-50 disabled:pointer-events-none"
             >
               <Plus className="w-3.5 h-3.5 stroke-[3]" />
               <span>Plan First Meal</span>
@@ -240,10 +263,15 @@ export function MealPlannerModule() {
                     className="space-y-1 min-w-0 cursor-pointer hover:opacity-85 transition-opacity"
                     title="Click to view and edit meal"
                   >
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <span className="text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#FEF3C7] text-[#D97706]">
                         {meal.meal_type}
                       </span>
+                      {activeSpaceId === 'all' && (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#F4F6F8] text-[#7E8695]">
+                          {spaces.find((s) => s.id === meal.space_id)?.name || 'Space'}
+                        </span>
+                      )}
                       <span className="text-xs text-[#7E8695] font-semibold flex items-center gap-1">
                         <Calendar className="w-3 h-3 text-[#A3AAB8]" />
                         {dateLabel}
@@ -312,7 +340,31 @@ export function MealPlannerModule() {
               </button>
             </div>
 
+            {addError && (
+              <div className="p-3 rounded-2xl bg-[#FFF0F4] text-[#FF3B69] text-xs font-bold">
+                {addError}
+              </div>
+            )}
+
             <form onSubmit={handleAddSubmit} className="space-y-3 pt-1">
+              {activeSpaceId === 'all' && (
+                <div>
+                  <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Space</label>
+                  <select
+                    value={pickerSpaceId}
+                    onChange={(e) => setPickerSpaceId(e.target.value)}
+                    className="w-full bg-[#F4F6F8] rounded-2xl px-4 py-2.5 text-xs text-[#111315] focus:outline-none"
+                    required
+                  >
+                    <option value="" disabled>Select a space...</option>
+                    {spaces.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name} ({s.space_type})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <div>
                 <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Dish Name</label>
                 <input

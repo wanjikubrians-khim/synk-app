@@ -20,6 +20,10 @@ declare
   space_ab_shared uuid;
   comm_private uuid;
   comm_shared uuid;
+  restock_shared uuid;
+  restock_personal uuid;
+  meal_shared uuid;
+  wishlist_shared uuid;
   test_count int := 0;
   test_pass int := 0;
   err_caught boolean;
@@ -158,6 +162,90 @@ begin
   else
     raise exception 'FAIL [Test 5]: Alice was able to leave her personal space!';
   end if;
+
+  -- --------------------------------------------------------------------------
+  -- TEST 6: Restock items isolation & couple sharing
+  -- --------------------------------------------------------------------------
+  test_count := test_count + 1;
+  execute format('set local request.jwt.claim.sub = %L', user_a::text);
+  insert into public.restock_items (space_id, name, category, is_low, is_completed, added_by)
+  values (space_ab_shared, 'Oat Milk', 'fridge', true, false, user_a)
+  returning id into restock_shared;
+
+  insert into public.restock_items (space_id, name, category, is_low, is_completed, added_by)
+  values (space_a_personal, 'Secret Snack', 'snacks', true, false, user_a)
+  returning id into restock_personal;
+
+  -- Bob checks restock items: should see shared, but NOT personal
+  execute format('set local request.jwt.claim.sub = %L', user_b::text);
+  select count(*) into rec from public.restock_items where id = restock_shared;
+  if rec.count <> 1 then
+    raise exception 'FAIL [Test 6a]: Bob cannot see shared restock item in couple space!';
+  end if;
+
+  select count(*) into rec from public.restock_items where id = restock_personal;
+  if rec.count <> 0 then
+    raise exception 'FAIL [Test 6b]: Bob can see Alice''s personal restock item!';
+  end if;
+
+  -- Charlie checks restock items: should see 0
+  execute format('set local request.jwt.claim.sub = %L', user_c::text);
+  select count(*) into rec from public.restock_items where id in (restock_shared, restock_personal);
+  if rec.count <> 0 then
+    raise exception 'FAIL [Test 6c]: Charlie can see restock items in foreign spaces!';
+  end if;
+  test_pass := test_pass + 1;
+  raise notice 'PASS [Test 6]: Restock items are scoped to spaces and isolated from outsiders.';
+
+  -- --------------------------------------------------------------------------
+  -- TEST 7: Meal plans isolation & couple sharing
+  -- --------------------------------------------------------------------------
+  test_count := test_count + 1;
+  execute format('set local request.jwt.claim.sub = %L', user_a::text);
+  insert into public.meal_plans (space_id, plan_date, meal_type, title)
+  values (space_ab_shared, current_date, 'dinner', 'Homemade Pasta')
+  returning id into meal_shared;
+
+  -- Bob checks meal plans
+  execute format('set local request.jwt.claim.sub = %L', user_b::text);
+  select count(*) into rec from public.meal_plans where id = meal_shared;
+  if rec.count <> 1 then
+    raise exception 'FAIL [Test 7a]: Bob cannot see shared meal plan in couple space!';
+  end if;
+
+  -- Charlie checks meal plans
+  execute format('set local request.jwt.claim.sub = %L', user_c::text);
+  select count(*) into rec from public.meal_plans where id = meal_shared;
+  if rec.count <> 0 then
+    raise exception 'FAIL [Test 7b]: Charlie can see meal plan in couple space!';
+  end if;
+  test_pass := test_pass + 1;
+  raise notice 'PASS [Test 7]: Meal plans are visible to space members and isolated from outsiders.';
+
+  -- --------------------------------------------------------------------------
+  -- TEST 8: Wishlist items isolation & couple sharing
+  -- --------------------------------------------------------------------------
+  test_count := test_count + 1;
+  execute format('set local request.jwt.claim.sub = %L', user_a::text);
+  insert into public.wishlist_items (space_id, user_id, title, target_amount, current_amount, frequency)
+  values (space_ab_shared, user_a, 'Trip to Japan', 3000, 500, 'monthly')
+  returning id into wishlist_shared;
+
+  -- Bob checks wishlist
+  execute format('set local request.jwt.claim.sub = %L', user_b::text);
+  select count(*) into rec from public.wishlist_items where id = wishlist_shared;
+  if rec.count <> 1 then
+    raise exception 'FAIL [Test 8a]: Bob cannot see shared wishlist goal in couple space!';
+  end if;
+
+  -- Charlie checks wishlist
+  execute format('set local request.jwt.claim.sub = %L', user_c::text);
+  select count(*) into rec from public.wishlist_items where id = wishlist_shared;
+  if rec.count <> 0 then
+    raise exception 'FAIL [Test 8b]: Charlie can see wishlist item in couple space!';
+  end if;
+  test_pass := test_pass + 1;
+  raise notice 'PASS [Test 8]: Wishlist items are visible to space members and isolated from outsiders.';
 
   raise notice '------------------------------------------------------------';
   raise notice 'ALL % OF % TESTS PASSED SUCCESSFULLY', test_pass, test_count;
