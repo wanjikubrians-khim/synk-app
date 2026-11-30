@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { useSynk } from '@/lib/store';
 import { 
-  MapPin, 
+  Users, 
   ChevronDown, 
   Check, 
   Flame, 
@@ -12,7 +12,10 @@ import {
   LogOut, 
   UserCheck, 
   X,
-  Share2
+  Share2,
+  UserPlus,
+  Search,
+  Sparkles
 } from 'lucide-react';
 import { AuthModal } from './AuthModal';
 
@@ -28,15 +31,26 @@ export function TopBar() {
     updateSpace, 
     createSpace, 
     isAuthenticated, 
-    signOut 
+    signOut,
+    pendingInvites,
+    acceptSpaceInvite,
+    declineSpaceInvite,
+    inviteUserByUsername
   } = useSynk();
 
   // Modals & Sheets
   const [showProfileSheet, setShowProfileSheet] = useState(false);
   const [showSpaceSheet, setShowSpaceSheet] = useState(false);
   const [showAddSpace, setShowAddSpace] = useState(false);
+  const [showInviteSection, setShowInviteSection] = useState(false);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [authMode, setAuthMode] = useState<'signup' | 'signin'>('signup');
+
+  // Username Invite state
+  const [searchUsername, setSearchUsername] = useState('');
+  const [isSearchingUser, setIsSearchingUser] = useState(false);
+  const [userSearchResults, setUserSearchResults] = useState<{ id: string; username: string; full_name: string | null }[]>([]);
+  const [inviteStatusMessage, setInviteStatusMessage] = useState<{ text: string; isError?: boolean } | null>(null);
 
   // Profile Edit fields
   const [editFullName, setEditFullName] = useState(currentUser.full_name || '');
@@ -52,6 +66,41 @@ export function TopBar() {
   // Clipboard state
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedPairCode, setCopiedPairCode] = useState(false);
+
+  const handleSearchUsers = async (query: string) => {
+    setSearchUsername(query);
+    setInviteStatusMessage(null);
+    const clean = query.trim().replace(/^@/, '');
+    if (clean.length < 2) {
+      setUserSearchResults([]);
+      return;
+    }
+    setIsSearchingUser(true);
+    try {
+      const res = await fetch(`/api/users/search?q=${encodeURIComponent(clean)}`);
+      const data = await res.json();
+      setUserSearchResults(data.users || []);
+    } catch {
+      setUserSearchResults([]);
+    } finally {
+      setIsSearchingUser(false);
+    }
+  };
+
+  const handleSendInvite = async (targetUsername: string) => {
+    const spaceToInvite = activeSpaceId !== 'all' ? activeSpaceId : spaces[0]?.id;
+    if (!spaceToInvite) return;
+
+    setInviteStatusMessage(null);
+    const res = await inviteUserByUsername(targetUsername, spaceToInvite);
+    if (res.success) {
+      setInviteStatusMessage({ text: res.message, isError: false });
+      setSearchUsername('');
+      setUserSearchResults([]);
+    } else {
+      setInviteStatusMessage({ text: res.message, isError: true });
+    }
+  };
 
   const handleCopyBooking = () => {
     const url = `${window.location.origin}/book/${currentUser.username}`;
@@ -94,6 +143,41 @@ export function TopBar() {
 
   return (
     <>
+      {/* PENDING INVITES BANNER */}
+      {pendingInvites.length > 0 && (
+        <div className="bg-[#E6F8F3] border-b border-[#00BA88]/20 px-5 py-2.5">
+          <div className="max-w-md mx-auto space-y-2">
+            {pendingInvites.map((invite) => (
+              <div
+                key={invite.id}
+                className="flex items-center justify-between gap-3 text-xs"
+              >
+                <div className="min-w-0">
+                  <span className="font-extrabold text-[#00BA88]">Invite: </span>
+                  <span className="font-bold text-[#111315]">
+                    {invite.partner_name || 'A friend'} invited you to join &ldquo;{invite.name}&rdquo;
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    onClick={() => acceptSpaceInvite(invite.id)}
+                    className="px-3 py-1 rounded-full bg-[#00BA88] text-white font-bold active:scale-95 shadow-sm"
+                  >
+                    Accept
+                  </button>
+                  <button
+                    onClick={() => declineSpaceInvite(invite.id)}
+                    className="px-2.5 py-1 rounded-full bg-white text-[#7E8695] font-bold border border-black/[0.04] active:scale-95"
+                  >
+                    Decline
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       <header className="sticky top-0 z-20 bg-[#F4F6F8]/80 backdrop-blur-lg pt-safe px-5 sm:px-6 pb-2">
         <div className="max-w-md mx-auto flex items-center justify-between">
           {/* Left: Greeting & Active Space Selector */}
@@ -104,12 +188,13 @@ export function TopBar() {
             <button
               onClick={() => {
                 setShowAddSpace(false);
+                setShowInviteSection(false);
                 setShowSpaceSheet(true);
               }}
-              className="flex items-center gap-1 text-xs font-semibold text-[#00BA88] hover:text-[#009b70] transition-colors"
+              className="inline-flex items-center gap-1.5 text-xs font-bold text-[#00BA88] hover:text-[#009b70] transition-colors mt-0.5"
               title="Switch Space"
             >
-              <MapPin className="w-3 h-3 stroke-[2.5]" />
+              <Users className="w-3.5 h-3.5" />
               <span>
                 {activeSpaceId === 'all'
                   ? 'All Spaces'
@@ -331,7 +416,7 @@ export function TopBar() {
       )}
 
       {/* ======================================================== */}
-      {/* 2. DEDICATED SPACES SHEET (Triggered by MapPin Dropdown) */}
+      {/* 2. DEDICATED SPACES SHEET (Triggered by Space Selector) */}
       {/* ======================================================== */}
       {showSpaceSheet && (
         <div className="fixed inset-0 z-[70] bg-black/40 backdrop-blur-sm flex flex-col justify-end p-4 pb-12">
@@ -343,15 +428,101 @@ export function TopBar() {
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-base font-extrabold text-[#111315]">Your Spaces</h3>
-                <p className="text-xs text-[#7E8695]">Switch between shared spaces or your personal list</p>
+                <p className="text-xs text-[#7E8695]">Switch spaces or invite people by username</p>
               </div>
-              <button
-                onClick={() => setShowAddSpace(!showAddSpace)}
-                className="text-xs font-bold text-[#00BA88] hover:underline"
-              >
-                {showAddSpace ? 'Cancel' : '+ New Space'}
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => {
+                    setShowInviteSection(!showInviteSection);
+                    setShowAddSpace(false);
+                  }}
+                  className="text-xs font-bold text-[#00BA88] hover:underline"
+                >
+                  {showInviteSection ? 'Cancel' : '+ Add Person'}
+                </button>
+                <button
+                  onClick={() => {
+                    setShowAddSpace(!showAddSpace);
+                    setShowInviteSection(false);
+                  }}
+                  className="text-xs font-bold text-[#111315] hover:underline"
+                >
+                  {showAddSpace ? 'Cancel' : '+ New Space'}
+                </button>
+              </div>
             </div>
+
+            {/* Invite by Username Section */}
+            {showInviteSection && (
+              <div className="p-3.5 rounded-2xl bg-[#F9FAFB] border border-[#EAECEF] space-y-3">
+                <div>
+                  <div className="text-xs font-bold text-[#111315]">
+                    Invite to &ldquo;{activeSpace?.name || 'Personal Space'}&rdquo;
+                  </div>
+                  <div className="text-[11px] text-[#7E8695]">
+                    Enter their username. They can accept the request inside their app.
+                  </div>
+                </div>
+
+                <div className="relative">
+                  <Search className="w-4 h-4 text-[#7E8695] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    placeholder="Search by username (e.g. maryann)"
+                    value={searchUsername}
+                    onChange={(e) => handleSearchUsers(e.target.value)}
+                    className="w-full bg-white rounded-xl pl-9 pr-4 py-2 text-xs text-[#111315] placeholder-[#A3AAB8] border border-[#EAECEF] focus:outline-none"
+                  />
+                </div>
+
+                {isSearchingUser && (
+                  <div className="text-xs text-[#7E8695] text-center py-1">Searching users...</div>
+                )}
+
+                {userSearchResults.length > 0 && (
+                  <div className="space-y-1.5 max-h-36 overflow-y-auto">
+                    {userSearchResults.map((u) => (
+                      <div
+                        key={u.id}
+                        className="p-2 rounded-xl bg-white border border-[#EAECEF] flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-[#111315] truncate">
+                            {u.full_name || u.username}
+                          </div>
+                          <div className="text-[10px] text-[#7E8695]">@{u.username}</div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleSendInvite(u.username)}
+                          className="px-3 py-1 rounded-full bg-[#00BA88] text-white text-[11px] font-bold active:scale-95 transition-transform shrink-0"
+                        >
+                          Send Invite
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {inviteStatusMessage && (
+                  <div className={`p-2 rounded-xl text-xs font-bold ${
+                    inviteStatusMessage.isError ? 'bg-[#FFF0F4] text-[#FF3B69]' : 'bg-[#E6F8F3] text-[#00BA88]'
+                  }`}>
+                    {inviteStatusMessage.text}
+                  </div>
+                )}
+
+                {searchUsername.trim().length >= 2 && userSearchResults.length === 0 && !isSearchingUser && (
+                  <button
+                    type="button"
+                    onClick={() => handleSendInvite(searchUsername)}
+                    className="w-full py-2.5 rounded-full bg-[#181A1D] text-white text-xs font-bold active:scale-95 shadow-sm"
+                  >
+                    Send Invite to @{searchUsername.replace(/^@/, '')}
+                  </button>
+                )}
+              </div>
+            )}
 
             {/* Partner Pair Code (Only shown in Spaces Sheet) */}
             {activeSpace?.invite_code && (

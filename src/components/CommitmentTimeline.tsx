@@ -6,7 +6,6 @@ import { Commitment, ConflictAlert, ReminderOption } from '@/types';
 import { 
   Lock, 
   Clock, 
-  MapPin, 
   Plus, 
   Sparkles, 
   Trash2, 
@@ -14,7 +13,6 @@ import {
   Calendar,
   ChevronLeft,
   ChevronRight,
-  MessageCircle,
   Bell,
   MoreHorizontal,
   Download,
@@ -22,6 +20,7 @@ import {
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { createWhatsAppShareUrl, formatCommitmentWhatsAppMessage } from '@/lib/whatsapp';
+import { WhatsAppIcon } from './icons/WhatsAppIcon';
 import { 
   requestNotificationPermission, 
   sendLocalNotification, 
@@ -255,10 +254,10 @@ export function CommitmentTimeline() {
                 </button>
                 <button
                   onClick={() => handleShareWhatsApp(sortedCommitments[0], false)}
-                  className="px-3 py-1.5 rounded-full bg-[#E6F8F3] text-[#00BA88] text-[11px] font-bold flex items-center gap-1 hover:bg-[#d6f4ea] active:scale-95 transition-all"
+                  className="px-3 py-1.5 rounded-full bg-[#E6F8F3] text-[#111315] text-[11px] font-bold flex items-center gap-1.5 hover:bg-[#d6f6e1] active:scale-95 transition-all shadow-sm"
                 >
-                  <MessageCircle className="w-3 h-3" />
-                  <span>Invite</span>
+                  <WhatsAppIcon className="w-3.5 h-3.5 text-[#25D366]" />
+                  <span>WhatsApp</span>
                 </button>
               </div>
             </div>
@@ -572,7 +571,7 @@ export function CommitmentTimeline() {
                 onClick={() => handleShareWhatsApp(activeActionCommitment, true)}
                 className="w-full p-3.5 rounded-2xl bg-[#F9FAFB] text-[#111315] font-bold text-xs flex items-center gap-2 hover:bg-[#F4F6F8] active:scale-98 transition-transform"
               >
-                <MessageCircle className="w-4 h-4 text-[#25D366]" />
+                <WhatsAppIcon className="w-4 h-4 text-[#25D366]" />
                 <span>Send WhatsApp Reminder Nudge to Partner</span>
               </button>
 
@@ -580,7 +579,7 @@ export function CommitmentTimeline() {
                 onClick={() => handleShareWhatsApp(activeActionCommitment, false)}
                 className="w-full p-3.5 rounded-2xl bg-[#F9FAFB] text-[#111315] font-bold text-xs flex items-center gap-2 hover:bg-[#F4F6F8] active:scale-98 transition-transform"
               >
-                <MessageCircle className="w-4 h-4 text-[#7E8695]" />
+                <WhatsAppIcon className="w-4 h-4 text-[#25D366]" />
                 <span>Send WhatsApp Invite to Partner</span>
               </button>
 

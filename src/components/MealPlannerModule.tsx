@@ -3,8 +3,9 @@
 import React, { useState } from 'react';
 import { useSynk } from '@/lib/store';
 import { MealPlan } from '@/types';
-import { Utensils, ChefHat, Plus, Trash2, Calendar, ShoppingBag, MessageCircle, Clock } from 'lucide-react';
+import { Utensils, ChefHat, Plus, Trash2, Calendar, ShoppingBag, Clock, Edit3, X } from 'lucide-react';
 import { createWhatsAppShareUrl } from '@/lib/whatsapp';
+import { WhatsAppIcon } from './icons/WhatsAppIcon';
 
 type DurationFilter = 'week' | 'weekend' | 'two-weeks' | 'month' | 'all';
 
@@ -19,7 +20,7 @@ const PRESET_MEAL_TYPES = [
 ];
 
 export function MealPlannerModule() {
-  const { mealPlans, activeSpaceId, spaces, activeSpace, addMealPlan, deleteMealPlan, addRestockItem } = useSynk();
+  const { mealPlans, activeSpaceId, spaces, activeSpace, addMealPlan, updateMealPlan, deleteMealPlan, addRestockItem } = useSynk();
   const [durationFilter, setDurationFilter] = useState<DurationFilter>('week');
   const [showAddSheet, setShowAddSheet] = useState(false);
   const [planDate, setPlanDate] = useState('2026-11-29');
@@ -29,6 +30,33 @@ export function MealPlannerModule() {
   const [notes, setNotes] = useState('');
   const [ingredientToPush, setIngredientToPush] = useState('');
   const [pushedMessage, setPushedMessage] = useState<string | null>(null);
+
+  // Edit meal state
+  const [editingMeal, setEditingMeal] = useState<MealPlan | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editPlanDate, setEditPlanDate] = useState('');
+  const [editMealType, setEditMealType] = useState('Dinner');
+  const [editNotes, setEditNotes] = useState('');
+
+  const handleOpenEditMeal = (m: MealPlan) => {
+    setEditingMeal(m);
+    setEditTitle(m.title);
+    setEditPlanDate(m.plan_date);
+    setEditMealType(m.meal_type);
+    setEditNotes(m.notes || '');
+  };
+
+  const handleSaveEditMeal = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingMeal || !editTitle.trim()) return;
+    updateMealPlan(editingMeal.id, {
+      title: editTitle.trim(),
+      plan_date: editPlanDate,
+      meal_type: editMealType.toLowerCase() as MealPlan['meal_type'],
+      notes: editNotes.trim() || undefined,
+    });
+    setEditingMeal(null);
+  };
 
   const filteredMealsBySpace = mealPlans.filter((m) => {
     if (activeSpaceId === 'all') return true;
@@ -131,10 +159,10 @@ export function MealPlannerModule() {
           {sortedMeals.length > 0 && (
             <button
               onClick={handleShareMealsWhatsApp}
-              className="p-2 rounded-full bg-[#E6F8F3] text-[#00BA88] hover:bg-[#d4f6eb] active:scale-95 transition-all"
+              className="p-2 rounded-full bg-[#E6F8F3] text-[#25D366] hover:bg-[#d6f6e1] active:scale-95 transition-all shadow-sm"
               title="Share on WhatsApp"
             >
-              <MessageCircle className="w-4 h-4" />
+              <WhatsAppIcon className="w-4 h-4" />
             </button>
           )}
 
@@ -213,7 +241,11 @@ export function MealPlannerModule() {
                 className="bg-white rounded-[26px] p-4 shadow-card border border-black/[0.015] space-y-2.5 transition-transform active:scale-[0.99]"
               >
                 <div className="flex items-start justify-between gap-2">
-                  <div className="space-y-1 min-w-0">
+                  <div 
+                    onClick={() => handleOpenEditMeal(meal)}
+                    className="space-y-1 min-w-0 cursor-pointer hover:opacity-85 transition-opacity"
+                    title="Click to view and edit meal"
+                  >
                     <div className="flex items-center gap-2">
                       <span className="text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#FEF3C7] text-[#D97706]">
                         {meal.meal_type}
@@ -223,8 +255,9 @@ export function MealPlannerModule() {
                         {dateLabel}
                       </span>
                     </div>
-                    <h3 className="text-base font-extrabold text-[#111315] tracking-tight truncate">
-                      {meal.title}
+                    <h3 className="text-base font-extrabold text-[#111315] tracking-tight truncate flex items-center gap-1.5">
+                      <span>{meal.title}</span>
+                      <Edit3 className="w-2.5 h-2.5 text-[#A3AAB8]" />
                     </h3>
                   </div>
 
@@ -357,6 +390,101 @@ export function MealPlannerModule() {
               >
                 Save Meal
               </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* EDIT MEAL SHEET */}
+      {editingMeal && (
+        <div className="fixed inset-0 z-[70] bg-black/40 backdrop-blur-sm flex flex-col justify-end p-4 pb-12">
+          <div className="absolute inset-0" onClick={() => setEditingMeal(null)} />
+
+          <div className="relative bg-white rounded-[32px] p-6 max-w-md w-full mx-auto shadow-2xl space-y-4 max-h-[85vh] overflow-y-auto">
+            <div className="w-12 h-1.5 rounded-full bg-[#EAECEF] mx-auto -mt-2 mb-2" />
+
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-extrabold text-[#111315]">Edit Planned Meal</h3>
+                <p className="text-xs text-[#7E8695]">Change recipe, date, or notes</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingMeal(null)}
+                className="p-1 rounded-full text-[#7E8695] hover:bg-[#F4F6F8]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEditMeal} className="space-y-3 pt-1">
+              <div>
+                <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Meal Title</label>
+                <input
+                  type="text"
+                  value={editTitle}
+                  onChange={(e) => setEditTitle(e.target.value)}
+                  className="w-full bg-[#F4F6F8] rounded-2xl px-4 py-3 text-xs text-[#111315] focus:outline-none"
+                  required
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Date</label>
+                  <input
+                    type="date"
+                    value={editPlanDate}
+                    onChange={(e) => setEditPlanDate(e.target.value)}
+                    className="w-full bg-[#F4F6F8] rounded-2xl px-3 py-2 text-xs text-[#111315] focus:outline-none"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Meal Type</label>
+                  <select
+                    value={editMealType}
+                    onChange={(e) => setEditMealType(e.target.value)}
+                    className="w-full bg-[#F4F6F8] rounded-2xl px-3 py-2 text-xs text-[#111315] focus:outline-none capitalize"
+                  >
+                    {PRESET_MEAL_TYPES.filter(t => t !== 'Custom').map((t) => (
+                      <option key={t} value={t.toLowerCase()}>
+                        {t}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Notes / Recipe</label>
+                <textarea
+                  rows={2}
+                  value={editNotes}
+                  onChange={(e) => setEditNotes(e.target.value)}
+                  className="w-full bg-[#F4F6F8] rounded-2xl px-4 py-2.5 text-xs text-[#111315] placeholder-[#A3AAB8] focus:outline-none"
+                />
+              </div>
+
+              <div className="flex gap-2 pt-2">
+                <button
+                  type="submit"
+                  className="flex-1 py-3.5 rounded-full bg-[#181A1D] text-white text-xs font-bold active:scale-98 shadow-md"
+                >
+                  Save Changes
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    deleteMealPlan(editingMeal.id);
+                    setEditingMeal(null);
+                  }}
+                  className="px-4 py-3.5 rounded-full bg-[#FFF0F4] text-[#FF3B69] hover:bg-[#FFE0E8] text-xs font-bold active:scale-95"
+                  title="Delete meal"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
             </form>
           </div>
         </div>

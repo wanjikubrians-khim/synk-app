@@ -62,6 +62,8 @@ export interface MealPlan {
   notes?: string;
 }
 
+export type GoalFrequency = 'weekly' | 'monthly' | 'date' | 'general';
+
 export interface WishlistItem {
   id: string;
   space_id: string;
@@ -70,7 +72,9 @@ export interface WishlistItem {
   url?: string;
   target_amount: number;
   current_amount: number;
-  cooling_hours: number;
+  frequency?: GoalFrequency;
+  target_date?: string; // YYYY-MM-DD or formatted date
+  cooling_hours?: number;
   cooling_until?: string; // ISO string
   is_purchased: boolean;
 }

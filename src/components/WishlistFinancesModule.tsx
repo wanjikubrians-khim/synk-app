@@ -1,74 +1,163 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { useSynk } from '@/lib/store';
-import { WishlistItem } from '@/types';
-import { PiggyBank, Clock, Plus, CheckCircle2, ShieldCheck, ExternalLink } from 'lucide-react';
+import { WishlistItem, GoalFrequency } from '@/types';
+import { PiggyBank, Plus, CheckCircle2, ExternalLink, Calendar, Edit3, Trash2, X, DollarSign } from 'lucide-react';
+
+const FREQUENCY_OPTIONS: { key: GoalFrequency; label: string; desc: string }[] = [
+  { key: 'monthly', label: 'Monthly Goal', desc: 'Saved or spent every month' },
+  { key: 'weekly', label: 'Weekly Goal', desc: 'Saved or budgeted each week' },
+  { key: 'date', label: 'By Target Date', desc: 'A specific target deadline' },
+  { key: 'general', label: 'General Savings', desc: 'Open goal without a deadline' },
+];
 
 export function WishlistFinancesModule() {
-  const { wishlistItems, activeSpaceId, spaces, addWishlistItem, contributeToWishlist } = useSynk();
+  const { wishlistItems, activeSpaceId, spaces, addWishlistItem, updateWishlistItem, deleteWishlistItem, contributeToWishlist } = useSynk();
+  
+  const [selectedFilter, setSelectedFilter] = useState<'all' | GoalFrequency>('all');
   const [showAddSheet, setShowAddSheet] = useState(false);
+  const [activeItem, setActiveItem] = useState<WishlistItem | null>(null);
+  const [isEditingActive, setIsEditingActive] = useState(false);
+
+  // Form states (Add)
   const [title, setTitle] = useState('');
   const [targetAmount, setTargetAmount] = useState('100');
-  const [coolingHours, setCoolingHours] = useState('48');
+  const [frequency, setFrequency] = useState<GoalFrequency>('monthly');
+  const [targetDate, setTargetDate] = useState('');
   const [url, setUrl] = useState('');
-  const [now, setNow] = useState<number>(0);
 
-  useEffect(() => {
-    setNow(Date.now());
-  }, []);
+  // Form states (Edit)
+  const [editTitle, setEditTitle] = useState('');
+  const [editTargetAmount, setEditTargetAmount] = useState('100');
+  const [editCurrentAmount, setEditCurrentAmount] = useState('0');
+  const [editFrequency, setEditFrequency] = useState<GoalFrequency>('monthly');
+  const [editTargetDate, setEditTargetDate] = useState('');
+  const [editUrl, setEditUrl] = useState('');
+  const [customAddAmount, setCustomAddAmount] = useState('');
 
-  const filteredItems = wishlistItems.filter((w) => {
-    if (activeSpaceId === 'all') return true;
-    return w.space_id === activeSpaceId;
-  });
+  const filteredItems = wishlistItems
+    .filter((w) => (activeSpaceId === 'all' ? true : w.space_id === activeSpaceId))
+    .filter((w) => {
+      if (selectedFilter === 'all') return true;
+      const itemFreq = w.frequency || (w.target_date ? 'date' : 'monthly');
+      return itemFreq === selectedFilter;
+    });
+
+  const handleOpenCard = (item: WishlistItem) => {
+    setActiveItem(item);
+    setIsEditingActive(false);
+    setEditTitle(item.title);
+    setEditTargetAmount(String(item.target_amount));
+    setEditCurrentAmount(String(item.current_amount));
+    setEditFrequency(item.frequency || (item.target_date ? 'date' : 'monthly'));
+    setEditTargetDate(item.target_date || (item.cooling_until ? item.cooling_until.split('T')[0] : ''));
+    setEditUrl(item.url || '');
+    setCustomAddAmount('');
+  };
 
   const handleAddSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title) return;
-
-    const hours = parseInt(coolingHours, 10) || 0;
-    const coolingUntil = hours > 0 
-      ? new Date(Date.now() + hours * 60 * 60 * 1000).toISOString() 
-      : undefined;
+    if (!title.trim()) return;
 
     addWishlistItem({
       space_id: activeSpaceId !== 'all' ? activeSpaceId : spaces[0]?.id || '',
-      title,
-      target_amount: parseFloat(targetAmount) || 0,
+      title: title.trim(),
+      target_amount: Math.max(0, parseFloat(targetAmount) || 0),
       current_amount: 0,
-      cooling_hours: hours,
-      cooling_until: coolingUntil,
-      url,
+      frequency,
+      target_date: frequency === 'date' && targetDate ? targetDate : undefined,
+      cooling_hours: frequency === 'weekly' ? 7 : frequency === 'monthly' ? 30 : 0,
+      cooling_until: frequency === 'date' && targetDate ? new Date(targetDate).toISOString() : undefined,
+      url: url.trim() || undefined,
       is_purchased: false,
     });
 
     setTitle('');
     setTargetAmount('100');
+    setFrequency('monthly');
+    setTargetDate('');
     setUrl('');
     setShowAddSheet(false);
   };
 
-  const getCoolingStatus = (item: WishlistItem) => {
-    if (!item.cooling_until || !now) return null;
-    const diff = new Date(item.cooling_until).getTime() - now;
-    if (diff <= 0) {
-      return { cooled: true, label: 'Cooldown Complete (Safe to Buy)' };
+  const handleEditSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeItem || !editTitle.trim()) return;
+
+    const targetVal = Math.max(0, parseFloat(editTargetAmount) || 0);
+    const currentVal = Math.max(0, parseFloat(editCurrentAmount) || 0);
+
+    updateWishlistItem(activeItem.id, {
+      title: editTitle.trim(),
+      target_amount: targetVal,
+      current_amount: currentVal,
+      frequency: editFrequency,
+      target_date: editFrequency === 'date' && editTargetDate ? editTargetDate : undefined,
+      cooling_until: editFrequency === 'date' && editTargetDate ? new Date(editTargetDate).toISOString() : undefined,
+      url: editUrl.trim() || undefined,
+      is_purchased: targetVal > 0 && currentVal >= targetVal,
+    });
+
+    setActiveItem({
+      ...activeItem,
+      title: editTitle.trim(),
+      target_amount: targetVal,
+      current_amount: currentVal,
+      frequency: editFrequency,
+      target_date: editFrequency === 'date' && editTargetDate ? editTargetDate : undefined,
+      url: editUrl.trim() || undefined,
+      is_purchased: targetVal > 0 && currentVal >= targetVal,
+    });
+
+    setIsEditingActive(false);
+  };
+
+  const handleAddCustomMoney = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeItem) return;
+    const addVal = parseFloat(customAddAmount);
+    if (!addVal || addVal <= 0) return;
+
+    contributeToWishlist(activeItem.id, addVal);
+    const newCurrent = Math.min(activeItem.current_amount + addVal, activeItem.target_amount);
+    setActiveItem({
+      ...activeItem,
+      current_amount: newCurrent,
+      is_purchased: newCurrent >= activeItem.target_amount,
+    });
+    setCustomAddAmount('');
+  };
+
+  const handleDeleteActive = () => {
+    if (!activeItem) return;
+    if (confirm(`Are you sure you want to delete "${activeItem.title}"?`)) {
+      deleteWishlistItem(activeItem.id);
+      setActiveItem(null);
     }
-    const hoursLeft = Math.ceil(diff / (1000 * 60 * 60));
-    return { cooled: false, label: `${hoursLeft}h Impulse Cooldown` };
+  };
+
+  const getFrequencyBadge = (item: WishlistItem) => {
+    const freq = item.frequency || (item.target_date ? 'date' : 'monthly');
+    if (freq === 'weekly') return 'Weekly Goal';
+    if (freq === 'monthly') return 'Monthly Goal';
+    if (freq === 'date' && (item.target_date || item.cooling_until)) {
+      const d = item.target_date || item.cooling_until?.split('T')[0];
+      return `Target: ${d}`;
+    }
+    return 'General Savings';
   };
 
   return (
-    <div className="space-y-5">
-      {/* Top Header & Serene Actions */}
+    <div className="space-y-4">
+      {/* Top Header & Actions */}
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-base font-extrabold text-[#111315] tracking-tight">
-            Goals & Wishlist
+            Goals & Savings
           </h2>
           <p className="text-xs text-[#7E8695] mt-0.5">
-            {filteredItems.length} tracked items
+            {filteredItems.length} active {filteredItems.length === 1 ? 'goal' : 'goals'}
           </p>
         </div>
 
@@ -77,11 +166,65 @@ export function WishlistFinancesModule() {
           className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#181A1D] text-white text-xs font-bold shadow-soft active:scale-95 transition-transform"
         >
           <Plus className="w-3.5 h-3.5 stroke-[3]" />
-          <span>Add Goal</span>
+          <span>New Goal</span>
         </button>
       </div>
 
-      {/* Wishlist Feed */}
+      {/* Frequency Filter Pills */}
+      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1">
+        <button
+          onClick={() => setSelectedFilter('all')}
+          className={`px-3 py-1.5 rounded-full text-xs font-bold shrink-0 transition-all ${
+            selectedFilter === 'all'
+              ? 'bg-[#181A1D] text-white shadow-sm'
+              : 'bg-white text-[#7E8695] hover:text-[#111315] border border-black/[0.04]'
+          }`}
+        >
+          All Goals
+        </button>
+        <button
+          onClick={() => setSelectedFilter('monthly')}
+          className={`px-3 py-1.5 rounded-full text-xs font-bold shrink-0 transition-all ${
+            selectedFilter === 'monthly'
+              ? 'bg-[#181A1D] text-white shadow-sm'
+              : 'bg-white text-[#7E8695] hover:text-[#111315] border border-black/[0.04]'
+          }`}
+        >
+          Monthly
+        </button>
+        <button
+          onClick={() => setSelectedFilter('weekly')}
+          className={`px-3 py-1.5 rounded-full text-xs font-bold shrink-0 transition-all ${
+            selectedFilter === 'weekly'
+              ? 'bg-[#181A1D] text-white shadow-sm'
+              : 'bg-white text-[#7E8695] hover:text-[#111315] border border-black/[0.04]'
+          }`}
+        >
+          Weekly
+        </button>
+        <button
+          onClick={() => setSelectedFilter('date')}
+          className={`px-3 py-1.5 rounded-full text-xs font-bold shrink-0 transition-all ${
+            selectedFilter === 'date'
+              ? 'bg-[#181A1D] text-white shadow-sm'
+              : 'bg-white text-[#7E8695] hover:text-[#111315] border border-black/[0.04]'
+          }`}
+        >
+          By Date
+        </button>
+        <button
+          onClick={() => setSelectedFilter('general')}
+          className={`px-3 py-1.5 rounded-full text-xs font-bold shrink-0 transition-all ${
+            selectedFilter === 'general'
+              ? 'bg-[#181A1D] text-white shadow-sm'
+              : 'bg-white text-[#7E8695] hover:text-[#111315] border border-black/[0.04]'
+          }`}
+        >
+          General
+        </button>
+      </div>
+
+      {/* Goals Feed */}
       <div className="space-y-3">
         {filteredItems.length === 0 ? (
           <div className="text-center py-12 px-4 rounded-[32px] bg-white shadow-card border border-black/[0.02] text-[#7E8695] space-y-4">
@@ -89,9 +232,9 @@ export function WishlistFinancesModule() {
               <PiggyBank className="w-6 h-6 stroke-[2]" />
             </div>
             <div>
-              <p className="text-sm font-extrabold text-[#111315]">No goals or wishes saved yet</p>
+              <p className="text-sm font-extrabold text-[#111315]">No goals in this view</p>
               <p className="text-xs mt-1 text-[#7E8695] max-w-xs mx-auto">
-                Add a shared getaway fund, home purchase, or personal wish with impulse cooldown timers.
+                Set monthly savings, weekly targets, or trip funds to track your milestones together.
               </p>
             </div>
             <button
@@ -99,51 +242,51 @@ export function WishlistFinancesModule() {
               className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#181A1D] text-white text-xs font-bold active:scale-95 transition-transform shadow-soft"
             >
               <Plus className="w-3.5 h-3.5 stroke-[3]" />
-              <span>Add First Goal</span>
+              <span>Create Goal</span>
             </button>
           </div>
         ) : (
           filteredItems.map((item) => {
-            const cooling = getCoolingStatus(item);
             const progress = item.target_amount > 0 
               ? Math.min(Math.round((item.current_amount / item.target_amount) * 100), 100) 
               : 100;
+            const remaining = Math.max(0, item.target_amount - item.current_amount);
 
             return (
               <div
                 key={item.id}
-                className="bg-white rounded-[28px] p-5 shadow-card border border-black/[0.03] space-y-3"
+                onClick={() => handleOpenCard(item)}
+                className="bg-white rounded-[26px] p-5 shadow-card border border-black/[0.03] space-y-3 cursor-pointer hover:border-black/[0.08] active:scale-[0.99] transition-all"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <h3 className="text-base font-extrabold text-[#111315] tracking-tight truncate flex items-center gap-1.5">
-                      {item.title}
-                      {item.url && (
-                        <a
-                          href={item.url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="text-[#7E8695] hover:text-[#00BA88]"
-                        >
-                          <ExternalLink className="w-3.5 h-3.5" />
-                        </a>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-[#F4F6F8] text-[#555A64]">
+                        {getFrequencyBadge(item)}
+                      </span>
+                      {item.is_purchased && (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#E6F8F3] text-[#00BA88] flex items-center gap-1">
+                          <CheckCircle2 className="w-3 h-3" />
+                          Completed
+                        </span>
                       )}
+                    </div>
+                    <h3 className="text-base font-extrabold text-[#111315] tracking-tight truncate mt-1">
+                      {item.title}
                     </h3>
                     <div className="text-xs text-[#7E8695] mt-0.5">
-                      <span className="font-bold text-[#111315]">${item.current_amount}</span> of ${item.target_amount}
+                      <span className="font-bold text-[#111315]">${item.current_amount}</span> saved of ${item.target_amount}
+                      {!item.is_purchased && remaining > 0 && (
+                        <span className="text-[#A3AAB8]"> (${remaining} to go)</span>
+                      )}
                     </div>
                   </div>
 
-                  {item.is_purchased ? (
-                    <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#E6F8F3] text-[#00BA88] flex items-center gap-1">
-                      <CheckCircle2 className="w-3 h-3" />
-                      Funded
-                    </span>
-                  ) : (
-                    <span className="text-xs font-extrabold text-[#00BA88] font-mono">
+                  <div className="text-right shrink-0">
+                    <span className="text-sm font-extrabold text-[#00BA88] font-mono">
                       {progress}%
                     </span>
-                  )}
+                  </div>
                 </div>
 
                 {/* Progress Bar */}
@@ -156,64 +299,283 @@ export function WishlistFinancesModule() {
                   />
                 </div>
 
-                {/* Cooling Status */}
-                {cooling && (
-                  <div
-                    className={`p-2.5 rounded-2xl text-xs flex items-center gap-2 ${
-                      cooling.cooled
-                        ? 'bg-[#E6F8F3] text-[#00BA88]'
-                        : 'bg-[#FEF3C7] text-[#D97706]'
-                    }`}
-                  >
-                    {cooling.cooled ? (
-                      <ShieldCheck className="w-4 h-4" />
-                    ) : (
-                      <Clock className="w-4 h-4" />
+                {/* Quick Contribute & Click Hint */}
+                <div 
+                  className="flex items-center justify-between pt-1 border-t border-[#F4F6F8]"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <span className="text-[11px] font-medium text-[#7E8695]">Quick add:</span>
+                  <div className="flex items-center gap-1.5">
+                    {!item.is_purchased && (
+                      <>
+                        <button
+                          onClick={() => contributeToWishlist(item.id, 10)}
+                          className="px-2.5 py-1 rounded-full bg-[#F4F6F8] text-[#111315] text-[11px] font-bold active:scale-95 transition-transform"
+                        >
+                          +$10
+                        </button>
+                        <button
+                          onClick={() => contributeToWishlist(item.id, 25)}
+                          className="px-2.5 py-1 rounded-full bg-[#F4F6F8] text-[#111315] text-[11px] font-bold active:scale-95 transition-transform"
+                        >
+                          +$25
+                        </button>
+                        <button
+                          onClick={() => contributeToWishlist(item.id, 50)}
+                          className="px-2.5 py-1 rounded-full bg-[#F4F6F8] text-[#111315] text-[11px] font-bold active:scale-95 transition-transform"
+                        >
+                          +$50
+                        </button>
+                      </>
                     )}
-                    <span className="text-[11px] font-bold">{cooling.label}</span>
-                  </div>
-                )}
-
-                {/* Quick Contribute */}
-                {!item.is_purchased && (
-                  <div className="flex items-center gap-2 pt-1 border-t border-[#F4F6F8]">
-                    <span className="text-[11px] font-semibold text-[#7E8695]">Add:</span>
                     <button
-                      onClick={() => contributeToWishlist(item.id, 20)}
-                      className="px-3 py-1.5 rounded-full bg-[#F4F6F8] text-[#111315] text-xs font-bold active:scale-95 transition-transform"
+                      onClick={() => handleOpenCard(item)}
+                      className="px-2.5 py-1 rounded-full bg-[#181A1D] text-white text-[11px] font-bold active:scale-95 transition-transform ml-1"
                     >
-                      +$20
-                    </button>
-                    <button
-                      onClick={() => contributeToWishlist(item.id, 50)}
-                      className="px-3 py-1.5 rounded-full bg-[#F4F6F8] text-[#111315] text-xs font-bold active:scale-95 transition-transform"
-                    >
-                      +$50
-                    </button>
-                    <button
-                      onClick={() => contributeToWishlist(item.id, item.target_amount - item.current_amount)}
-                      className="px-3.5 py-1.5 rounded-full bg-[#181A1D] text-white text-xs font-bold ml-auto active:scale-95 transition-transform"
-                    >
-                      Fund Remaining
+                      View & Edit
                     </button>
                   </div>
-                )}
+                </div>
               </div>
             );
           })
         )}
       </div>
 
-      {/* ADD GOAL SHEET (Elevated z-[70] with bottom padding so button is 100% visible) */}
-      {showAddSheet && (
-        <div className="fixed inset-0 z-[70] bg-black/50 backdrop-blur-sm flex flex-col justify-end p-4 pb-10">
-          <div className="absolute inset-0" onClick={() => setShowAddSheet(false)} />
+      {/* CARD DETAILS & EDIT MODAL */}
+      {activeItem && (
+        <div className="fixed inset-0 z-[70] bg-black/40 backdrop-blur-sm flex flex-col justify-end p-4 pb-12">
+          <div className="absolute inset-0" onClick={() => setActiveItem(null)} />
 
-          <div className="relative bg-white rounded-[32px] p-6 max-w-md w-full mx-auto shadow-2xl space-y-4">
+          <div className="relative bg-white rounded-[32px] p-6 max-w-md w-full mx-auto shadow-2xl space-y-4 max-h-[85vh] overflow-y-auto">
             <div className="w-12 h-1.5 rounded-full bg-[#EAECEF] mx-auto -mt-2 mb-2" />
 
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-[#111315]">Add Wish / Goal</h3>
+              <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-[#F4F6F8] text-[#555A64]">
+                {getFrequencyBadge(activeItem)}
+              </span>
+              <button
+                onClick={() => setActiveItem(null)}
+                className="p-1 rounded-full text-[#7E8695] hover:bg-[#F4F6F8]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {!isEditingActive ? (
+              /* VIEW MODE */
+              <div className="space-y-4">
+                <div>
+                  <h3 className="text-xl font-extrabold text-[#111315] tracking-tight">
+                    {activeItem.title}
+                  </h3>
+                  {activeItem.url && (
+                    <a
+                      href={activeItem.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-xs text-[#00BA88] font-bold hover:underline mt-1"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      <span>View link or store</span>
+                    </a>
+                  )}
+                </div>
+
+                {/* Progress Details */}
+                <div className="p-4 rounded-2xl bg-[#F9FAFB] border border-[#EAECEF] space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs text-[#7E8695]">Current Balance</span>
+                    <span className="text-sm font-extrabold text-[#111315]">
+                      ${activeItem.current_amount}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs text-[#7E8695]">Target Amount</span>
+                    <span className="text-sm font-bold text-[#111315]">
+                      ${activeItem.target_amount}
+                    </span>
+                  </div>
+                  <div className="w-full h-2 rounded-full bg-[#EAECEF] overflow-hidden mt-1">
+                    <div
+                      className={`h-full ${activeItem.is_purchased ? 'bg-[#00BA88]' : 'bg-[#181A1D]'}`}
+                      style={{
+                        width: `${activeItem.target_amount > 0 ? Math.min(100, Math.round((activeItem.current_amount / activeItem.target_amount) * 100)) : 100}%`,
+                      }}
+                    />
+                  </div>
+                  <div className="text-right">
+                    <span className="text-[11px] font-bold text-[#00BA88]">
+                      {activeItem.target_amount > 0 ? Math.min(100, Math.round((activeItem.current_amount / activeItem.target_amount) * 100)) : 100}% Funded
+                    </span>
+                  </div>
+                </div>
+
+                {/* Add Custom Money Form */}
+                <form onSubmit={handleAddCustomMoney} className="flex gap-2">
+                  <div className="relative flex-1">
+                    <DollarSign className="w-4 h-4 text-[#7E8695] absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="number"
+                      placeholder="Add amount..."
+                      value={customAddAmount}
+                      onChange={(e) => setCustomAddAmount(e.target.value)}
+                      className="w-full bg-[#F4F6F8] rounded-2xl pl-8 pr-3 py-2.5 text-xs text-[#111315] focus:outline-none"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="px-4 py-2.5 rounded-2xl bg-[#00BA88] text-white text-xs font-bold active:scale-95"
+                  >
+                    Add Funds
+                  </button>
+                </form>
+
+                {/* Actions */}
+                <div className="flex items-center gap-2 pt-2 border-t border-[#F4F6F8]">
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingActive(true)}
+                    className="flex-1 py-3 rounded-2xl bg-[#F4F6F8] text-[#111315] text-xs font-bold flex items-center justify-center gap-1.5 active:scale-98"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                    <span>Edit Goal</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleDeleteActive}
+                    className="p-3 rounded-2xl bg-[#FFF0F4] text-[#FF3B69] hover:bg-[#FFE0E8] active:scale-95"
+                    title="Delete Goal"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            ) : (
+              /* EDIT MODE */
+              <form onSubmit={handleEditSubmit} className="space-y-3">
+                <div className="flex items-center justify-between pb-1 border-b border-[#F4F6F8]">
+                  <span className="text-xs font-bold text-[#111315]">Editing Goal</span>
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingActive(false)}
+                    className="text-xs font-bold text-[#7E8695]"
+                  >
+                    Cancel
+                  </button>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Goal Name</label>
+                  <input
+                    type="text"
+                    value={editTitle}
+                    onChange={(e) => setEditTitle(e.target.value)}
+                    className="w-full bg-[#F4F6F8] rounded-2xl px-4 py-2.5 text-xs text-[#111315] focus:outline-none"
+                    required
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Target Budget ($)</label>
+                    <input
+                      type="number"
+                      value={editTargetAmount}
+                      onChange={(e) => setEditTargetAmount(e.target.value)}
+                      className="w-full bg-[#F4F6F8] rounded-2xl px-3 py-2 text-xs text-[#111315] focus:outline-none"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Current Saved ($)</label>
+                    <input
+                      type="number"
+                      value={editCurrentAmount}
+                      onChange={(e) => setEditCurrentAmount(e.target.value)}
+                      className="w-full bg-[#F4F6F8] rounded-2xl px-3 py-2 text-xs text-[#111315] focus:outline-none"
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Frequency</label>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {FREQUENCY_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        onClick={() => setEditFrequency(opt.key)}
+                        className={`p-2 rounded-xl text-left border transition-all ${
+                          editFrequency === opt.key
+                            ? 'border-[#00BA88] bg-[#00BA88]/10 text-[#00BA88]'
+                            : 'border-[#EAECEF] bg-[#F9FAFB] text-[#7E8695]'
+                        }`}
+                      >
+                        <div className="text-xs font-bold">{opt.label}</div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {editFrequency === 'date' && (
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Target Deadline</label>
+                    <input
+                      type="date"
+                      value={editTargetDate}
+                      onChange={(e) => setEditTargetDate(e.target.value)}
+                      className="w-full bg-[#F4F6F8] rounded-2xl px-4 py-2 text-xs text-[#111315] focus:outline-none"
+                    />
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Link (Optional)</label>
+                  <input
+                    type="url"
+                    value={editUrl}
+                    onChange={(e) => setEditUrl(e.target.value)}
+                    className="w-full bg-[#F4F6F8] rounded-2xl px-4 py-2 text-xs text-[#111315] placeholder-[#A3AAB8] focus:outline-none"
+                  />
+                </div>
+
+                <div className="flex gap-2 pt-2">
+                  <button
+                    type="submit"
+                    className="flex-1 py-3 rounded-full bg-[#181A1D] text-white text-xs font-bold active:scale-98"
+                  >
+                    Save Changes
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDeleteActive}
+                    className="px-4 py-3 rounded-full bg-[#FFF0F4] text-[#FF3B69] text-xs font-bold active:scale-95"
+                  >
+                    Delete
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* CREATE NEW GOAL SHEET */}
+      {showAddSheet && (
+        <div className="fixed inset-0 z-[70] bg-black/40 backdrop-blur-sm flex flex-col justify-end p-4 pb-12">
+          <div className="absolute inset-0" onClick={() => setShowAddSheet(false)} />
+
+          <div className="relative bg-white rounded-[32px] p-6 max-w-md w-full mx-auto shadow-2xl space-y-4 max-h-[85vh] overflow-y-auto">
+            <div className="w-12 h-1.5 rounded-full bg-[#EAECEF] mx-auto -mt-2 mb-2" />
+
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-extrabold text-[#111315]">New Goal or Savings</h3>
+                <p className="text-xs text-[#7E8695]">Choose weekly, monthly, or a target date</p>
+              </div>
               <button
                 type="button"
                 onClick={() => setShowAddSheet(false)}
@@ -225,10 +587,10 @@ export function WishlistFinancesModule() {
 
             <form onSubmit={handleAddSubmit} className="space-y-3 pt-1">
               <div>
-                <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Name</label>
+                <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Goal Name</label>
                 <input
                   type="text"
-                  placeholder="e.g. Weekend Cabin Rental"
+                  placeholder="e.g. Weekend Trip, Grocery Fund, New Laptop"
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   className="w-full bg-[#F4F6F8] rounded-2xl px-4 py-3 text-xs text-[#111315] placeholder-[#A3AAB8] focus:outline-none"
@@ -236,34 +598,57 @@ export function WishlistFinancesModule() {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Target Budget ($)</label>
-                  <input
-                    type="number"
-                    value={targetAmount}
-                    onChange={(e) => setTargetAmount(e.target.value)}
-                    className="w-full bg-[#F4F6F8] rounded-2xl px-3 py-2.5 text-xs text-[#111315] focus:outline-none"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Cooldown</label>
-                  <select
-                    value={coolingHours}
-                    onChange={(e) => setCoolingHours(e.target.value)}
-                    className="w-full bg-[#F4F6F8] rounded-2xl px-3 py-2.5 text-xs text-[#111315] focus:outline-none"
-                  >
-                    <option value="0">No Cooldown</option>
-                    <option value="24">24 Hours</option>
-                    <option value="48">48 Hours</option>
-                    <option value="72">72 Hours</option>
-                  </select>
-                </div>
+              <div>
+                <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Target Budget ($)</label>
+                <input
+                  type="number"
+                  placeholder="e.g. 200"
+                  value={targetAmount}
+                  onChange={(e) => setTargetAmount(e.target.value)}
+                  className="w-full bg-[#F4F6F8] rounded-2xl px-4 py-2.5 text-xs text-[#111315] focus:outline-none"
+                  required
+                />
               </div>
 
               <div>
-                <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Product Link (Optional)</label>
+                <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Timeline & Frequency</label>
+                <div className="grid grid-cols-2 gap-2">
+                  {FREQUENCY_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      onClick={() => setFrequency(opt.key)}
+                      className={`p-2.5 rounded-2xl text-left border transition-all ${
+                        frequency === opt.key
+                          ? 'border-[#00BA88] bg-[#00BA88]/10 text-[#00BA88]'
+                          : 'border-[#EAECEF] bg-[#F9FAFB] text-[#7E8695]'
+                      }`}
+                    >
+                      <div className="text-xs font-bold">{opt.label}</div>
+                      <div className="text-[10px] text-[#A3AAB8] mt-0.5">{opt.desc}</div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {frequency === 'date' && (
+                <div>
+                  <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Target Date Deadline</label>
+                  <div className="relative">
+                    <Calendar className="w-4 h-4 text-[#7E8695] absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="date"
+                      value={targetDate}
+                      onChange={(e) => setTargetDate(e.target.value)}
+                      className="w-full bg-[#F4F6F8] rounded-2xl pl-9 pr-4 py-2.5 text-xs text-[#111315] focus:outline-none"
+                      required={frequency === 'date'}
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Link (Optional)</label>
                 <input
                   type="url"
                   placeholder="https://..."

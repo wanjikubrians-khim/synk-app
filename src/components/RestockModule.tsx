@@ -10,16 +10,18 @@ import {
   Check, 
   RotateCcw,
   Sparkles,
-  MessageCircle,
   Printer,
   Laugh,
   Smile,
   Meh,
   Frown,
-  Activity
+  Activity,
+  Edit3,
+  X
 } from 'lucide-react';
 import { createWhatsAppShareUrl, formatRestockWhatsAppMessage } from '@/lib/whatsapp';
 import { RestockReceiptModal } from './RestockReceiptModal';
+import { WhatsAppIcon } from './icons/WhatsAppIcon';
 
 const CATEGORIES: { key: RestockCategory; label: string }[] = [
   { key: 'produce', label: 'Produce' },
@@ -38,6 +40,7 @@ export function RestockModule() {
     spaces, 
     toggleRestockLow, 
     toggleRestockComplete, 
+    updateRestockItem,
     deleteRestockItem, 
     addRestockItem 
   } = useSynk();
@@ -50,6 +53,30 @@ export function RestockModule() {
   const [category, setCategory] = useState<RestockCategory>('produce');
   const [quantity, setQuantity] = useState('1');
   const [targetSpaceId, setTargetSpaceId] = useState(activeSpaceId !== 'all' ? activeSpaceId : spaces[0]?.id || '');
+
+  // Edit item state
+  const [editingItem, setEditingItem] = useState<RestockItem | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editCategory, setEditCategory] = useState<RestockCategory>('produce');
+  const [editQuantity, setEditQuantity] = useState('1');
+
+  const handleOpenEditItem = (item: RestockItem) => {
+    setEditingItem(item);
+    setEditName(item.name);
+    setEditCategory(item.category);
+    setEditQuantity(item.quantity || '1');
+  };
+
+  const handleSaveEditItem = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingItem || !editName.trim()) return;
+    updateRestockItem(editingItem.id, {
+      name: editName.trim(),
+      category: editCategory,
+      quantity: editQuantity.trim() || undefined,
+    });
+    setEditingItem(null);
+  };
 
   // Active category helper
   const activeCategoryObj = CATEGORIES.find((c) => c.key === selectedCategory);
@@ -218,10 +245,10 @@ export function RestockModule() {
           {restockItems.length > 0 && (
             <button
               onClick={handleShareWhatsAppGroceries}
-              className="p-2 rounded-full bg-[#E6F8F3] text-[#00BA88] hover:bg-[#d6f4ea] active:scale-95 transition-all"
-              title="Send to WhatsApp"
+              className="p-2 rounded-full bg-[#E6F8F3] text-[#25D366] hover:bg-[#d6f6e1] active:scale-95 transition-all shadow-sm"
+              title="Share list on WhatsApp"
             >
-              <MessageCircle className="w-4 h-4" />
+              <WhatsAppIcon className="w-4 h-4" />
             </button>
           )}
 
@@ -411,8 +438,15 @@ export function RestockModule() {
                   >
                     <Check className="w-3 h-3 text-transparent hover:text-[#00BA88]" />
                   </button>
-                  <div className="min-w-0">
-                    <span className="text-xs font-bold text-[#111315] truncate block">{item.name}</span>
+                  <div 
+                    onClick={() => handleOpenEditItem(item)}
+                    className="min-w-0 cursor-pointer hover:opacity-80 transition-opacity"
+                    title="Click to edit item"
+                  >
+                    <span className="text-xs font-bold text-[#111315] truncate block flex items-center gap-1">
+                      {item.name}
+                      <Edit3 className="w-2.5 h-2.5 text-[#A3AAB8] inline" />
+                    </span>
                     <span className="text-[10px] text-[#7E8695] uppercase font-semibold">
                       {item.category} {item.quantity ? `· ${item.quantity}` : ''}
                     </span>
@@ -542,6 +576,90 @@ export function RestockModule() {
               >
                 Add to {CATEGORIES.find((c) => c.key === category)?.label || 'Restock'}
               </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* EDIT ITEM SHEET */}
+      {editingItem && (
+        <div className="fixed inset-0 z-[70] bg-black/40 backdrop-blur-sm flex flex-col justify-end p-4 pb-12">
+          <div className="absolute inset-0" onClick={() => setEditingItem(null)} />
+
+          <div className="relative bg-white rounded-[32px] p-6 max-w-md w-full mx-auto shadow-2xl space-y-4">
+            <div className="w-12 h-1.5 rounded-full bg-[#EAECEF] mx-auto -mt-2 mb-2" />
+
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-extrabold text-[#111315]">Edit Item</h3>
+                <p className="text-xs text-[#7E8695]">Update item name, category, or amount</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingItem(null)}
+                className="p-1 rounded-full text-[#7E8695] hover:bg-[#F4F6F8]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEditItem} className="space-y-3 pt-1">
+              <div>
+                <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Item Name</label>
+                <input
+                  type="text"
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  className="w-full bg-[#F4F6F8] rounded-2xl px-4 py-2.5 text-xs text-[#111315] focus:outline-none"
+                  required
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Category</label>
+                  <select
+                    value={editCategory}
+                    onChange={(e) => setEditCategory(e.target.value as RestockCategory)}
+                    className="w-full bg-[#F4F6F8] rounded-2xl px-3 py-2 text-xs text-[#111315] focus:outline-none capitalize"
+                  >
+                    {CATEGORIES.map((c) => (
+                      <option key={c.key} value={c.key}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Quantity</label>
+                  <input
+                    type="text"
+                    value={editQuantity}
+                    onChange={(e) => setEditQuantity(e.target.value)}
+                    className="w-full bg-[#F4F6F8] rounded-2xl px-3 py-2 text-xs text-[#111315] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="flex gap-2 pt-2">
+                <button
+                  type="submit"
+                  className="flex-1 py-3.5 rounded-full bg-[#181A1D] text-white text-xs font-bold active:scale-98 transition-transform shadow-md"
+                >
+                  Save Changes
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    deleteRestockItem(editingItem.id);
+                    setEditingItem(null);
+                  }}
+                  className="px-4 py-3.5 rounded-full bg-[#FFF0F4] text-[#FF3B69] hover:bg-[#FFE0E8] text-xs font-bold active:scale-95"
+                  title="Delete item"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
             </form>
           </div>
         </div>

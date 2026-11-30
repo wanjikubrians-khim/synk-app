@@ -6,12 +6,12 @@ import {
   Printer, 
   Download, 
   Share2, 
-  MessageCircle, 
   X, 
   Check, 
   ShoppingBag,
   Sparkles
 } from 'lucide-react';
+import { WhatsAppIcon } from './icons/WhatsAppIcon';
 import { createWhatsAppShareUrl, formatRestockWhatsAppMessage } from '@/lib/whatsapp';
 
 interface RestockReceiptModalProps {
@@ -500,10 +500,10 @@ export function RestockReceiptModal({
             <button
               type="button"
               onClick={handleShare}
-              className="w-full py-3 rounded-xl bg-[#E6F8F3] text-[#00BA88] hover:bg-[#d6f4ea] text-xs font-bold flex items-center justify-center gap-2 active:scale-98 transition-transform"
+              className="w-full py-3 rounded-xl bg-[#E6F8F3] text-[#111315] hover:bg-[#d4f6eb] text-xs font-bold flex items-center justify-center gap-2 active:scale-98 transition-transform"
             >
-              <MessageCircle className="w-4 h-4" />
-              <span>{shareSuccess ? 'Shared!' : 'Send List'}</span>
+              <WhatsAppIcon className="w-4 h-4 text-[#25D366]" />
+              <span>{shareSuccess ? 'Shared!' : 'Share to WhatsApp'}</span>
             </button>
           </div>
 

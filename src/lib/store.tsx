@@ -31,11 +31,19 @@ interface SynkContextType {
   addRestockItem: (item: Omit<RestockItem, 'id'>) => void;
   toggleRestockLow: (id: string) => void;
   toggleRestockComplete: (id: string) => void;
+  updateRestockItem: (id: string, updates: Partial<RestockItem>) => void;
   deleteRestockItem: (id: string) => void;
   addMealPlan: (meal: Omit<MealPlan, 'id'>) => void;
+  updateMealPlan: (id: string, updates: Partial<MealPlan>) => void;
   deleteMealPlan: (id: string) => void;
   addWishlistItem: (item: Omit<WishlistItem, 'id'>) => void;
+  updateWishlistItem: (id: string, updates: Partial<WishlistItem>) => void;
+  deleteWishlistItem: (id: string) => void;
   contributeToWishlist: (id: string, amount: number) => void;
+  pendingInvites: Space[];
+  acceptSpaceInvite: (spaceId: string) => void;
+  declineSpaceInvite: (spaceId: string) => Promise<void>;
+  inviteUserByUsername: (username: string, spaceId: string) => Promise<{ success: boolean; message: string }>;
   createSpace: (name: string, spaceType: 'couple' | 'circle', partnerName?: string) => Space;
   getUserBusySlots: (dateStr: string) => { start: string; end: string; status: 'BUSY' }[];
 }
@@ -636,6 +644,50 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const updateRestockItem = (id: string, updates: Partial<RestockItem>) => {
+    const updated = restockItems.map((item) => (item.id === id ? { ...item, ...updates } : item));
+    setRestockItems(updated);
+    saveState(STORAGE_KEYS.RESTOCK, updated);
+
+    const client = supabase;
+    if (isSupabaseConfigured && client && isAuthenticated && isValidUUID(id)) {
+      client.from('restock_items').update(updates).eq('id', id).then();
+    }
+  };
+
+  const updateMealPlan = (id: string, updates: Partial<MealPlan>) => {
+    const updated = mealPlans.map((meal) => (meal.id === id ? { ...meal, ...updates } : meal));
+    setMealPlans(updated);
+    saveState(STORAGE_KEYS.MEALS, updated);
+
+    const client = supabase;
+    if (isSupabaseConfigured && client && isAuthenticated && isValidUUID(id)) {
+      client.from('meal_plans').update(updates).eq('id', id).then();
+    }
+  };
+
+  const updateWishlistItem = (id: string, updates: Partial<WishlistItem>) => {
+    const updated = wishlistItems.map((item) => (item.id === id ? { ...item, ...updates } : item));
+    setWishlistItems(updated);
+    saveState(STORAGE_KEYS.WISHLIST, updated);
+
+    const client = supabase;
+    if (isSupabaseConfigured && client && isAuthenticated && isValidUUID(id)) {
+      client.from('wishlist_items').update(updates).eq('id', id).then();
+    }
+  };
+
+  const deleteWishlistItem = (id: string) => {
+    const updated = wishlistItems.filter((item) => item.id !== id);
+    setWishlistItems(updated);
+    saveState(STORAGE_KEYS.WISHLIST, updated);
+
+    const client = supabase;
+    if (isSupabaseConfigured && client && isAuthenticated && isValidUUID(id)) {
+      client.from('wishlist_items').delete().eq('id', id).then();
+    }
+  };
+
   const contributeToWishlist = (id: string, amount: number) => {
     let nextAmount = 0;
     let isPurchased = false;
@@ -731,6 +783,63 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
       }));
   };
 
+  const [confirmedSpaceIds, setConfirmedSpaceIds] = useState<string[]>(() => {
+    try {
+      const stored = localStorage.getItem('synk_confirmed_spaces_v1');
+      return stored ? JSON.parse(stored) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  // Pending invites: spaces where current user is NOT creator and hasn't explicitly confirmed
+  const pendingInvites = spaces.filter(
+    (s) => s.created_by && s.created_by !== currentUser.id && !confirmedSpaceIds.includes(s.id)
+  );
+
+  const acceptSpaceInvite = (spaceId: string) => {
+    const next = [...confirmedSpaceIds, spaceId];
+    setConfirmedSpaceIds(next);
+    localStorage.setItem('synk_confirmed_spaces_v1', JSON.stringify(next));
+    handleSetActiveSpaceId(spaceId);
+  };
+
+  const declineSpaceInvite = async (spaceId: string) => {
+    const updated = spaces.filter((s) => s.id !== spaceId);
+    setSpaces(updated);
+    saveState(STORAGE_KEYS.SPACES, updated);
+    if (activeSpaceId === spaceId) {
+      handleSetActiveSpaceId(updated[0]?.id || 'all');
+    }
+    try {
+      await fetch('/api/spaces/decline', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ spaceId, userId: currentUser.id }),
+      });
+    } catch (err) {
+      console.error('Error declining space invite:', err);
+    }
+  };
+
+  const inviteUserByUsername = async (username: string, spaceId: string) => {
+    try {
+      const res = await fetch('/api/spaces/invite', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, spaceId }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        return { success: false, message: data.error || 'Failed to send invite' };
+      }
+      return { success: true, message: data.message };
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Network error';
+      return { success: false, message };
+    }
+  };
+
   return (
     <SynkContext.Provider
       value={{
@@ -758,11 +867,19 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
         addRestockItem,
         toggleRestockLow,
         toggleRestockComplete,
+        updateRestockItem,
         deleteRestockItem,
         addMealPlan,
+        updateMealPlan,
         deleteMealPlan,
         addWishlistItem,
+        updateWishlistItem,
+        deleteWishlistItem,
         contributeToWishlist,
+        pendingInvites,
+        acceptSpaceInvite,
+        declineSpaceInvite,
+        inviteUserByUsername,
         createSpace,
         getUserBusySlots,
       }}

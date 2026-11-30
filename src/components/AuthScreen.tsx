@@ -3,7 +3,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { 
   Mail, 
-  MessageCircle, 
   ArrowRight, 
   CheckCircle2, 
   ShieldCheck, 
@@ -16,6 +15,7 @@ import {
   HeartHandshake, 
   Shield 
 } from 'lucide-react';
+import { WhatsAppIcon } from './icons/WhatsAppIcon';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase/client';
 import { useSynk } from '@/lib/store';
 
@@ -580,7 +580,7 @@ export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
                           : 'text-[#7E8695] hover:text-[#111315]'
                       }`}
                     >
-                      <MessageCircle className="w-3.5 h-3.5 text-[#00BA88]" />
+                      <WhatsAppIcon className="w-3.5 h-3.5 text-[#25D366]" />
                       <span>WhatsApp</span>
                     </button>
                   </div>
@@ -832,7 +832,7 @@ export function AuthScreen({ initialMode = 'signup' }: AuthScreenProps) {
                               : 'text-[#7E8695] hover:text-[#111315]'
                           }`}
                         >
-                          <MessageCircle className="w-3.5 h-3.5 text-[#00BA88]" />
+                          <WhatsAppIcon className="w-3.5 h-3.5 text-[#25D366]" />
                           <span>WhatsApp</span>
                         </button>
                       </div>

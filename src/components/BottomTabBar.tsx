@@ -16,7 +16,7 @@ export function BottomTabBar({ activeTab, onTabChange, restockBadgeCount = 0 }: 
     { key: 'dates', label: 'Dates', icon: Calendar },
     { key: 'restock', label: 'Restock', icon: ShoppingBag, badge: restockBadgeCount },
     { key: 'meals', label: 'Meals', icon: Utensils },
-    { key: 'wishlist', label: 'Wishlist', icon: PiggyBank },
+    { key: 'wishlist', label: 'Goals', icon: PiggyBank },
     { key: 'availability', label: 'Free Time', icon: ShieldCheck },
   ];
 
