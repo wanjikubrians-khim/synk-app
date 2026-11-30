@@ -44,3 +44,7 @@ next-env.d.ts
 # AI agent prompts: never commit
 docs/ANTIGRAVITY_PROMPT.md
 *PROMPT*.md
+
+# supabase
+supabase/.temp/
+supabase/.branches/
