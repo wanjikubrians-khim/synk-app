@@ -97,6 +97,14 @@ interface SynkContextType {
   deleteWishlistItem: (id: string) => void;
   contributeToWishlist: (id: string, amount: number) => void;
   sendSpaceMessage: (spaceId: string, content: string, commitmentId?: string | null, replyToId?: string | null) => Result;
+  sendVoiceMessage: (
+    spaceId: string,
+    blob: Blob,
+    durationSec: number,
+    commitmentId?: string | null,
+    replyToId?: string | null
+  ) => Promise<Result>;
+  getVoiceNoteUrl: (audioPath: string) => Promise<string | null>;
   deleteSpaceMessage: (id: string) => void;
   markChatSeen: () => void;
   markSpaceMessagesSeen: (spaceId: string) => void;
@@ -230,6 +238,7 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
   const seenNotificationIdsRef = useRef<Set<string>>(new Set());
   const notificationsHydratedRef = useRef<boolean>(false);
   const popupTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const voiceUrlCacheRef = useRef<Map<string, { url: string; expiresAt: number }>>(new Map());
 
   useEffect(() => { spacesRef.current = spaces; }, [spaces]);
   useEffect(() => { spaceMembersRef.current = spaceMembers; }, [spaceMembers]);
@@ -378,6 +387,16 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     messagesHydratedRef.current = false;
     seenNotificationIdsRef.current = new Set();
     notificationsHydratedRef.current = false;
+    voiceUrlCacheRef.current.forEach((entry) => {
+      if (entry.url.startsWith('blob:')) {
+        try {
+          URL.revokeObjectURL(entry.url);
+        } catch {
+          // ignore
+        }
+      }
+    });
+    voiceUrlCacheRef.current.clear();
   };
 
   const hydrateFromCache = (uid: string | null) => {
@@ -1421,10 +1440,207 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     return { success: true };
   };
 
+  const getVoiceNoteUrl = useCallback(
+    async (audioPath: string): Promise<string | null> => {
+      if (!audioPath) return null;
+      if (audioPath.startsWith('blob:') || audioPath.startsWith('http')) {
+        return audioPath;
+      }
+
+      const cached = voiceUrlCacheRef.current.get(audioPath);
+      if (cached && cached.expiresAt > Date.now()) {
+        return cached.url;
+      }
+
+      const client = supabase;
+      if (!client || !userIdRef.current) return null;
+
+      const { data, error } = await client.storage
+        .from('voice-notes')
+        .createSignedUrl(audioPath, 3600);
+
+      if (error || !data?.signedUrl) {
+        console.error('[synk] voice note url:', error?.message || 'no url');
+        return null;
+      }
+
+      voiceUrlCacheRef.current.set(audioPath, {
+        url: data.signedUrl,
+        expiresAt: Date.now() + 45 * 60 * 1000,
+      });
+      return data.signedUrl;
+    },
+    []
+  );
+
+  const sendVoiceMessage = async (
+    spaceId: string,
+    blob: Blob,
+    durationSec: number,
+    commitmentId?: string | null,
+    replyToId?: string | null
+  ): Promise<Result> => {
+    const targetSpace = spaces.find((s) => s.id === spaceId);
+    if (!targetSpace || (targetSpace.space_type !== 'couple' && targetSpace.space_type !== 'circle')) {
+      return { success: false, message: 'Pick a shared couple or friend space first.' };
+    }
+
+    if (!blob || blob.size === 0) {
+      return { success: false, message: 'Recording was empty. Please try again.' };
+    }
+    if (blob.size > 5 * 1024 * 1024) {
+      return { success: false, message: 'Voice note is too large (max 5 MB).' };
+    }
+
+    let validCommitmentId: string | null = null;
+    if (commitmentId) {
+      const refEvent = commitments.find(
+        (c) => c.id === commitmentId && c.space_id === targetSpace.id && c.visibility !== 'private'
+      );
+      if (refEvent) validCommitmentId = refEvent.id;
+    }
+
+    let validReplyToId: string | null = null;
+    if (replyToId) {
+      const refMsg = spaceMessages.find((m) => m.id === replyToId && m.space_id === targetSpace.id);
+      if (refMsg) validReplyToId = refMsg.id;
+    }
+
+    const rawMime = (blob.type || 'audio/webm').split(';')[0].trim().toLowerCase();
+    let baseMime = rawMime || 'audio/webm';
+    if (baseMime === 'video/webm') baseMime = 'audio/webm';
+    else if (baseMime === 'audio/m4a') baseMime = 'audio/x-m4a';
+    else if (baseMime === 'audio/mp3') baseMime = 'audio/mpeg';
+
+    const allowedMimes = new Set([
+      'audio/webm',
+      'audio/mp4',
+      'audio/mpeg',
+      'audio/ogg',
+      'audio/wav',
+      'audio/aac',
+      'audio/x-m4a',
+    ]);
+    if (!allowedMimes.has(baseMime)) {
+      baseMime = 'audio/webm';
+    }
+
+    let ext = 'webm';
+    if (baseMime.includes('mp4') || baseMime.includes('m4a')) ext = 'mp4';
+    else if (baseMime.includes('ogg')) ext = 'ogg';
+    else if (baseMime.includes('mpeg')) ext = 'mp3';
+    else if (baseMime.includes('wav')) ext = 'wav';
+    else if (baseMime.includes('aac')) ext = 'aac';
+
+    const safeSec = Math.max(1, Math.min(600, Math.round(durationSec)));
+    const mins = Math.floor(safeSec / 60);
+    const secs = String(safeSec % 60).padStart(2, '0');
+    const contentLabel = `Voice note (${mins}:${secs})`;
+
+    const msgId = generateUUID();
+    const senderId = authUserId || currentUser.id;
+    const localObjectUrl = URL.createObjectURL(blob);
+    const isCloudSend = Boolean(cloud && authUserId && isValidUUID(targetSpace.id));
+    const storagePath = isCloudSend ? `${targetSpace.id}/${senderId}/${msgId}.${ext}` : localObjectUrl;
+
+    if (isCloudSend) {
+      voiceUrlCacheRef.current.set(storagePath, {
+        url: localObjectUrl,
+        expiresAt: Date.now() + 45 * 60 * 1000,
+      });
+    }
+
+    const newMsg: SpaceMessage = {
+      id: msgId,
+      space_id: targetSpace.id,
+      sender_id: senderId,
+      content: contentLabel,
+      commitment_id: validCommitmentId,
+      reply_to_id: validReplyToId,
+      audio_path: storagePath,
+      audio_duration: safeSec,
+      seen_at: null,
+      seen_by: null,
+      created_at: new Date().toISOString(),
+    };
+
+    seenMessageIdsRef.current.add(newMsg.id);
+    setSpaceMessages((prev) => {
+      const next = [...prev, newMsg];
+      saveState(STORAGE_KEYS.MESSAGES, next);
+      return next;
+    });
+
+    if (isCloudSend && cloud && authUserId) {
+      setSendingMessageIds((prev) => [...prev, msgId]);
+      try {
+        const { error: uploadError } = await cloud.storage
+          .from('voice-notes')
+          .upload(storagePath, blob, { contentType: baseMime, upsert: false });
+
+        if (uploadError) {
+          reportError('upload voice note', uploadError.message);
+          setSpaceMessages((prev) => {
+            const rolledBack = prev.filter((m) => m.id !== msgId);
+            saveState(STORAGE_KEYS.MESSAGES, rolledBack);
+            return rolledBack;
+          });
+          return { success: false, message: 'Could not upload voice note. Please try again.' };
+        }
+
+        const payload: Record<string, unknown> = {
+          id: msgId,
+          space_id: targetSpace.id,
+          sender_id: authUserId,
+          content: contentLabel,
+          audio_path: storagePath,
+          audio_duration: safeSec,
+        };
+        if (validCommitmentId && isValidUUID(validCommitmentId)) {
+          payload.commitment_id = validCommitmentId;
+        }
+        if (validReplyToId && isValidUUID(validReplyToId)) {
+          payload.reply_to_id = validReplyToId;
+        }
+
+        const { error: insertError } = await cloud.from('space_messages').insert(payload);
+        if (insertError) {
+          void cloud.storage.from('voice-notes').remove([storagePath]);
+          reportError('send voice note', insertError.message);
+          setSpaceMessages((prev) => {
+            const rolledBack = prev.filter((m) => m.id !== msgId);
+            saveState(STORAGE_KEYS.MESSAGES, rolledBack);
+            return rolledBack;
+          });
+          return { success: false, message: 'Could not send voice note. Please try again.' };
+        }
+      } finally {
+        setSendingMessageIds((prev) => prev.filter((id) => id !== msgId));
+      }
+    }
+
+    return { success: true };
+  };
+
   const deleteSpaceMessage = (id: string) => {
+    const target = spaceMessages.find((m) => m.id === id);
     const updated = spaceMessages.filter((m) => m.id !== id);
     setSpaceMessages(updated);
     saveState(STORAGE_KEYS.MESSAGES, updated);
+    if (target?.audio_path) {
+      const cached = voiceUrlCacheRef.current.get(target.audio_path);
+      if (cached?.url.startsWith('blob:')) {
+        try {
+          URL.revokeObjectURL(cached.url);
+        } catch {
+          // ignore
+        }
+      }
+      voiceUrlCacheRef.current.delete(target.audio_path);
+      if (cloud && !target.audio_path.startsWith('blob:')) {
+        cloud.storage.from('voice-notes').remove([target.audio_path]).then(() => {});
+      }
+    }
     if (cloud && isValidUUID(id)) {
       persist('delete message', 'space_messages', cloud.from('space_messages').delete().eq('id', id));
     }
@@ -1712,6 +1928,8 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
         deleteWishlistItem,
         contributeToWishlist,
         sendSpaceMessage,
+        sendVoiceMessage,
+        getVoiceNoteUrl,
         deleteSpaceMessage,
         markChatSeen,
         markSpaceMessagesSeen,

@@ -8,8 +8,12 @@ import {
   Check,
   CheckCheck,
   ChevronRight,
+  Loader2,
   Lock,
   MessageCircle,
+  Mic,
+  Pause,
+  Play,
   RefreshCw,
   Reply,
   Send,
@@ -55,6 +59,200 @@ function formatEventSnippet(iso: string): string {
   return `${datePart} · ${timePart}`;
 }
 
+function formatAudioTime(seconds: number): string {
+  const safe = Math.max(0, Math.floor(Number.isFinite(seconds) ? seconds : 0));
+  const mins = Math.floor(safe / 60);
+  const secs = String(safe % 60).padStart(2, '0');
+  return `${mins}:${secs}`;
+}
+
+function pickSupportedAudioMime(): string | undefined {
+  if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') {
+    return undefined;
+  }
+  const candidates = [
+    'audio/webm;codecs=opus',
+    'audio/webm',
+    'audio/mp4',
+    'audio/ogg;codecs=opus',
+    'audio/ogg',
+  ];
+  return candidates.find((type) => MediaRecorder.isTypeSupported(type));
+}
+
+const WAVEFORM_BARS = [38, 68, 48, 86, 56, 96, 72, 42, 82, 100, 62, 46, 90, 74, 52, 66, 44, 58];
+const MAX_VOICE_SECONDS = 120;
+
+interface VoiceNotePlayerProps {
+  audioPath: string;
+  durationSec?: number | null;
+  isMine: boolean;
+  getVoiceNoteUrl: (path: string) => Promise<string | null>;
+}
+
+function VoiceNotePlayer({ audioPath, durationSec, isMine, getVoiceNoteUrl }: VoiceNotePlayerProps) {
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [audioUrl, setAudioUrl] = useState<string | null>(
+    audioPath.startsWith('blob:') || audioPath.startsWith('http') ? audioPath : null
+  );
+  const [isLoading, setIsLoading] = useState(false);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState<number>(durationSec && durationSec > 0 ? durationSec : 0);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const progress = duration > 0 ? Math.min(1, Math.max(0, currentTime / duration)) : 0;
+
+  const togglePlay = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const audio = audioRef.current;
+    if (!audio) return;
+
+    if (isPlaying) {
+      audio.pause();
+      return;
+    }
+
+    // Pause any other playing voice note first
+    document.querySelectorAll('audio').forEach((el) => {
+      if (el !== audio && !el.paused) {
+        el.pause();
+      }
+    });
+
+    setLoadError(null);
+    let src = audioUrl;
+    if (!src) {
+      setIsLoading(true);
+      try {
+        src = await getVoiceNoteUrl(audioPath);
+        if (!src) {
+          setLoadError('Audio unavailable');
+          return;
+        }
+        setAudioUrl(src);
+        audio.src = src;
+      } finally {
+        setIsLoading(false);
+      }
+    } else if (audio.src !== src) {
+      audio.src = src;
+    }
+
+    try {
+      await audio.play();
+    } catch {
+      setLoadError('Tap again to play');
+    }
+  };
+
+  const handleSeek = (e: React.MouseEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    const audio = audioRef.current;
+    if (!audio || !audioUrl) return;
+    const total = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : duration;
+    if (!total || total <= 0) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const ratio = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+    audio.currentTime = ratio * total;
+    setCurrentTime(audio.currentTime);
+  };
+
+  return (
+    <div
+      className="flex items-center gap-2.5 min-w-[200px] max-w-full py-0.5"
+      onClick={(e) => e.stopPropagation()}
+    >
+      <audio
+        ref={audioRef}
+        src={audioUrl || undefined}
+        preload="metadata"
+        onPlay={() => setIsPlaying(true)}
+        onPause={() => setIsPlaying(false)}
+        onEnded={() => {
+          setIsPlaying(false);
+          setCurrentTime(0);
+        }}
+        onLoadedMetadata={(e) => {
+          const d = e.currentTarget.duration;
+          if (Number.isFinite(d) && d > 0) {
+            setDuration(d);
+          }
+        }}
+        onTimeUpdate={(e) => {
+          setCurrentTime(e.currentTarget.currentTime);
+        }}
+        onError={() => {
+          setIsPlaying(false);
+          setLoadError('Could not play audio');
+        }}
+      />
+
+      <button
+        type="button"
+        onClick={(e) => void togglePlay(e)}
+        disabled={isLoading}
+        aria-label={isPlaying ? 'Pause voice note' : 'Play voice note'}
+        className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-transform active:scale-90 ${
+          isMine
+            ? 'bg-[#00BA88] text-white'
+            : 'bg-[#E6F8F3] text-[#00BA88]'
+        }`}
+      >
+        {isLoading ? (
+          <Loader2 className="w-4 h-4 animate-spin" />
+        ) : isPlaying ? (
+          <Pause className="w-4 h-4 fill-current" />
+        ) : (
+          <Play className="w-4 h-4 fill-current ml-0.5" />
+        )}
+      </button>
+
+      <div className="flex-1 min-w-0 space-y-1">
+        <div
+          onClick={handleSeek}
+          role="slider"
+          aria-label="Voice note progress"
+          aria-valuemin={0}
+          aria-valuemax={Math.round(duration)}
+          aria-valuenow={Math.round(currentTime)}
+          tabIndex={0}
+          className="h-6 flex items-center gap-[3px] cursor-pointer"
+        >
+          {WAVEFORM_BARS.map((heightPct, i) => {
+            const barProgress = (i + 1) / WAVEFORM_BARS.length;
+            const isPlayed = progress > 0 && barProgress <= progress + 0.03;
+            return (
+              <span
+                key={i}
+                style={{ height: `${Math.max(24, heightPct)}%` }}
+                className={`flex-1 rounded-full transition-colors ${
+                  isPlayed
+                    ? 'bg-[#00BA88]'
+                    : isMine
+                      ? 'bg-white/30'
+                      : 'bg-[#D6DBE3]'
+                }`}
+              />
+            );
+          })}
+        </div>
+
+        <div className="flex items-center justify-between text-[10px] font-semibold tabular-nums">
+          <span className={isMine ? 'text-white/75' : 'text-[#7E8695]'}>
+            {loadError ? loadError : isPlaying || currentTime > 0 ? formatAudioTime(currentTime) : formatAudioTime(duration)}
+          </span>
+          {!loadError && (
+            <span className={isMine ? 'text-white/50' : 'text-[#A3AAB8]'}>
+              Voice note
+            </span>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 const SWIPE_REPLY_THRESHOLD = 40;
 const SWIPE_MAX_OFFSET = 60;
 
@@ -76,6 +274,8 @@ export function MessagesModule({
     soundEnabled,
     toggleSoundEnabled,
     sendSpaceMessage,
+    sendVoiceMessage,
+    getVoiceNoteUrl,
     deleteSpaceMessage,
     markChatSeen,
     markSpaceMessagesSeen,
@@ -111,6 +311,22 @@ export function MessagesModule({
   const [replyingToMessage, setReplyingToMessage] = useState<SpaceMessage | null>(null);
   const [showEventPicker, setShowEventPicker] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
+
+  // Voice note recording state
+  const [isRecording, setIsRecording] = useState(false);
+  const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const [isUploadingVoice, setIsUploadingVoice] = useState(false);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+  const recordTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const recordTicksRef = useRef<number>(0);
+  const cancelRecordingRef = useRef<boolean>(false);
+  const recordContextRef = useRef<{
+    spaceId: string;
+    commitmentId: string | null;
+    replyToId: string | null;
+  } | null>(null);
 
   // Swipe-to-reply gesture state
   const [swipingId, setSwipingId] = useState<string | null>(null);
@@ -157,6 +373,27 @@ export function MessagesModule({
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [chatMessages.length, effectiveSpaceId]);
+
+  // Clean up microphone stream & recorder if user leaves chat
+  useEffect(() => {
+    return () => {
+      cancelRecordingRef.current = true;
+      if (recordTimerRef.current) {
+        clearInterval(recordTimerRef.current);
+        recordTimerRef.current = null;
+      }
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        try {
+          mediaRecorderRef.current.stop();
+        } catch {
+          // ignore
+        }
+      }
+      mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
+      mediaStreamRef.current = null;
+      mediaRecorderRef.current = null;
+    };
+  }, []);
 
   const membersInChat = spaceMembers.filter((m) => m.space_id === effectiveSpaceId);
   const otherMembers = membersInChat.filter((m) => m.user_id !== currentUser.id);
@@ -247,6 +484,149 @@ export function MessagesModule({
     }
   };
 
+  const stopMicTracks = () => {
+    if (recordTimerRef.current) {
+      clearInterval(recordTimerRef.current);
+      recordTimerRef.current = null;
+    }
+    mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
+    mediaStreamRef.current = null;
+    mediaRecorderRef.current = null;
+  };
+
+  const cancelRecording = () => {
+    cancelRecordingRef.current = true;
+    const recorder = mediaRecorderRef.current;
+    if (recorder && recorder.state !== 'inactive') {
+      try {
+        recorder.stop();
+      } catch {
+        // ignore
+      }
+    }
+    stopMicTracks();
+    audioChunksRef.current = [];
+    setIsRecording(false);
+    setRecordingSeconds(0);
+  };
+
+  const finishRecording = () => {
+    const recorder = mediaRecorderRef.current;
+    if (!recorder || recorder.state === 'inactive') return;
+    recordContextRef.current = {
+      spaceId: effectiveSpaceId,
+      commitmentId: taggedCommitment?.id || null,
+      replyToId: replyingToMessage?.id || null,
+    };
+    cancelRecordingRef.current = false;
+    try {
+      recorder.stop();
+    } catch {
+      cancelRecording();
+    }
+  };
+
+  const startRecording = async () => {
+    if (isRecording || isUploadingVoice || !effectiveSpaceId) return;
+    setSendError(null);
+
+    if (
+      typeof navigator === 'undefined' ||
+      !navigator.mediaDevices?.getUserMedia ||
+      typeof MediaRecorder === 'undefined'
+    ) {
+      setSendError('Voice notes are not supported in this browser.');
+      return;
+    }
+
+    // Pause any voice note currently playing
+    document.querySelectorAll('audio').forEach((el) => {
+      if (!el.paused) el.pause();
+    });
+
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch {
+      setSendError('Allow microphone access to record a voice note.');
+      return;
+    }
+
+    const chosenMime = pickSupportedAudioMime();
+    let recorder: MediaRecorder;
+    try {
+      recorder = chosenMime ? new MediaRecorder(stream, { mimeType: chosenMime }) : new MediaRecorder(stream);
+    } catch {
+      recorder = new MediaRecorder(stream);
+    }
+
+    mediaStreamRef.current = stream;
+    mediaRecorderRef.current = recorder;
+    audioChunksRef.current = [];
+    cancelRecordingRef.current = false;
+    recordTicksRef.current = 0;
+    recordContextRef.current = {
+      spaceId: effectiveSpaceId,
+      commitmentId: taggedCommitment?.id || null,
+      replyToId: replyingToMessage?.id || null,
+    };
+
+    recorder.ondataavailable = (event) => {
+      if (event.data && event.data.size > 0) {
+        audioChunksRef.current.push(event.data);
+      }
+    };
+
+    recorder.onstop = () => {
+      const elapsedSec = Math.max(1, Math.round(recordTicksRef.current / 4));
+      const wasCanceled = cancelRecordingRef.current;
+      const chunks = [...audioChunksRef.current];
+      const mime = recorder.mimeType || chosenMime || 'audio/webm';
+      const ctx = recordContextRef.current;
+
+      stopMicTracks();
+      audioChunksRef.current = [];
+      recordTicksRef.current = 0;
+      setIsRecording(false);
+      setRecordingSeconds(0);
+
+      if (wasCanceled || !ctx?.spaceId || chunks.length === 0) return;
+
+      const blob = new Blob(chunks, { type: mime });
+      setIsUploadingVoice(true);
+      void sendVoiceMessage(
+        ctx.spaceId,
+        blob,
+        elapsedSec,
+        ctx.commitmentId,
+        ctx.replyToId
+      ).then((res) => {
+        setIsUploadingVoice(false);
+        if (!res.success) {
+          setSendError(res.message || 'Could not send voice note.');
+          return;
+        }
+        setReplyingToMessage(null);
+        clearTaggedEvent();
+        setShowEventPicker(false);
+      });
+    };
+
+    recorder.start(250);
+    setShowEventPicker(false);
+    setIsRecording(true);
+    setRecordingSeconds(0);
+
+    recordTimerRef.current = setInterval(() => {
+      recordTicksRef.current += 1;
+      const secs = Math.floor(recordTicksRef.current / 4);
+      setRecordingSeconds(secs);
+      if (secs >= MAX_VOICE_SECONDS) {
+        finishRecording();
+      }
+    }, 250);
+  };
+
   const handleSend = (e: React.FormEvent) => {
     e.preventDefault();
     if (!effectiveSpaceId) return;
@@ -303,6 +683,7 @@ export function MessagesModule({
                 key={s.id}
                 type="button"
                 onClick={() => {
+                  if (isRecording) cancelRecording();
                   setSelectedSpaceId(s.id);
                   setActiveSpaceId(s.id);
                   setSelectedMessageId(null);
@@ -390,8 +771,8 @@ export function MessagesModule({
                 <MessageCircle className="w-5 h-5" />
               </div>
               <p className="text-xs font-bold text-[#111315]">Start the conversation</p>
-              <p className="text-[11px] max-w-[240px] leading-relaxed">
-                Messages here stay private between you and the members of {currentChatSpace?.name}. Slide any message right to reply, or tap the calendar icon to tag a plan.
+              <p className="text-[11px] max-w-[250px] leading-relaxed">
+                Messages and voice notes stay private to {currentChatSpace?.name}. Slide right on any message to reply, tap the mic to record, or tap the calendar icon to tag a plan.
               </p>
             </div>
           ) : (
@@ -581,7 +962,16 @@ export function MessagesModule({
                             )
                           )}
 
-                          <div>{msg.content}</div>
+                          {msg.audio_path ? (
+                            <VoiceNotePlayer
+                              audioPath={msg.audio_path}
+                              durationSec={msg.audio_duration}
+                              isMine={isMine}
+                              getVoiceNoteUrl={getVoiceNoteUrl}
+                            />
+                          ) : (
+                            <div>{msg.content}</div>
+                          )}
                         </div>
 
                         {!isMine && isSelected && (
@@ -744,50 +1134,100 @@ export function MessagesModule({
         )}
 
         {/* Message Composer */}
-        <form
-          onSubmit={handleSend}
-          className="p-2.5 bg-white border-t border-[#F4F6F8] flex items-center gap-2 shrink-0"
-        >
-          <button
-            type="button"
-            onClick={() => setShowEventPicker((prev) => !prev)}
-            className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-all active:scale-95 ${
-              showEventPicker || taggedCommitment
-                ? 'bg-[#E6F8F3] text-[#00BA88]'
-                : 'bg-[#F4F6F8] text-[#7E8695] hover:text-[#111315]'
-            }`}
-            title="Tag a planned event"
-            aria-label="Tag a planned event"
-          >
-            <Calendar className="w-4 h-4 stroke-[2.2]" />
-          </button>
+        {isRecording ? (
+          <div className="p-2.5 bg-white border-t border-[#F4F6F8] flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={cancelRecording}
+              className="w-10 h-10 rounded-full bg-[#FFF0F4] text-[#FF3B69] hover:bg-[#FFE0E8] flex items-center justify-center shrink-0 active:scale-95 transition-transform"
+              title="Cancel recording"
+              aria-label="Cancel voice recording"
+            >
+              <Trash2 className="w-4 h-4 stroke-[2.2]" />
+            </button>
 
-          <input
-            ref={inputRef}
-            type="text"
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            placeholder={
-              replyingToMessage
-                ? 'Write your reply...'
-                : taggedCommitment
-                  ? 'Add a note about this plan...'
-                  : 'Write a message...'
-            }
-            maxLength={2000}
-            className="flex-1 bg-[#F4F6F8] rounded-full px-4 py-2.5 text-xs text-[#111315] placeholder-[#A3AAB8] focus:outline-none"
-          />
+            <div className="flex-1 min-w-0 bg-[#FFF5F7] border border-[#FF3B69]/15 rounded-full px-4 py-2.5 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="w-2.5 h-2.5 rounded-full bg-[#FF3B69] animate-pulse shrink-0" />
+                <span className="text-xs font-bold text-[#111315] truncate">Recording</span>
+              </div>
+              <span className="text-xs font-extrabold text-[#FF3B69] tabular-nums shrink-0">
+                {formatAudioTime(recordingSeconds)}
+              </span>
+            </div>
 
-          <button
-            type="submit"
-            disabled={!draft.trim() && !taggedCommitment}
-            className="w-10 h-10 rounded-full bg-[#00BA88] text-white flex items-center justify-center shrink-0 shadow-sm active:scale-95 transition-transform disabled:opacity-40 disabled:pointer-events-none"
-            aria-label="Send message"
-            title="Send message"
+            <button
+              type="button"
+              onClick={finishRecording}
+              className="w-10 h-10 rounded-full bg-[#00BA88] text-white flex items-center justify-center shrink-0 shadow-sm active:scale-95 transition-transform"
+              aria-label="Send voice note"
+              title="Send voice note"
+            >
+              <Send className="w-4 h-4 stroke-[2.2]" />
+            </button>
+          </div>
+        ) : (
+          <form
+            onSubmit={handleSend}
+            className="p-2.5 bg-white border-t border-[#F4F6F8] flex items-center gap-2 shrink-0"
           >
-            <Send className="w-4 h-4 stroke-[2.2]" />
-          </button>
-        </form>
+            <button
+              type="button"
+              onClick={() => setShowEventPicker((prev) => !prev)}
+              className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-all active:scale-95 ${
+                showEventPicker || taggedCommitment
+                  ? 'bg-[#E6F8F3] text-[#00BA88]'
+                  : 'bg-[#F4F6F8] text-[#7E8695] hover:text-[#111315]'
+              }`}
+              title="Tag a planned event"
+              aria-label="Tag a planned event"
+            >
+              <Calendar className="w-4 h-4 stroke-[2.2]" />
+            </button>
+
+            <input
+              ref={inputRef}
+              type="text"
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              placeholder={
+                replyingToMessage
+                  ? 'Write your reply...'
+                  : taggedCommitment
+                    ? 'Add a note about this plan...'
+                    : 'Write a message...'
+              }
+              maxLength={2000}
+              className="flex-1 min-w-0 bg-[#F4F6F8] rounded-full px-4 py-2.5 text-xs text-[#111315] placeholder-[#A3AAB8] focus:outline-none"
+            />
+
+            {draft.trim() || taggedCommitment ? (
+              <button
+                type="submit"
+                className="w-10 h-10 rounded-full bg-[#00BA88] text-white flex items-center justify-center shrink-0 shadow-sm active:scale-95 transition-transform"
+                aria-label="Send message"
+                title="Send message"
+              >
+                <Send className="w-4 h-4 stroke-[2.2]" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void startRecording()}
+                disabled={isUploadingVoice}
+                className="w-10 h-10 rounded-full bg-[#181A1D] text-white flex items-center justify-center shrink-0 shadow-sm active:scale-95 transition-transform disabled:opacity-50"
+                aria-label="Record voice note"
+                title="Record voice note"
+              >
+                {isUploadingVoice ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Mic className="w-4 h-4 stroke-[2.2]" />
+                )}
+              </button>
+            )}
+          </form>
+        )}
       </div>
     </div>
   );

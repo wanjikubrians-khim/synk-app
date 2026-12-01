@@ -113,6 +113,8 @@ export interface SpaceMessage {
   content: string;
   commitment_id?: string | null;
   reply_to_id?: string | null;
+  audio_path?: string | null;
+  audio_duration?: number | null;
   seen_at?: string | null;
   seen_by?: string | null;
   created_at: string;
