@@ -365,7 +365,10 @@ export function CommitmentTimeline({
     <div className="space-y-6">
       {/* FEATURED HERO CARD (Directly matching the reference image's signature emerald date card) */}
       {sortedCommitments.length > 0 && (
-        <div className="relative overflow-hidden bg-white rounded-[32px] p-5 shadow-card border border-black/[0.02]">
+        <div
+          onClick={() => openActionSheet(sortedCommitments[0])}
+          className="relative overflow-hidden bg-white rounded-[32px] p-5 shadow-card border border-black/[0.02] cursor-pointer active:scale-[0.99] transition-transform"
+        >
           <div className="text-[11px] font-bold uppercase tracking-wider text-[#7E8695] mb-3 flex items-center justify-between">
             <div className="flex items-center gap-2">
               <span>{sortedCommitments[0].source === 'booking' ? 'Booking Request' : 'Up Next'}</span>
@@ -441,7 +444,10 @@ export function CommitmentTimeline({
                   </span>
                 )}
               </div>
-              <div className="mt-2.5 flex items-center gap-2">
+              <div
+                className="mt-2.5 flex items-center gap-2"
+                onClick={(e) => e.stopPropagation()}
+              >
                 {sortedCommitments[0].source === 'booking' && sortedCommitments[0].status === 'pending' ? (
                   <>
                     <button
@@ -453,7 +459,7 @@ export function CommitmentTimeline({
                     </button>
                     <button
                       onClick={() => deleteCommitment(sortedCommitments[0].id)}
-                      className="px-3 py-1.5 rounded-full bg-[#FFF0F4] text-[#FF3B69] text-[11px] font-bold hover:bg-[#ffe2ea] active:scale-95 transition-all"
+                      className="px-3.5 py-1.5 rounded-full bg-[#FFF0F4] text-[#FF3B69] text-[11px] font-bold hover:bg-[#ffe2ea] active:scale-95 transition-all"
                     >
                       Decline
                     </button>
@@ -464,21 +470,11 @@ export function CommitmentTimeline({
                       onClick={() => openActionSheet(sortedCommitments[0])}
                       className="px-3.5 py-1.5 rounded-full bg-[#F4F6F8] text-[#111315] text-[11px] font-bold hover:bg-[#EAECEF] active:scale-95 transition-all"
                     >
-                      Manage
-                    </button>
-                    <button
-                      onClick={() => {
-                        openActionSheet(sortedCommitments[0]);
-                        startEditingCommitment(sortedCommitments[0]);
-                      }}
-                      className="px-3 py-1.5 rounded-full bg-[#F4F6F8] text-[#111315] text-[11px] font-bold hover:bg-[#EAECEF] active:scale-95 transition-all flex items-center gap-1"
-                    >
-                      <Edit3 className="w-3 h-3" />
-                      <span>Edit Date</span>
+                      Manage Plan
                     </button>
                     <button
                       onClick={() => handleShareWhatsApp(sortedCommitments[0], false)}
-                      className="px-3 py-1.5 rounded-full bg-[#E6F8F3] text-[#111315] text-[11px] font-bold flex items-center gap-1.5 hover:bg-[#d6f6e1] active:scale-95 transition-all shadow-sm"
+                      className="px-3.5 py-1.5 rounded-full bg-[#E6F8F3] text-[#111315] text-[11px] font-bold flex items-center gap-1.5 hover:bg-[#d6f6e1] active:scale-95 transition-all shadow-sm"
                     >
                       <WhatsAppIcon className="w-3.5 h-3.5 text-[#25D366]" />
                       <span>WhatsApp</span>
