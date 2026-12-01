@@ -15,11 +15,14 @@ import {
   SpaceMessage,
   PersonalNote,
   AppNotification,
+  IncomingPopup,
 } from '@/types';
 import { INITIAL_USER, INITIAL_SPACES, INITIAL_COMMITMENTS, INITIAL_RESTOCK, INITIAL_MEALS, INITIAL_WISHLIST } from './mock-data';
 import { checkCommitmentClash } from './clash-detector';
 import { supabase, isSupabaseConfigured } from './supabase/client';
 import { rpcErrorMessage } from './rpc-errors';
+import { initSoundUnlock, isSoundEnabled, setSoundEnabled, playMessageSound, playNotificationSound } from './sound';
+import { sendLocalNotification } from './notifications';
 
 /**
  * AUTH MODEL
@@ -61,8 +64,13 @@ interface SynkContextType {
   mealPlans: MealPlan[];
   wishlistItems: WishlistItem[];
   spaceMessages: SpaceMessage[];
+  sendingMessageIds: string[];
   personalNotes: PersonalNote[];
   notifications: AppNotification[];
+  incomingPopup: IncomingPopup | null;
+  dismissIncomingPopup: () => void;
+  soundEnabled: boolean;
+  toggleSoundEnabled: () => void;
   unreadMessageCount: number;
   unreadNotificationCount: number;
   streakCount: number;
@@ -88,9 +96,12 @@ interface SynkContextType {
   updateWishlistItem: (id: string, updates: Partial<WishlistItem>) => void;
   deleteWishlistItem: (id: string) => void;
   contributeToWishlist: (id: string, amount: number) => void;
-  sendSpaceMessage: (spaceId: string, content: string, commitmentId?: string | null) => Result;
+  sendSpaceMessage: (spaceId: string, content: string, commitmentId?: string | null, replyToId?: string | null) => Result;
   deleteSpaceMessage: (id: string) => void;
   markChatSeen: () => void;
+  markSpaceMessagesSeen: (spaceId: string) => void;
+  refreshMessages: () => Promise<void>;
+  refreshNotifications: () => Promise<void>;
   addPersonalNote: (title: string, content: string, isPinned?: boolean) => Result;
   updatePersonalNote: (id: string, updates: Partial<Pick<PersonalNote, 'title' | 'content' | 'is_pinned'>>) => void;
   deletePersonalNote: (id: string) => void;
@@ -201,13 +212,108 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
   const [mealPlans, setMealPlans] = useState<MealPlan[]>(INITIAL_MEALS);
   const [wishlistItems, setWishlistItems] = useState<WishlistItem[]>(INITIAL_WISHLIST);
   const [spaceMessages, setSpaceMessages] = useState<SpaceMessage[]>([]);
+  const [sendingMessageIds, setSendingMessageIds] = useState<string[]>([]);
   const [personalNotes, setPersonalNotes] = useState<PersonalNote[]>([]);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [incomingPopup, setIncomingPopup] = useState<IncomingPopup | null>(null);
+  const [soundEnabled, setSoundEnabledState] = useState<boolean>(() => isSoundEnabled());
   const [lastSeenChatAt, setLastSeenChatAt] = useState<string>('');
   const [pendingInvites, setPendingInvites] = useState<PendingInvite[]>([]);
 
   const userIdRef = useRef<string | null>(null);
+  const spacesRef = useRef<Space[]>(spaces);
+  const spaceMembersRef = useRef<SpaceMember[]>(spaceMembers);
+  const seenMessageIdsRef = useRef<Set<string>>(new Set());
+  const messagesHydratedRef = useRef<boolean>(false);
+  const seenNotificationIdsRef = useRef<Set<string>>(new Set());
+  const notificationsHydratedRef = useRef<boolean>(false);
+  const popupTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => { spacesRef.current = spaces; }, [spaces]);
+  useEffect(() => { spaceMembersRef.current = spaceMembers; }, [spaceMembers]);
+  useEffect(() => { initSoundUnlock(); }, []);
+
   const cloud = isSupabaseConfigured && supabase && isAuthenticated && authUserId ? supabase : null;
+
+  const dismissIncomingPopup = useCallback(() => {
+    if (popupTimerRef.current) {
+      clearTimeout(popupTimerRef.current);
+      popupTimerRef.current = null;
+    }
+    setIncomingPopup(null);
+  }, []);
+
+  const showPopup = useCallback((popup: IncomingPopup) => {
+    if (popupTimerRef.current) clearTimeout(popupTimerRef.current);
+    setIncomingPopup(popup);
+    popupTimerRef.current = setTimeout(() => {
+      setIncomingPopup(null);
+      popupTimerRef.current = null;
+    }, 5500);
+  }, []);
+
+  const toggleSoundEnabled = useCallback(() => {
+    setSoundEnabledState((prev) => {
+      const next = !prev;
+      setSoundEnabled(next);
+      if (next) playMessageSound();
+      return next;
+    });
+  }, []);
+
+  const alertForIncomingMessage = useCallback(
+    (msg: SpaceMessage) => {
+      const uid = userIdRef.current;
+      if (!uid || msg.sender_id === uid) return;
+
+      const member = spaceMembersRef.current.find(
+        (m) => m.space_id === msg.space_id && m.user_id === msg.sender_id
+      );
+      const sp = spacesRef.current.find((s) => s.id === msg.space_id);
+      const senderLabel =
+        member?.full_name?.split(' ')[0] ||
+        (member?.username ? `@${member.username}` : sp?.partner_name || 'New message');
+      const title = sp ? `${senderLabel} · ${sp.name}` : senderLabel;
+
+      playMessageSound();
+      showPopup({
+        id: msg.id,
+        kind: 'message',
+        title,
+        body: msg.content,
+        space_id: msg.space_id,
+        created_at: msg.created_at,
+      });
+
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        sendLocalNotification(title, { body: msg.content });
+      }
+    },
+    [showPopup]
+  );
+
+  const alertForIncomingNotification = useCallback(
+    (notif: AppNotification) => {
+      // Incoming chat messages already trigger alertForIncomingMessage (avoid double chimes)
+      if (notif.type === 'message' || notif.is_read) return;
+
+      playNotificationSound();
+      showPopup({
+        id: notif.id,
+        kind: 'notification',
+        title: notif.title,
+        body: notif.body || 'Tap to view notification',
+        space_id: notif.space_id,
+        notification_type: notif.type,
+        created_at: notif.created_at,
+      });
+
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        sendLocalNotification(notif.title, { body: notif.body || '' });
+      }
+    },
+    [showPopup]
+  );
 
   // ------------------------------------------------------------------
   // Local cache (namespaced per user so one account never sees another's data)
@@ -215,15 +321,16 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
   const cacheKey = (base: string, uid: string | null = userIdRef.current) =>
     isDemoMode ? base : uid ? `${base}:${uid}` : null;
 
-  const saveState = (base: string, data: unknown) => {
-    const key = cacheKey(base);
+  const saveState = useCallback((base: string, data: unknown) => {
+    const uid = userIdRef.current;
+    const key = isDemoMode ? base : uid ? `${base}:${uid}` : null;
     if (!key) return;
     try {
       localStorage.setItem(key, JSON.stringify(data));
     } catch {
       // storage full / private mode
     }
-  };
+  }, []);
 
   const readCache = <T,>(base: string, uid: string | null): T | null => {
     const key = cacheKey(base, uid);
@@ -258,11 +365,17 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     setMealPlans([]);
     setWishlistItems([]);
     setSpaceMessages([]);
+    setSendingMessageIds([]);
     setPersonalNotes([]);
     setNotifications([]);
+    setIncomingPopup(null);
     setLastSeenChatAt('');
     setPendingInvites([]);
     setLastSyncError(null);
+    seenMessageIdsRef.current = new Set();
+    messagesHydratedRef.current = false;
+    seenNotificationIdsRef.current = new Set();
+    notificationsHydratedRef.current = false;
   };
 
   const hydrateFromCache = (uid: string | null) => {
@@ -283,9 +396,15 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     if (rs) setRestockItems(rs);
     if (ml) setMealPlans(ml);
     if (wl) setWishlistItems(wl);
-    if (msg) setSpaceMessages(msg);
+    if (msg) {
+      setSpaceMessages(msg);
+      msg.forEach((m) => seenMessageIdsRef.current.add(m.id));
+    }
     if (nt) setPersonalNotes(nt);
-    if (nf) setNotifications(nf);
+    if (nf) {
+      setNotifications(nf);
+      nf.forEach((n) => seenNotificationIdsRef.current.add(n.id));
+    }
     if (seen) setLastSeenChatAt(seen);
     if (as) setActiveSpaceId(as);
   };
@@ -346,11 +465,39 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     if (table === 'restock_items') { setRestockItems(rows as RestockItem[]); saveState(STORAGE_KEYS.RESTOCK, rows); }
     if (table === 'meal_plans') { setMealPlans(rows as MealPlan[]); saveState(STORAGE_KEYS.MEALS, rows); }
     if (table === 'wishlist_items') { setWishlistItems(rows as WishlistItem[]); saveState(STORAGE_KEYS.WISHLIST, rows); }
-    if (table === 'space_messages') { setSpaceMessages(rows as SpaceMessage[]); saveState(STORAGE_KEYS.MESSAGES, rows); }
+    if (table === 'space_messages') {
+      const incomingRows = rows as SpaceMessage[];
+      if (messagesHydratedRef.current) {
+        const newlyArrived = incomingRows.filter(
+          (m) => !seenMessageIdsRef.current.has(m.id) && m.sender_id !== userIdRef.current
+        );
+        if (newlyArrived.length > 0) {
+          alertForIncomingMessage(newlyArrived[newlyArrived.length - 1]);
+        }
+      }
+      incomingRows.forEach((m) => seenMessageIdsRef.current.add(m.id));
+      messagesHydratedRef.current = true;
+      setSpaceMessages(incomingRows);
+      saveState(STORAGE_KEYS.MESSAGES, incomingRows);
+    }
     if (table === 'personal_notes') { setPersonalNotes(rows as PersonalNote[]); saveState(STORAGE_KEYS.NOTES, rows); }
-    if (table === 'notifications') { setNotifications(rows as AppNotification[]); saveState(STORAGE_KEYS.NOTIFICATIONS, rows); }
+    if (table === 'notifications') {
+      const incomingNotifs = rows as AppNotification[];
+      if (notificationsHydratedRef.current) {
+        const newlyArrived = incomingNotifs.filter(
+          (n) => !seenNotificationIdsRef.current.has(n.id) && !n.is_read && n.type !== 'message'
+        );
+        if (newlyArrived.length > 0) {
+          alertForIncomingNotification(newlyArrived[0]);
+        }
+      }
+      incomingNotifs.forEach((n) => seenNotificationIdsRef.current.add(n.id));
+      notificationsHydratedRef.current = true;
+      setNotifications(incomingNotifs);
+      saveState(STORAGE_KEYS.NOTIFICATIONS, incomingNotifs);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [alertForIncomingMessage, alertForIncomingNotification]);
 
   const loadSpaces = useCallback(async () => {
     const client = supabase;
@@ -526,7 +673,7 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Realtime: only while signed in; RLS filters what each client receives
+  // Realtime + foreground reconnect + live polling fallback for reliable mobile delivery
   useEffect(() => {
     const client = supabase;
     if (!client || !authUserId || isDemoMode) return;
@@ -537,17 +684,114 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'restock_items' }, () => void loadTable('restock_items'))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'meal_plans' }, () => void loadTable('meal_plans'))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'wishlist_items' }, () => void loadTable('wishlist_items'))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'space_messages' }, () => void loadTable('space_messages'))
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'space_messages' }, (payload) => {
+        const incoming = payload.new as SpaceMessage | undefined;
+        if (incoming?.id) {
+          const isNew = !seenMessageIdsRef.current.has(incoming.id);
+          seenMessageIdsRef.current.add(incoming.id);
+          messagesHydratedRef.current = true;
+          if (isNew && incoming.sender_id !== userIdRef.current) {
+            alertForIncomingMessage(incoming);
+          }
+          setSpaceMessages((prev) => {
+            if (prev.some((m) => m.id === incoming.id)) {
+              const next = prev.map((m) => (m.id === incoming.id ? { ...m, ...incoming } : m));
+              saveState(STORAGE_KEYS.MESSAGES, next);
+              return next;
+            }
+            const next = [...prev, incoming].sort(
+              (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+            );
+            saveState(STORAGE_KEYS.MESSAGES, next);
+            return next;
+          });
+        } else {
+          void loadTable('space_messages');
+        }
+      })
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'space_messages' }, (payload) => {
+        const updated = payload.new as SpaceMessage | undefined;
+        if (updated?.id) {
+          setSpaceMessages((prev) => {
+            const next = prev.map((m) => (m.id === updated.id ? { ...m, ...updated } : m));
+            saveState(STORAGE_KEYS.MESSAGES, next);
+            return next;
+          });
+        } else {
+          void loadTable('space_messages');
+        }
+      })
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'space_messages' }, (payload) => {
+        const oldRow = payload.old as { id?: string } | undefined;
+        if (oldRow?.id) {
+          setSpaceMessages((prev) => {
+            const next = prev.filter((m) => m.id !== oldRow.id);
+            saveState(STORAGE_KEYS.MESSAGES, next);
+            return next;
+          });
+        } else {
+          void loadTable('space_messages');
+        }
+      })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'personal_notes' }, () => void loadTable('personal_notes'))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications' }, () => void loadTable('notifications'))
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications' }, (payload) => {
+        const incoming = payload.new as AppNotification | undefined;
+        if (incoming?.id) {
+          const isNew = !seenNotificationIdsRef.current.has(incoming.id);
+          seenNotificationIdsRef.current.add(incoming.id);
+          notificationsHydratedRef.current = true;
+          if (isNew) {
+            alertForIncomingNotification(incoming);
+          }
+          setNotifications((prev) => {
+            if (prev.some((n) => n.id === incoming.id)) return prev;
+            const next = [incoming, ...prev].slice(0, 100);
+            saveState(STORAGE_KEYS.NOTIFICATIONS, next);
+            return next;
+          });
+        } else {
+          void loadTable('notifications');
+        }
+      })
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'notifications' }, () => void loadTable('notifications'))
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'notifications' }, () => void loadTable('notifications'))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'space_members' }, () => void loadSpaces())
       .on('postgres_changes', { event: '*', schema: 'public', table: 'space_invitations' }, () => void loadInvites())
-      .subscribe();
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') {
+          void loadTable('space_messages');
+          void loadTable('notifications');
+        }
+      });
+
+    const syncLive = () => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      void loadTable('space_messages');
+      void loadTable('notifications');
+    };
+
+    const handleVisibilityOrFocus = () => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        void loadTable('space_messages');
+        void loadTable('notifications');
+        void loadInvites();
+      }
+    };
+
+    // Lightweight live refresh every 4s while visible so mobile browsers never stall
+    const pollTimer = setInterval(syncLive, 4000);
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    window.addEventListener('online', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
 
     return () => {
+      clearInterval(pollTimer);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      window.removeEventListener('online', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
       client.removeChannel(channel);
     };
-  }, [authUserId, loadTable, loadSpaces, loadInvites]);
+  }, [authUserId, loadTable, loadSpaces, loadInvites, alertForIncomingMessage, alertForIncomingNotification, saveState]);
 
   // ------------------------------------------------------------------
   // Auth actions
@@ -1018,7 +1262,12 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
   // ------------------------------------------------------------------
   // Private Space Messages (couple & friend spaces only)
   // ------------------------------------------------------------------
-  const sendSpaceMessage = (spaceId: string, content: string, commitmentId?: string | null): Result => {
+  const sendSpaceMessage = (
+    spaceId: string,
+    content: string,
+    commitmentId?: string | null,
+    replyToId?: string | null
+  ): Result => {
     const targetSpace = spaces.find((s) => s.id === spaceId);
     if (!targetSpace || (targetSpace.space_type !== 'couple' && targetSpace.space_type !== 'circle')) {
       return { success: false, message: 'Pick a shared couple or friend space first.' };
@@ -1036,6 +1285,14 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
       }
     }
 
+    let validReplyToId: string | null = null;
+    if (replyToId) {
+      const refMsg = spaceMessages.find((m) => m.id === replyToId && m.space_id === targetSpace.id);
+      if (refMsg) {
+        validReplyToId = refMsg.id;
+      }
+    }
+
     const trimmed = content.trim() || (validCommitmentId ? `Shared a plan: ${taggedTitle}` : '');
     if (!trimmed) return { success: false, message: 'Write a message first.' };
     if (trimmed.length > 2000) return { success: false, message: 'Message is too long (max 2000 characters).' };
@@ -1047,9 +1304,13 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
       sender_id: senderId,
       content: trimmed,
       commitment_id: validCommitmentId,
+      reply_to_id: validReplyToId,
+      seen_at: null,
+      seen_by: null,
       created_at: new Date().toISOString(),
     };
 
+    seenMessageIdsRef.current.add(newMsg.id);
     const updated = [...spaceMessages, newMsg];
     setSpaceMessages(updated);
     saveState(STORAGE_KEYS.MESSAGES, updated);
@@ -1064,11 +1325,21 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
       if (validCommitmentId && isValidUUID(validCommitmentId)) {
         payload.commitment_id = validCommitmentId;
       }
-      persist(
-        'send message',
-        'space_messages',
-        cloud.from('space_messages').insert(payload)
-      );
+      if (validReplyToId && isValidUUID(validReplyToId)) {
+        payload.reply_to_id = validReplyToId;
+      }
+
+      setSendingMessageIds((prev) => [...prev, newMsg.id]);
+      cloud
+        .from('space_messages')
+        .insert(payload)
+        .then(({ error }) => {
+          setSendingMessageIds((prev) => prev.filter((id) => id !== newMsg.id));
+          if (error) {
+            reportError('send message', error.message);
+            void loadTable('space_messages');
+          }
+        });
     }
     return { success: true };
   };
@@ -1088,6 +1359,74 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     saveState(STORAGE_KEYS.LAST_SEEN_CHAT, now);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const markSpaceMessagesSeen = useCallback(
+    (spaceId: string) => {
+      const uid = userIdRef.current || currentUser.id;
+      if (!spaceId || !uid) return;
+
+      const hasUnseen = spaceMessages.some(
+        (m) => m.space_id === spaceId && m.sender_id !== uid && !m.seen_at
+      );
+
+      if (hasUnseen) {
+        const now = new Date().toISOString();
+        setSpaceMessages((prev) => {
+          const next = prev.map((m) =>
+            m.space_id === spaceId && m.sender_id !== uid && !m.seen_at
+              ? { ...m, seen_at: now, seen_by: uid }
+              : m
+          );
+          saveState(STORAGE_KEYS.MESSAGES, next);
+          return next;
+        });
+
+        if (cloud && isValidUUID(spaceId)) {
+          cloud.rpc('mark_space_messages_seen', { p_space_id: spaceId }).then(({ error }) => {
+            if (error && !error.message.includes('does not exist')) {
+              console.error('[synk] mark seen:', error.message);
+            }
+          });
+        }
+      }
+
+      // Also mark unread 'message' notifications for this space as read
+      const unreadMsgNotifs = notifications.filter(
+        (n) => !n.is_read && n.type === 'message' && n.space_id === spaceId
+      );
+      if (unreadMsgNotifs.length > 0) {
+        setNotifications((prev) => {
+          const next = prev.map((n) =>
+            !n.is_read && n.type === 'message' && n.space_id === spaceId
+              ? { ...n, is_read: true }
+              : n
+          );
+          saveState(STORAGE_KEYS.NOTIFICATIONS, next);
+          return next;
+        });
+        if (cloud && authUserId && isValidUUID(spaceId)) {
+          cloud
+            .from('notifications')
+            .update({ is_read: true })
+            .eq('user_id', authUserId)
+            .eq('type', 'message')
+            .eq('space_id', spaceId)
+            .eq('is_read', false)
+            .then(() => {});
+        }
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [spaceMessages, notifications, cloud, authUserId, currentUser.id]
+  );
+
+  const refreshMessages = useCallback(async () => {
+    await Promise.all([loadTable('space_messages'), loadTable('notifications')]);
+  }, [loadTable]);
+
+  const refreshNotifications = useCallback(async () => {
+    await Promise.all([loadTable('notifications'), loadInvites(), loadTable('commitments')]);
+  }, [loadTable, loadInvites]);
 
   // ------------------------------------------------------------------
   // Strictly Private Personal Notes (user-only, never shared)
@@ -1266,8 +1605,13 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
         mealPlans,
         wishlistItems,
         spaceMessages,
+        sendingMessageIds,
         personalNotes,
         notifications,
+        incomingPopup,
+        dismissIncomingPopup,
+        soundEnabled,
+        toggleSoundEnabled,
         unreadMessageCount,
         unreadNotificationCount,
         streakCount,
@@ -1293,6 +1637,9 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
         sendSpaceMessage,
         deleteSpaceMessage,
         markChatSeen,
+        markSpaceMessagesSeen,
+        refreshMessages,
+        refreshNotifications,
         addPersonalNote,
         updatePersonalNote,
         deletePersonalNote,

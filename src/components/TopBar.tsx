@@ -212,7 +212,7 @@ export function TopBar({ activeTab, onOpenNotifications }: TopBarProps = {}) {
     <>
       {/* PENDING INVITES BANNER */}
       {pendingInvites.length > 0 && (
-        <div className="bg-[#E6F8F3] border-b border-[#00BA88]/20 px-5 py-2.5">
+        <div className="bg-[#E6F8F3] border-b border-[#00BA88]/20 px-5 py-2.5 shrink-0">
           <div className="max-w-md mx-auto space-y-2">
             {inviteActionError && (
               <div className="p-2 rounded-xl bg-[#FFF0F4] text-[#FF3B69] text-xs font-semibold">
@@ -250,7 +250,7 @@ export function TopBar({ activeTab, onOpenNotifications }: TopBarProps = {}) {
         </div>
       )}
 
-      <header className="sticky top-0 z-20 bg-[#F4F6F8]/80 backdrop-blur-lg pt-safe px-5 sm:px-6 pb-2">
+      <header className="sticky top-0 z-20 bg-[#F4F6F8]/80 backdrop-blur-lg pt-safe px-5 sm:px-6 pb-2 shrink-0">
         <div className="max-w-md mx-auto flex items-center justify-between">
           {/* Left: Greeting & Active Space Selector */}
           <div>

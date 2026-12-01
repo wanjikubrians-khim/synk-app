@@ -112,6 +112,9 @@ export interface SpaceMessage {
   sender_id: string;
   content: string;
   commitment_id?: string | null;
+  reply_to_id?: string | null;
+  seen_at?: string | null;
+  seen_by?: string | null;
   created_at: string;
 }
 
@@ -136,5 +139,15 @@ export interface AppNotification {
   title: string;
   body?: string | null;
   is_read: boolean;
+  created_at: string;
+}
+
+export interface IncomingPopup {
+  id: string;
+  kind: 'message' | 'notification';
+  title: string;
+  body: string;
+  space_id?: string | null;
+  notification_type?: NotificationType;
   created_at: string;
 }

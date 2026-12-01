@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import { useSynk } from '@/lib/store';
 import { AppNotification } from '@/types';
 import { MobileTab } from './BottomTabBar';
-import { Bell, Calendar, Check, CheckCheck, Clock, MessageCircle, Trash2, Users, X } from 'lucide-react';
+import { Bell, Calendar, Check, CheckCheck, Clock, MessageCircle, RefreshCw, Trash2, Users, Volume2, VolumeX, X } from 'lucide-react';
 
 interface NotificationsModuleProps {
   onNavigate: (tab: MobileTab, spaceId?: string) => void;
@@ -28,6 +28,9 @@ export function NotificationsModule({ onNavigate }: NotificationsModuleProps) {
     notifications,
     pendingInvites,
     commitments,
+    soundEnabled,
+    toggleSoundEnabled,
+    refreshNotifications,
     acceptSpaceInvite,
     declineSpaceInvite,
     updateCommitment,
@@ -39,6 +42,7 @@ export function NotificationsModule({ onNavigate }: NotificationsModuleProps) {
   } = useSynk();
 
   const [actionError, setActionError] = useState<string | null>(null);
+  const [isRefreshing, setIsRefreshing] = useState(false);
 
   const pendingBookings = commitments.filter(
     (c) => c.source === 'booking' && c.status === 'pending'
@@ -46,6 +50,16 @@ export function NotificationsModule({ onNavigate }: NotificationsModuleProps) {
 
   const unreadCount = notifications.filter((n) => !n.is_read).length;
   const readCount = notifications.filter((n) => n.is_read).length;
+
+  const handleRefresh = async () => {
+    if (isRefreshing) return;
+    setIsRefreshing(true);
+    try {
+      await refreshNotifications();
+    } finally {
+      setTimeout(() => setIsRefreshing(false), 350);
+    }
+  };
 
   const handleAcceptInvite = async (inviteId: string) => {
     setActionError(null);
@@ -128,25 +142,49 @@ export function NotificationsModule({ onNavigate }: NotificationsModuleProps) {
         </div>
 
         <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={toggleSoundEnabled}
+            className={`w-8 h-8 rounded-full flex items-center justify-center border transition-colors active:scale-90 ${
+              soundEnabled
+                ? 'bg-[#E6F8F3] border-[#00BA88]/20 text-[#00BA88]'
+                : 'bg-white border-black/[0.06] text-[#A3AAB8]'
+            }`}
+            title={soundEnabled ? 'Notification sound on' : 'Notification sound muted'}
+            aria-label={soundEnabled ? 'Mute notification sound' : 'Unmute notification sound'}
+          >
+            {soundEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleRefresh()}
+            className="w-8 h-8 rounded-full bg-white border border-black/[0.06] text-[#555A64] hover:text-[#111315] flex items-center justify-center shadow-xs active:scale-90 transition-transform"
+            title="Refresh notifications"
+            aria-label="Refresh notifications"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-[#00BA88]' : ''}`} />
+          </button>
+
           {unreadCount > 0 && (
             <button
               type="button"
               onClick={markAllNotificationsRead}
-              className="flex items-center gap-1 px-3 py-1.5 rounded-full bg-white border border-black/[0.06] text-[#111315] text-[11px] font-bold shadow-xs active:scale-95 transition-transform"
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-white border border-black/[0.06] text-[#111315] text-[11px] font-bold shadow-xs active:scale-95 transition-transform"
             >
               <CheckCheck className="w-3.5 h-3.5 text-[#00BA88]" />
-              <span>Mark all read</span>
+              <span>Read all</span>
             </button>
           )}
           {readCount > 0 && (
             <button
               type="button"
               onClick={clearReadNotifications}
-              className="flex items-center gap-1 px-3 py-1.5 rounded-full bg-white border border-black/[0.06] text-[#7E8695] hover:text-[#FF3B69] text-[11px] font-bold shadow-xs active:scale-95 transition-transform"
+              className="p-2 rounded-full bg-white border border-black/[0.06] text-[#7E8695] hover:text-[#FF3B69] shadow-xs active:scale-95 transition-transform"
               title="Clear read notifications"
+              aria-label="Clear read notifications"
             >
-              <Trash2 className="w-3 h-3" />
-              <span>Clear read</span>
+              <Trash2 className="w-3.5 h-3.5" />
             </button>
           )}
         </div>
