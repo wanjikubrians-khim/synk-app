@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { useSynk } from '@/lib/store';
 import { Commitment, SpaceMessage } from '@/types';
 import {
@@ -14,15 +15,46 @@ import {
   Mic,
   Pause,
   Play,
+  Plus,
   RefreshCw,
   Reply,
   Send,
+  Smile,
   Trash2,
   Users,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
+
+const EmojiPicker = dynamic(() => import('emoji-picker-react'), {
+  ssr: false,
+  loading: () => (
+    <div className="h-[300px] flex items-center justify-center bg-[#FAFAFB] text-[#A3AAB8] text-xs font-semibold gap-2">
+      <Loader2 className="w-4 h-4 animate-spin text-[#00BA88]" />
+      <span>Loading emojis...</span>
+    </div>
+  ),
+});
+
+const QUICK_REACTIONS = [
+  '\u2764\uFE0F',
+  '\u{1F602}',
+  '\u{1F60D}',
+  '\u{1F525}',
+  '\u{1F44D}',
+  '\u{1F622}',
+];
+
+function isEmojiOnlyMessage(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed || trimmed.length > 24) return false;
+  // Strip whitespace and verify 1 to 3 pictographic emoji clusters with no plain text
+  const withoutSpaces = trimmed.replace(/\s+/g, '');
+  if (!withoutSpaces) return false;
+  const emojiClusterRegex = /^(?:\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic}|[\u{1F3FB}-\u{1F3FF}])*){1,3}$/u;
+  return emojiClusterRegex.test(withoutSpaces);
+}
 
 interface MessagesModuleProps {
   initialTaggedCommitmentId?: string | null;
@@ -276,6 +308,7 @@ export function MessagesModule({
     sendSpaceMessage,
     sendVoiceMessage,
     getVoiceNoteUrl,
+    toggleMessageReaction,
     deleteSpaceMessage,
     markChatSeen,
     markSpaceMessagesSeen,
@@ -310,6 +343,8 @@ export function MessagesModule({
   const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
   const [replyingToMessage, setReplyingToMessage] = useState<SpaceMessage | null>(null);
   const [showEventPicker, setShowEventPicker] = useState(false);
+  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+  const [reactingToMessageId, setReactingToMessageId] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   // Voice note recording state
@@ -614,6 +649,8 @@ export function MessagesModule({
 
     recorder.start(250);
     setShowEventPicker(false);
+    setShowEmojiPicker(false);
+    setReactingToMessageId(null);
     setIsRecording(true);
     setRecordingSeconds(0);
 
@@ -625,6 +662,40 @@ export function MessagesModule({
         finishRecording();
       }
     }, 250);
+  };
+
+  const insertEmojiIntoDraft = (emoji: string) => {
+    const input = inputRef.current;
+    if (!input) {
+      setDraft((prev) => (prev + emoji).slice(0, 2000));
+      return;
+    }
+    const start = input.selectionStart ?? draft.length;
+    const end = input.selectionEnd ?? draft.length;
+    const nextValue = (draft.slice(0, start) + emoji + draft.slice(end)).slice(0, 2000);
+    setDraft(nextValue);
+    const nextCursor = Math.min(nextValue.length, start + emoji.length);
+    requestAnimationFrame(() => {
+      input.setSelectionRange(nextCursor, nextCursor);
+    });
+  };
+
+  const handleEmojiSelect = (emojiData: { emoji: string }) => {
+    if (reactingToMessageId) {
+      toggleMessageReaction(reactingToMessageId, emojiData.emoji);
+      setReactingToMessageId(null);
+      setShowEmojiPicker(false);
+      setSelectedMessageId(null);
+      return;
+    }
+    insertEmojiIntoDraft(emojiData.emoji);
+  };
+
+  const openReactionPicker = (messageId: string) => {
+    setReactingToMessageId(messageId);
+    setShowEventPicker(false);
+    setShowEmojiPicker(true);
+    setSelectedMessageId(null);
   };
 
   const handleSend = (e: React.FormEvent) => {
@@ -646,6 +717,8 @@ export function MessagesModule({
     setReplyingToMessage(null);
     clearTaggedEvent();
     setShowEventPicker(false);
+    setShowEmojiPicker(false);
+    setReactingToMessageId(null);
   };
 
   if (sharedSpaces.length === 0) {
@@ -690,6 +763,8 @@ export function MessagesModule({
                   setReplyingToMessage(null);
                   clearTaggedEvent();
                   setShowEventPicker(false);
+                  setShowEmojiPicker(false);
+                  setReactingToMessageId(null);
                 }}
                 className={`px-3.5 py-1.5 rounded-full text-xs font-bold shrink-0 transition-all ${
                   isSelected
@@ -764,7 +839,12 @@ export function MessagesModule({
         </div>
 
         {/* Messages Feed */}
-        <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden touch-pan-y px-3.5 py-3 space-y-2.5 bg-[#F9FAFB]/60 overscroll-contain">
+        <div
+          onClick={() => {
+            if (selectedMessageId) setSelectedMessageId(null);
+          }}
+          className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden touch-pan-y px-3.5 py-3 space-y-2.5 bg-[#F9FAFB]/60 overscroll-contain"
+        >
           {chatMessages.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center px-4 space-y-2 text-[#7E8695]">
               <div className="w-10 h-10 rounded-2xl bg-white border border-black/[0.04] flex items-center justify-center text-[#00BA88]">
@@ -772,7 +852,7 @@ export function MessagesModule({
               </div>
               <p className="text-xs font-bold text-[#111315]">Start the conversation</p>
               <p className="text-[11px] max-w-[250px] leading-relaxed">
-                Messages and voice notes stay private to {currentChatSpace?.name}. Slide right on any message to reply, tap the mic to record, or tap the calendar icon to tag a plan.
+                Messages and voice notes stay private to {currentChatSpace?.name}. Slide right on any message to reply, tap any message to react, or tap the mic to record.
               </p>
             </div>
           ) : (
@@ -794,6 +874,10 @@ export function MessagesModule({
               const repliedMsg = msg.reply_to_id
                 ? spaceMessages.find((m) => m.id === msg.reply_to_id) || null
                 : null;
+              const reactionEntries = msg.reactions
+                ? Object.entries(msg.reactions).filter(([, users]) => Array.isArray(users) && users.length > 0)
+                : [];
+              const isBigEmoji = !msg.audio_path && !msg.commitment_id && isEmojiOnlyMessage(msg.content);
 
               return (
                 <React.Fragment key={msg.id}>
@@ -848,35 +932,75 @@ export function MessagesModule({
                         </span>
                       )}
 
-                      <div className="flex items-center gap-1.5 max-w-[85%] min-w-0">
-                        {isMine && isSelected && (
-                          <div className="flex items-center gap-1 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => startReply(msg)}
-                              className="p-1.5 rounded-full bg-[#F4F6F8] text-[#111315] hover:bg-[#EAECEF] active:scale-90 transition-transform"
-                              title="Reply"
-                              aria-label="Reply to message"
-                            >
-                              <Reply className="w-3.5 h-3.5" />
-                            </button>
+                      {/* Floating WhatsApp-style Quick Reaction & Action Bar */}
+                      {isSelected && (
+                        <div
+                          onClick={(e) => e.stopPropagation()}
+                          className={`mb-1.5 inline-flex items-center gap-0.5 max-w-full overflow-x-auto no-scrollbar bg-white border border-black/[0.06] shadow-md rounded-full px-2 py-1 ${
+                            isMine ? 'self-end' : 'self-start'
+                          }`}
+                        >
+                          {QUICK_REACTIONS.map((emoji) => {
+                            const reacted = Boolean(msg.reactions?.[emoji]?.includes(currentUser.id));
+                            return (
+                              <button
+                                key={emoji}
+                                type="button"
+                                onClick={() => {
+                                  toggleMessageReaction(msg.id, emoji);
+                                  setSelectedMessageId(null);
+                                }}
+                                className={`w-7 h-7 rounded-full flex items-center justify-center text-base leading-none transition-transform active:scale-125 ${
+                                  reacted ? 'bg-[#E6F8F3]' : 'hover:bg-[#F4F6F8]'
+                                }`}
+                                aria-label={`React with ${emoji}`}
+                              >
+                                {emoji}
+                              </button>
+                            );
+                          })}
+                          <button
+                            type="button"
+                            onClick={() => openReactionPicker(msg.id)}
+                            className="w-7 h-7 rounded-full flex items-center justify-center bg-[#F4F6F8] text-[#555A64] hover:text-[#111315] active:scale-90 transition-transform shrink-0"
+                            title="More emojis"
+                            aria-label="Choose another emoji reaction"
+                          >
+                            <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                          </button>
+                          <span className="w-px h-4 bg-[#EAECEF] mx-1 shrink-0" />
+                          <button
+                            type="button"
+                            onClick={() => startReply(msg)}
+                            className="w-7 h-7 rounded-full flex items-center justify-center text-[#111315] hover:bg-[#F4F6F8] active:scale-90 transition-transform shrink-0"
+                            title="Reply"
+                            aria-label="Reply to message"
+                          >
+                            <Reply className="w-3.5 h-3.5" />
+                          </button>
+                          {isMine && (
                             <button
                               type="button"
                               onClick={() => {
                                 deleteSpaceMessage(msg.id);
                                 setSelectedMessageId(null);
                               }}
-                              className="p-1.5 rounded-full bg-[#FFF0F4] text-[#FF3B69] hover:bg-[#FFE0E8] active:scale-90 transition-transform"
+                              className="w-7 h-7 rounded-full flex items-center justify-center text-[#FF3B69] hover:bg-[#FFF0F4] active:scale-90 transition-transform shrink-0"
                               title="Delete message"
                               aria-label="Delete message"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
-                          </div>
-                        )}
+                          )}
+                        </div>
+                      )}
 
+                      <div className="flex items-center gap-1.5 max-w-[85%] min-w-0">
                         <div
-                          onClick={() => setSelectedMessageId(isSelected ? null : msg.id)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedMessageId(isSelected ? null : msg.id);
+                          }}
                           className={`min-w-0 max-w-full px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap break-words space-y-2 cursor-pointer ${
                             isMine
                               ? 'bg-[#181A1D] text-white rounded-2xl rounded-br-md'
@@ -970,22 +1094,46 @@ export function MessagesModule({
                               getVoiceNoteUrl={getVoiceNoteUrl}
                             />
                           ) : (
-                            <div>{msg.content}</div>
+                            <div className={isBigEmoji ? 'text-2xl leading-snug tracking-wide py-0.5' : undefined}>
+                              {msg.content}
+                            </div>
                           )}
                         </div>
-
-                        {!isMine && isSelected && (
-                          <button
-                            type="button"
-                            onClick={() => startReply(msg)}
-                            className="p-1.5 rounded-full bg-[#F4F6F8] text-[#111315] hover:bg-[#EAECEF] active:scale-90 transition-transform shrink-0"
-                            title="Reply"
-                            aria-label="Reply to message"
-                          >
-                            <Reply className="w-3.5 h-3.5" />
-                          </button>
-                        )}
                       </div>
+
+                      {/* WhatsApp-style Reaction Pills tucked under the bubble */}
+                      {reactionEntries.length > 0 && (
+                        <div
+                          onClick={(e) => e.stopPropagation()}
+                          className={`-mt-1.5 z-10 flex flex-wrap items-center gap-1 mx-2 ${
+                            isMine ? 'justify-end' : 'justify-start'
+                          }`}
+                        >
+                          {reactionEntries.map(([emoji, users]) => {
+                            const iReacted = users.includes(currentUser.id);
+                            return (
+                              <button
+                                key={emoji}
+                                type="button"
+                                onClick={() => toggleMessageReaction(msg.id, emoji)}
+                                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-xs shadow-xs border transition-transform active:scale-90 ${
+                                  iReacted
+                                    ? 'bg-[#E6F8F3] border-[#00BA88]/40 text-[#111315]'
+                                    : 'bg-white border-black/[0.06] text-[#555A64]'
+                                }`}
+                                title={iReacted ? 'Tap to remove reaction' : 'Tap to react'}
+                              >
+                                <span className="leading-none">{emoji}</span>
+                                {users.length > 1 && (
+                                  <span className="text-[10px] font-extrabold tabular-nums">
+                                    {users.length}
+                                  </span>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
 
                       {/* Timestamp + Delivered/Seen Ticks */}
                       <div className="flex items-center gap-1 mt-0.5 mx-1.5">
@@ -1133,6 +1281,42 @@ export function MessagesModule({
           </div>
         )}
 
+        {/* Inline Emoji Picker Drawer */}
+        {showEmojiPicker && !isRecording && (
+          <div className="border-t border-[#EAECEF] bg-white shrink-0 overflow-hidden">
+            {reactingToMessageId && (
+              <div className="px-3.5 py-1.5 bg-[#FAFAFB] border-b border-[#F4F6F8] flex items-center justify-between">
+                <span className="text-[11px] font-extrabold text-[#111315]">
+                  Pick a reaction
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReactingToMessageId(null);
+                    setShowEmojiPicker(false);
+                  }}
+                  className="p-1 rounded-full text-[#7E8695] hover:bg-[#EAECEF]"
+                  aria-label="Close emoji picker"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+            <EmojiPicker
+              onEmojiClick={handleEmojiSelect}
+              emojiStyle="native"
+              theme="light"
+              width="100%"
+              height={300}
+              lazyLoadEmojis
+              autoFocusSearch={false}
+              searchPlaceholder="Search emojis..."
+              previewConfig={{ showPreview: false }}
+              style={{ border: 'none', borderRadius: 0 }}
+            />
+          </div>
+        )}
+
         {/* Message Composer */}
         {isRecording ? (
           <div className="p-2.5 bg-white border-t border-[#F4F6F8] flex items-center gap-2 shrink-0">
@@ -1173,7 +1357,11 @@ export function MessagesModule({
           >
             <button
               type="button"
-              onClick={() => setShowEventPicker((prev) => !prev)}
+              onClick={() => {
+                setShowEmojiPicker(false);
+                setReactingToMessageId(null);
+                setShowEventPicker((prev) => !prev);
+              }}
               className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-all active:scale-95 ${
                 showEventPicker || taggedCommitment
                   ? 'bg-[#E6F8F3] text-[#00BA88]'
@@ -1185,21 +1373,51 @@ export function MessagesModule({
               <Calendar className="w-4 h-4 stroke-[2.2]" />
             </button>
 
-            <input
-              ref={inputRef}
-              type="text"
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              placeholder={
-                replyingToMessage
-                  ? 'Write your reply...'
-                  : taggedCommitment
-                    ? 'Add a note about this plan...'
-                    : 'Write a message...'
-              }
-              maxLength={2000}
-              className="flex-1 min-w-0 bg-[#F4F6F8] rounded-full px-4 py-2.5 text-xs text-[#111315] placeholder-[#A3AAB8] focus:outline-none"
-            />
+            <div className="flex-1 min-w-0 bg-[#F4F6F8] rounded-full pl-1.5 pr-3.5 py-1 flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowEventPicker(false);
+                  if (showEmojiPicker && !reactingToMessageId) {
+                    setShowEmojiPicker(false);
+                  } else {
+                    setReactingToMessageId(null);
+                    setShowEmojiPicker(true);
+                  }
+                }}
+                className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition-colors active:scale-90 ${
+                  showEmojiPicker && !reactingToMessageId
+                    ? 'bg-[#E6F8F3] text-[#00BA88]'
+                    : 'text-[#7E8695] hover:text-[#111315]'
+                }`}
+                title="Emojis"
+                aria-label="Toggle emoji picker"
+              >
+                <Smile className="w-[18px] h-[18px] stroke-[2.1]" />
+              </button>
+
+              <input
+                ref={inputRef}
+                type="text"
+                value={draft}
+                onFocus={() => {
+                  if (showEmojiPicker) {
+                    setShowEmojiPicker(false);
+                    setReactingToMessageId(null);
+                  }
+                }}
+                onChange={(e) => setDraft(e.target.value)}
+                placeholder={
+                  replyingToMessage
+                    ? 'Write your reply...'
+                    : taggedCommitment
+                      ? 'Add a note about this plan...'
+                      : 'Write a message...'
+                }
+                maxLength={2000}
+                className="flex-1 min-w-0 bg-transparent py-1.5 text-xs text-[#111315] placeholder-[#A3AAB8] focus:outline-none"
+              />
+            </div>
 
             {draft.trim() || taggedCommitment ? (
               <button

@@ -115,6 +115,7 @@ export interface SpaceMessage {
   reply_to_id?: string | null;
   audio_path?: string | null;
   audio_duration?: number | null;
+  reactions?: Record<string, string[]> | null;
   seen_at?: string | null;
   seen_by?: string | null;
   created_at: string;

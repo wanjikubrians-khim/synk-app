@@ -105,6 +105,7 @@ interface SynkContextType {
     replyToId?: string | null
   ) => Promise<Result>;
   getVoiceNoteUrl: (audioPath: string) => Promise<string | null>;
+  toggleMessageReaction: (messageId: string, emoji: string) => void;
   deleteSpaceMessage: (id: string) => void;
   markChatSeen: () => void;
   markSpaceMessagesSeen: (spaceId: string) => void;
@@ -1622,6 +1623,62 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     return { success: true };
   };
 
+  const toggleMessageReaction = (messageId: string, emoji: string) => {
+    const cleanEmoji = emoji.trim();
+    const uid = authUserId || currentUser.id;
+    if (!messageId || !cleanEmoji || !uid) return;
+
+    const applyToggle = (current: Record<string, string[]> | null | undefined): Record<string, string[]> => {
+      const next: Record<string, string[]> = {};
+      if (current && typeof current === 'object') {
+        for (const [k, v] of Object.entries(current)) {
+          if (Array.isArray(v) && v.length > 0) next[k] = [...v];
+        }
+      }
+      const existing = next[cleanEmoji] || [];
+      if (existing.includes(uid)) {
+        const filtered = existing.filter((id) => id !== uid);
+        if (filtered.length === 0) {
+          delete next[cleanEmoji];
+        } else {
+          next[cleanEmoji] = filtered;
+        }
+      } else {
+        next[cleanEmoji] = [...existing, uid];
+      }
+      return next;
+    };
+
+    setSpaceMessages((prev) => {
+      const next = prev.map((m) =>
+        m.id === messageId ? { ...m, reactions: applyToggle(m.reactions) } : m
+      );
+      saveState(STORAGE_KEYS.MESSAGES, next);
+      return next;
+    });
+
+    if (cloud && isValidUUID(messageId)) {
+      cloud
+        .rpc('toggle_message_reaction', { p_message_id: messageId, p_emoji: cleanEmoji })
+        .then(({ data, error }) => {
+          if (error) {
+            reportError('react to message', error.message);
+            void loadTable('space_messages');
+            return;
+          }
+          if (data && typeof data === 'object') {
+            setSpaceMessages((prev) => {
+              const next = prev.map((m) =>
+                m.id === messageId ? { ...m, reactions: data as Record<string, string[]> } : m
+              );
+              saveState(STORAGE_KEYS.MESSAGES, next);
+              return next;
+            });
+          }
+        });
+    }
+  };
+
   const deleteSpaceMessage = (id: string) => {
     const target = spaceMessages.find((m) => m.id === id);
     const updated = spaceMessages.filter((m) => m.id !== id);
@@ -1930,6 +1987,7 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
         sendSpaceMessage,
         sendVoiceMessage,
         getVoiceNoteUrl,
+        toggleMessageReaction,
         deleteSpaceMessage,
         markChatSeen,
         markSpaceMessagesSeen,
