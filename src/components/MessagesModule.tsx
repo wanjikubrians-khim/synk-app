@@ -374,7 +374,7 @@ export function MessagesModule({
         </div>
 
         {/* Messages Feed */}
-        <div className="flex-1 min-h-0 overflow-y-auto px-3.5 py-3 space-y-2.5 bg-[#F9FAFB]/60 overscroll-contain">
+        <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden touch-pan-y px-3.5 py-3 space-y-2.5 bg-[#F9FAFB]/60 overscroll-contain">
           {chatMessages.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center px-4 space-y-2 text-[#7E8695]">
               <div className="w-10 h-10 rounded-2xl bg-white border border-black/[0.04] flex items-center justify-center text-[#00BA88]">
@@ -427,9 +427,9 @@ export function MessagesModule({
                       setSwipingId(null);
                       setSwipeOffset(0);
                     }}
-                    className={`relative flex flex-col select-none rounded-2xl transition-colors duration-300 ${
+                    className={`relative w-full flex flex-col select-none rounded-2xl transition-colors duration-300 overflow-x-clip ${
                       isMine ? 'items-end' : 'items-start'
-                    } ${isHighlighted ? 'bg-[#E6F8F3]/80 p-1 -mx-1' : ''}`}
+                    } ${isHighlighted ? 'bg-[#E6F8F3]/80 px-1 py-0.5' : ''}`}
                   >
                     {/* Swipe-to-reply visual indicator behind bubble */}
                     {activeOffset > 4 && (
@@ -450,7 +450,7 @@ export function MessagesModule({
                         transform: activeOffset ? `translateX(${activeOffset}px)` : undefined,
                         transition: swipingId === msg.id ? 'none' : 'transform 180ms ease-out',
                       }}
-                      className={`flex flex-col max-w-full ${isMine ? 'items-end' : 'items-start'}`}
+                      className={`flex flex-col w-full min-w-0 ${isMine ? 'items-end' : 'items-start'}`}
                     >
                       {!isMine && (
                         <span className="text-[10px] font-bold text-[#7E8695] ml-2 mb-0.5">
@@ -458,7 +458,7 @@ export function MessagesModule({
                         </span>
                       )}
 
-                      <div className="flex items-center gap-1.5 max-w-[88%]">
+                      <div className="flex items-center gap-1.5 max-w-[85%] min-w-0">
                         {isMine && isSelected && (
                           <div className="flex items-center gap-1 shrink-0">
                             <button
@@ -487,7 +487,7 @@ export function MessagesModule({
 
                         <div
                           onClick={() => setSelectedMessageId(isSelected ? null : msg.id)}
-                          className={`px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap break-words space-y-2 cursor-pointer ${
+                          className={`min-w-0 max-w-full px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap break-words space-y-2 cursor-pointer ${
                             isMine
                               ? 'bg-[#181A1D] text-white rounded-2xl rounded-br-md'
                               : 'bg-white text-[#111315] rounded-2xl rounded-bl-md border border-black/[0.05] shadow-xs'
