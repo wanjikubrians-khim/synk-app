@@ -12,6 +12,7 @@ import { MessagesModule } from '@/components/MessagesModule';
 import { NotepadModule } from '@/components/NotepadModule';
 import { NotificationsModule } from '@/components/NotificationsModule';
 import { AuthScreen } from '@/components/AuthScreen';
+import { Commitment } from '@/types';
 import { Calendar, AlertCircle, X } from 'lucide-react';
 
 export default function Home() {
@@ -29,6 +30,8 @@ export default function Home() {
     clearLastSyncError,
   } = useSynk();
   const [activeTab, setActiveTab] = useState<MobileTab>('dates');
+  const [focusedCommitmentId, setFocusedCommitmentId] = useState<string | null>(null);
+  const [chatTaggedCommitmentId, setChatTaggedCommitmentId] = useState<string | null>(null);
 
   // Loading / hydration screen
   if (!isAuthReady) {
@@ -61,6 +64,22 @@ export default function Home() {
       setActiveSpaceId(spaceId);
     }
     setActiveTab(tab);
+  };
+
+  const handleOpenCommitmentFromChat = (commitment: Commitment) => {
+    if (spaces.some((s) => s.id === commitment.space_id)) {
+      setActiveSpaceId(commitment.space_id);
+    }
+    setFocusedCommitmentId(commitment.id);
+    setActiveTab('dates');
+  };
+
+  const handleDiscussCommitmentInChat = (commitment: Commitment) => {
+    if (spaces.some((s) => s.id === commitment.space_id)) {
+      setActiveSpaceId(commitment.space_id);
+    }
+    setChatTaggedCommitmentId(commitment.id);
+    setActiveTab('chat');
   };
 
   return (
@@ -97,11 +116,23 @@ export default function Home() {
 
       {/* Main Single-Tab Viewport */}
       <main className="flex-1 max-w-md w-full mx-auto px-5 pt-2 pb-28">
-        {activeTab === 'dates' && <CommitmentTimeline />}
+        {activeTab === 'dates' && (
+          <CommitmentTimeline
+            focusedCommitmentId={focusedCommitmentId}
+            onClearFocusedCommitment={() => setFocusedCommitmentId(null)}
+            onDiscussInChat={handleDiscussCommitmentInChat}
+          />
+        )}
         {activeTab === 'restock' && <RestockModule />}
         {activeTab === 'meals' && <MealPlannerModule />}
         {activeTab === 'wishlist' && <WishlistFinancesModule />}
-        {activeTab === 'chat' && <MessagesModule />}
+        {activeTab === 'chat' && (
+          <MessagesModule
+            initialTaggedCommitmentId={chatTaggedCommitmentId}
+            onClearInitialTagged={() => setChatTaggedCommitmentId(null)}
+            onOpenCommitment={handleOpenCommitmentFromChat}
+          />
+        )}
         {activeTab === 'notes' && <NotepadModule />}
         {activeTab === 'notifications' && (
           <NotificationsModule onNavigate={handleNotificationNavigate} />

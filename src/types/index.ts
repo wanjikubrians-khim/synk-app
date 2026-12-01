@@ -111,6 +111,7 @@ export interface SpaceMessage {
   space_id: string;
   sender_id: string;
   content: string;
+  commitment_id?: string | null;
   created_at: string;
 }
 

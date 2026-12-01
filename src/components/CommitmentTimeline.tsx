@@ -14,7 +14,10 @@ import {
   Bell,
   MoreHorizontal,
   Download,
-  Check
+  Check,
+  Edit3,
+  MessageCircle,
+  X
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { createWhatsAppShareUrl, formatCommitmentWhatsAppMessage } from '@/lib/whatsapp';
@@ -54,7 +57,28 @@ function getPlanTag(c: Commitment): { label: string; type: 'date' | 'movie' | 'p
   return { label: 'Plan', type: 'general' };
 }
 
-export function CommitmentTimeline() {
+function toLocalDateTimeInput(isoString: string): string {
+  const d = new Date(isoString);
+  if (Number.isNaN(d.getTime())) return '';
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  const hh = String(d.getHours()).padStart(2, '0');
+  const min = String(d.getMinutes()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}T${hh}:${min}`;
+}
+
+interface CommitmentTimelineProps {
+  focusedCommitmentId?: string | null;
+  onClearFocusedCommitment?: () => void;
+  onDiscussInChat?: (commitment: Commitment) => void;
+}
+
+export function CommitmentTimeline({
+  focusedCommitmentId,
+  onClearFocusedCommitment,
+  onDiscussInChat,
+}: CommitmentTimelineProps = {}) {
   const { 
     commitments, 
     activeSpaceId, 
@@ -85,6 +109,15 @@ export function CommitmentTimeline() {
 
   const [showAddSheet, setShowAddSheet] = useState(false);
   const [activeActionCommitment, setActiveActionCommitment] = useState<Commitment | null>(null);
+  const [isEditingAction, setIsEditingAction] = useState(false);
+  const [editTitle, setEditTitle] = useState('');
+  const [editLocation, setEditLocation] = useState('');
+  const [editNotes, setEditNotes] = useState('');
+  const [editStartTime, setEditStartTime] = useState('');
+  const [editEndTime, setEditEndTime] = useState('');
+  const [editStatus, setEditStatus] = useState<Commitment['status']>('locked');
+  const [editError, setEditError] = useState<string | null>(null);
+
   const [conflictWarning, setConflictWarning] = useState<ConflictAlert | null>(null);
   const [pendingCommitment, setPendingCommitment] = useState<Omit<Commitment, 'id' | 'user_id'> | null>(null);
   const [planFilter, setPlanFilter] = useState<'all' | 'date' | 'movie' | 'picnic' | 'getaway'>('all');
@@ -107,6 +140,91 @@ export function CommitmentTimeline() {
     setPrevActiveSpaceId(activeSpaceId);
     setTargetSpaceId(activeSpaceId !== 'all' ? activeSpaceId : '');
   }
+
+  // Open a specific commitment when navigated from a chat reference
+  const [prevFocusedId, setPrevFocusedId] = useState<string | null>(null);
+  if (focusedCommitmentId && focusedCommitmentId !== prevFocusedId) {
+    setPrevFocusedId(focusedCommitmentId);
+    const found = commitments.find((c) => c.id === focusedCommitmentId);
+    if (found) {
+      setActiveActionCommitment(found);
+      setIsEditingAction(false);
+      setEditError(null);
+    }
+  } else if (!focusedCommitmentId && prevFocusedId !== null) {
+    setPrevFocusedId(null);
+  }
+
+  const openActionSheet = (c: Commitment) => {
+    setActiveActionCommitment(c);
+    setIsEditingAction(false);
+    setEditError(null);
+  };
+
+  const closeActionSheet = () => {
+    setActiveActionCommitment(null);
+    setIsEditingAction(false);
+    setEditError(null);
+    onClearFocusedCommitment?.();
+  };
+
+  const startEditingCommitment = (c: Commitment) => {
+    setEditTitle(c.title);
+    setEditLocation(c.location || '');
+    setEditNotes(c.notes || '');
+    setEditStartTime(toLocalDateTimeInput(c.start_time));
+    setEditEndTime(toLocalDateTimeInput(c.end_time));
+    setEditStatus(c.status === 'soft' ? 'soft' : 'locked');
+    setEditError(null);
+    setIsEditingAction(true);
+  };
+
+  const handleEditSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeActionCommitment) return;
+    if (!editTitle.trim()) {
+      setEditError('Please enter a title for this plan.');
+      return;
+    }
+
+    const localStartStr = editStartTime.includes('T') && editStartTime.split('T')[1].length === 5 ? `${editStartTime}:00` : editStartTime;
+    const localEndStr = editEndTime.includes('T') && editEndTime.split('T')[1].length === 5 ? `${editEndTime}:00` : editEndTime;
+    const localStartDate = new Date(localStartStr);
+    const localEndDate = new Date(localEndStr);
+
+    if (Number.isNaN(localStartDate.getTime()) || Number.isNaN(localEndDate.getTime())) {
+      setEditError('Please choose valid start and end dates.');
+      return;
+    }
+    if (!(localEndDate > localStartDate)) {
+      setEditError('End date and time must be after the start date and time.');
+      return;
+    }
+
+    const updates: Partial<Commitment> = {
+      title: editTitle.trim(),
+      location: editLocation.trim() || undefined,
+      notes: editNotes.trim() || undefined,
+      start_time: localStartDate.toISOString(),
+      end_time: localEndDate.toISOString(),
+      status: activeActionCommitment.status === 'pending' ? 'pending' : editStatus,
+    };
+
+    updateCommitment(activeActionCommitment.id, updates);
+
+    const updatedItem: Commitment = {
+      ...activeActionCommitment,
+      ...updates,
+    };
+    setActiveActionCommitment(updatedItem);
+
+    if (updatedItem.reminder && updatedItem.reminder !== 'none') {
+      scheduleBrowserReminder(updatedItem, updatedItem.reminder);
+    }
+
+    setEditError(null);
+    setIsEditingAction(false);
+  };
 
   const filteredCommitments = commitments.filter((c) => {
     if (activeSpaceId !== 'all' && c.space_id !== activeSpaceId) return false;
@@ -343,10 +461,20 @@ export function CommitmentTimeline() {
                 ) : (
                   <>
                     <button
-                      onClick={() => setActiveActionCommitment(sortedCommitments[0])}
+                      onClick={() => openActionSheet(sortedCommitments[0])}
                       className="px-3.5 py-1.5 rounded-full bg-[#F4F6F8] text-[#111315] text-[11px] font-bold hover:bg-[#EAECEF] active:scale-95 transition-all"
                     >
-                      Manage Plan
+                      Manage
+                    </button>
+                    <button
+                      onClick={() => {
+                        openActionSheet(sortedCommitments[0]);
+                        startEditingCommitment(sortedCommitments[0]);
+                      }}
+                      className="px-3 py-1.5 rounded-full bg-[#F4F6F8] text-[#111315] text-[11px] font-bold hover:bg-[#EAECEF] active:scale-95 transition-all flex items-center gap-1"
+                    >
+                      <Edit3 className="w-3 h-3" />
+                      <span>Edit Date</span>
                     </button>
                     <button
                       onClick={() => handleShareWhatsApp(sortedCommitments[0], false)}
@@ -589,7 +717,8 @@ export function CommitmentTimeline() {
             return (
               <div
                 key={c.id}
-                className="bg-white rounded-[26px] p-4 shadow-card border border-black/[0.015] flex items-center justify-between gap-3 transition-transform active:scale-[0.99]"
+                onClick={() => openActionSheet(c)}
+                className="bg-white rounded-[26px] p-4 shadow-card border border-black/[0.015] flex items-center justify-between gap-3 transition-transform active:scale-[0.99] cursor-pointer hover:border-black/[0.06]"
               >
                 {/* Left: Clean Date Tile */}
                 <div className="flex items-center gap-3.5 min-w-0">
@@ -650,7 +779,10 @@ export function CommitmentTimeline() {
 
                 {/* Right: Actions */}
                 {c.source === 'booking' && c.status === 'pending' ? (
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div
+                    className="flex items-center gap-1.5 shrink-0"
+                    onClick={(e) => e.stopPropagation()}
+                  >
                     <button
                       onClick={() => updateCommitment(c.id, { status: 'locked' })}
                       className="px-2.5 py-1 rounded-full bg-[#00BA88] text-white text-[11px] font-bold active:scale-95 shadow-sm"
@@ -660,7 +792,7 @@ export function CommitmentTimeline() {
                     </button>
                     <button
                       onClick={() => deleteCommitment(c.id)}
-                      className="px-2 py-1 rounded-full bg-[#FFF0F4] text-[#FF3B69] text-[11px] font-bold active:scale-95"
+                      className="px-2.5 py-1 rounded-full bg-[#FFF0F4] text-[#FF3B69] text-[11px] font-bold active:scale-95"
                       title="Decline booking"
                     >
                       Decline
@@ -668,7 +800,10 @@ export function CommitmentTimeline() {
                   </div>
                 ) : (
                   <button
-                    onClick={() => setActiveActionCommitment(c)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      openActionSheet(c);
+                    }}
                     className="p-2 rounded-full text-[#A3AAB8] hover:text-[#111315] hover:bg-[#F4F6F8] shrink-0 active:scale-90 transition-transform"
                     title="Manage plan"
                   >
@@ -681,143 +816,304 @@ export function CommitmentTimeline() {
         )}
       </div>
 
-      {/* COMMITMENT ACTION SHEET (Decluttered from every card) */}
+      {/* COMMITMENT ACTION SHEET (Manage & Edit Plan) */}
       {activeActionCommitment && (
         <div className="fixed inset-0 z-[70] bg-black/50 backdrop-blur-sm flex flex-col justify-end p-3 sm:p-4 pb-4 sm:pb-12 overflow-y-auto">
-          <div className="absolute inset-0" onClick={() => setActiveActionCommitment(null)} />
+          <div className="absolute inset-0" onClick={closeActionSheet} />
 
           <div className="relative bg-white rounded-[32px] p-5 sm:p-6 max-w-md w-full mx-auto shadow-2xl space-y-4 max-h-[85dvh] overflow-y-auto overscroll-contain my-auto sm:my-0">
             <div className="w-12 h-1.5 rounded-full bg-[#EAECEF] mx-auto -mt-2 mb-2" />
 
-            <div>
-              <h3 className="text-base font-extrabold text-[#111315]">
-                {activeActionCommitment.title}
-              </h3>
-              {activeActionCommitment.source === 'booking' && (
-                <div className="text-xs font-bold text-[#D97706] mt-0.5">
-                  Booking Request from {activeActionCommitment.proposer_name || 'Visitor'}
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <h3 className="text-base font-extrabold text-[#111315]">
+                  {isEditingAction ? 'Edit Plan Date & Details' : activeActionCommitment.title}
+                </h3>
+                {!isEditingAction && activeActionCommitment.source === 'booking' && (
+                  <div className="text-xs font-bold text-[#D97706] mt-0.5">
+                    Booking Request from {activeActionCommitment.proposer_name || 'Visitor'}
+                  </div>
+                )}
+                {!isEditingAction && (
+                  <p className="text-xs text-[#7E8695] mt-0.5">
+                    {getDateBadge(activeActionCommitment.start_time).weekday}, {getDateBadge(activeActionCommitment.start_time).month} {getDateBadge(activeActionCommitment.start_time).day} · {getDateBadge(activeActionCommitment.start_time).time} - {getDateBadge(activeActionCommitment.end_time).time}
+                  </p>
+                )}
+                {!isEditingAction && activeActionCommitment.location && (
+                  <p className="text-xs text-[#7E8695] mt-0.5">{activeActionCommitment.location}</p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={closeActionSheet}
+                className="p-1.5 rounded-full text-[#7E8695] hover:bg-[#F4F6F8] shrink-0"
+                aria-label="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {isEditingAction ? (
+              <form onSubmit={handleEditSubmit} className="space-y-3 pt-1">
+                {editError && (
+                  <div className="p-3 rounded-2xl bg-[#FFF0F4] text-[#FF3B69] text-xs font-bold">
+                    {editError}
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Title</label>
+                  <input
+                    type="text"
+                    value={editTitle}
+                    onChange={(e) => setEditTitle(e.target.value)}
+                    className="w-full bg-[#F4F6F8] rounded-2xl px-4 py-2.5 text-xs text-[#111315] focus:outline-none"
+                    required
+                  />
                 </div>
-              )}
-              <p className="text-xs text-[#7E8695] mt-0.5">
-                {getDateBadge(activeActionCommitment.start_time).weekday}, {getDateBadge(activeActionCommitment.start_time).month} {getDateBadge(activeActionCommitment.start_time).day} at {getDateBadge(activeActionCommitment.start_time).time}
-              </p>
-            </div>
 
-            {/* Reminder Setting & Options */}
-            <div className="bg-[#F4F6F8] rounded-2xl p-3.5 space-y-2">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-bold text-[#111315] flex items-center gap-1.5">
-                  <Bell className="w-3.5 h-3.5 text-[#00BA88]" />
-                  <span>Set Reminder Timing</span>
-                </span>
-                <span className="text-[10px] text-[#00BA88] font-bold">
-                  {getReminderLabel(activeActionCommitment.reminder || '1h')}
-                </span>
-              </div>
-              
-              <div className="grid grid-cols-5 gap-1 pt-1">
-                {(['none', '15m', '1h', '2h', '1d'] as ReminderOption[]).map((opt) => (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Start Date & Time</label>
+                    <input
+                      type="datetime-local"
+                      value={editStartTime}
+                      onChange={(e) => setEditStartTime(e.target.value)}
+                      className="w-full bg-[#F4F6F8] rounded-2xl px-3 py-2.5 text-xs text-[#111315] focus:outline-none"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#7E8695] mb-1">End Date & Time</label>
+                    <input
+                      type="datetime-local"
+                      value={editEndTime}
+                      onChange={(e) => setEditEndTime(e.target.value)}
+                      className="w-full bg-[#F4F6F8] rounded-2xl px-3 py-2.5 text-xs text-[#111315] focus:outline-none"
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Location</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Trattoria Bella"
+                    value={editLocation}
+                    onChange={(e) => setEditLocation(e.target.value)}
+                    className="w-full bg-[#F4F6F8] rounded-2xl px-4 py-2.5 text-xs text-[#111315] placeholder-[#A3AAB8] focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Notes (Optional)</label>
+                  <textarea
+                    rows={2}
+                    placeholder="Any extra details..."
+                    value={editNotes}
+                    onChange={(e) => setEditNotes(e.target.value)}
+                    className="w-full bg-[#F4F6F8] rounded-2xl px-4 py-2.5 text-xs text-[#111315] placeholder-[#A3AAB8] focus:outline-none resize-none"
+                  />
+                </div>
+
+                {activeActionCommitment.status !== 'pending' && (
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Status</label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setEditStatus('locked')}
+                        className={`py-2.5 px-3 rounded-2xl border text-xs font-bold transition-all ${
+                          editStatus === 'locked'
+                            ? 'border-[#00BA88] bg-[#00BA88]/10 text-[#00BA88]'
+                            : 'border-[#EAECEF] bg-[#F9FAFB] text-[#7E8695]'
+                        }`}
+                      >
+                        Locked In
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditStatus('soft')}
+                        className={`py-2.5 px-3 rounded-2xl border text-xs font-bold transition-all ${
+                          editStatus === 'soft'
+                            ? 'border-[#F59E0B] bg-[#F59E0B]/10 text-[#F59E0B]'
+                            : 'border-[#EAECEF] bg-[#F9FAFB] text-[#7E8695]'
+                        }`}
+                      >
+                        Soft Plan
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex items-center gap-2 pt-2">
                   <button
-                    key={opt}
                     type="button"
-                    onClick={() => handleUpdateReminderOption(activeActionCommitment, opt)}
-                    className={`py-1.5 rounded-lg text-[10px] font-bold transition-all text-center ${
-                      (activeActionCommitment.reminder || '1h') === opt
-                        ? 'bg-[#181A1D] text-white shadow-sm'
-                        : 'bg-white text-[#7E8695] hover:text-[#111315]'
-                    }`}
+                    onClick={() => {
+                      setIsEditingAction(false);
+                      setEditError(null);
+                    }}
+                    className="px-4 py-3 rounded-full bg-[#F4F6F8] text-[#7E8695] text-xs font-bold active:scale-95"
                   >
-                    {opt === 'none' ? 'Off' : opt}
+                    Cancel
                   </button>
-                ))}
-              </div>
-            </div>
+                  <button
+                    type="submit"
+                    className="flex-1 py-3 rounded-full bg-[#181A1D] text-white text-xs font-bold active:scale-98 shadow-lg"
+                  >
+                    Save Changes
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <>
+                {/* Reminder Setting & Options */}
+                <div className="bg-[#F4F6F8] rounded-2xl p-3.5 space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-[#111315] flex items-center gap-1.5">
+                      <Bell className="w-3.5 h-3.5 text-[#00BA88]" />
+                      <span>Set Reminder Timing</span>
+                    </span>
+                    <span className="text-[10px] text-[#00BA88] font-bold">
+                      {getReminderLabel(activeActionCommitment.reminder || '1h')}
+                    </span>
+                  </div>
+                  
+                  <div className="grid grid-cols-5 gap-1 pt-1">
+                    {(['none', '15m', '1h', '2h', '1d'] as ReminderOption[]).map((opt) => (
+                      <button
+                        key={opt}
+                        type="button"
+                        onClick={() => handleUpdateReminderOption(activeActionCommitment, opt)}
+                        className={`py-1.5 rounded-lg text-[10px] font-bold transition-all text-center ${
+                          (activeActionCommitment.reminder || '1h') === opt
+                            ? 'bg-[#181A1D] text-white shadow-sm'
+                            : 'bg-white text-[#7E8695] hover:text-[#111315]'
+                        }`}
+                      >
+                        {opt === 'none' ? 'Off' : opt}
+                      </button>
+                    ))}
+                  </div>
+                </div>
 
-            <div className="space-y-2 pt-1">
-              {activeActionCommitment.source === 'booking' && activeActionCommitment.status === 'pending' && (
-                <div className="grid grid-cols-2 gap-2 pb-1">
+                <div className="space-y-2 pt-1">
+                  {activeActionCommitment.source === 'booking' && activeActionCommitment.status === 'pending' && (
+                    <div className="grid grid-cols-2 gap-2 pb-1">
+                      <button
+                        onClick={() => {
+                          updateCommitment(activeActionCommitment.id, { status: 'locked' });
+                          closeActionSheet();
+                        }}
+                        className="p-3.5 rounded-2xl bg-[#00BA88] text-white font-bold text-xs flex items-center justify-center gap-1.5 active:scale-98 transition-transform shadow-md"
+                      >
+                        <Check className="w-4 h-4 stroke-[3]" />
+                        <span>Approve Booking</span>
+                      </button>
+                      <button
+                        onClick={() => {
+                          deleteCommitment(activeActionCommitment.id);
+                          closeActionSheet();
+                        }}
+                        className="p-3.5 rounded-2xl bg-[#FFF0F4] text-[#FF3B69] font-bold text-xs flex items-center justify-center gap-1.5 active:scale-98 transition-transform"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                        <span>Decline</span>
+                      </button>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => startEditingCommitment(activeActionCommitment)}
+                    className="w-full p-3.5 rounded-2xl bg-[#181A1D] text-white font-bold text-xs flex items-center justify-center gap-2 active:scale-98 transition-transform shadow-sm"
+                  >
+                    <Edit3 className="w-4 h-4" />
+                    <span>Edit Date & Details</span>
+                  </button>
+
+                  {onDiscussInChat &&
+                    spaces.some(
+                      (s) =>
+                        s.id === activeActionCommitment.space_id &&
+                        (s.space_type === 'couple' || s.space_type === 'circle')
+                    ) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const target = activeActionCommitment;
+                          closeActionSheet();
+                          onDiscussInChat(target);
+                        }}
+                        className="w-full p-3.5 rounded-2xl bg-[#E6F8F3] text-[#00BA88] font-bold text-xs flex items-center gap-2 active:scale-98 transition-transform"
+                      >
+                        <MessageCircle className="w-4 h-4 stroke-[2.2]" />
+                        <span>Tag & Discuss in Space Chat</span>
+                      </button>
+                    )}
+
+                  <button
+                    onClick={() => handleDownloadCalendar(activeActionCommitment)}
+                    className="w-full p-3.5 rounded-2xl bg-[#F9FAFB] text-[#111315] font-bold text-xs flex items-center justify-between hover:bg-[#F4F6F8] active:scale-98 transition-transform"
+                  >
+                    <div className="flex items-center gap-2">
+                      <Download className="w-4 h-4 stroke-[2.2] text-[#00BA88]" />
+                      <span>Add to Phone Calendar & Alarms</span>
+                    </div>
+                    <span className="text-[10px] font-mono bg-white px-2 py-0.5 rounded-md text-[#00BA88] border border-[#00BA88]/20">.ICS</span>
+                  </button>
+
+                  <button
+                    onClick={() => handleShareWhatsApp(activeActionCommitment, true)}
+                    className="w-full p-3.5 rounded-2xl bg-[#F9FAFB] text-[#111315] font-bold text-xs flex items-center gap-2 hover:bg-[#F4F6F8] active:scale-98 transition-transform"
+                  >
+                    <WhatsAppIcon className="w-4 h-4 text-[#25D366]" />
+                    <span>Send WhatsApp Reminder Nudge to {activePartnerName || 'Partner'}</span>
+                  </button>
+
+                  <button
+                    onClick={() => handleShareWhatsApp(activeActionCommitment, false)}
+                    className="w-full p-3.5 rounded-2xl bg-[#F9FAFB] text-[#111315] font-bold text-xs flex items-center gap-2 hover:bg-[#F4F6F8] active:scale-98 transition-transform"
+                  >
+                    <WhatsAppIcon className="w-4 h-4 text-[#25D366]" />
+                    <span>Send WhatsApp Invite to {activePartnerName || 'Partner'}</span>
+                  </button>
+
+                  <button
+                    onClick={() => handleScheduleReminder(activeActionCommitment, activeActionCommitment.reminder || '1h')}
+                    className="w-full p-3.5 rounded-2xl bg-[#F9FAFB] text-[#111315] font-bold text-xs flex items-center gap-2 hover:bg-[#F4F6F8] active:scale-98 transition-transform"
+                  >
+                    <Bell className="w-4 h-4 text-[#7E8695]" />
+                    <span>Test In-App / Browser Notification</span>
+                  </button>
+
                   <button
                     onClick={() => {
-                      updateCommitment(activeActionCommitment.id, { status: 'locked' });
-                      setActiveActionCommitment(null);
+                      toggleCommitmentStatus(activeActionCommitment.id);
+                      closeActionSheet();
                     }}
-                    className="p-3.5 rounded-2xl bg-[#00BA88] text-white font-bold text-xs flex items-center justify-center gap-1.5 active:scale-98 transition-transform shadow-md"
+                    className="w-full p-3.5 rounded-2xl bg-[#F9FAFB] text-[#111315] font-bold text-xs flex items-center justify-between hover:bg-[#F4F6F8]"
                   >
-                    <Check className="w-4 h-4 stroke-[3]" />
-                    <span>Approve Booking</span>
+                    <span>Status</span>
+                    <span className="text-[#00BA88] uppercase text-[10px] font-mono">
+                      {activeActionCommitment.status === 'locked' ? 'Locked In · Tap to soften' : 'Soft Plan · Tap to lock'}
+                    </span>
                   </button>
+
                   <button
                     onClick={() => {
                       deleteCommitment(activeActionCommitment.id);
-                      setActiveActionCommitment(null);
+                      closeActionSheet();
                     }}
-                    className="p-3.5 rounded-2xl bg-[#FFF0F4] text-[#FF3B69] font-bold text-xs flex items-center justify-center gap-1.5 active:scale-98 transition-transform"
+                    className="w-full p-3.5 rounded-2xl bg-[#FFF0F4] text-[#FF3B69] font-bold text-xs flex items-center gap-2 active:scale-98 transition-transform"
                   >
                     <Trash2 className="w-4 h-4" />
-                    <span>Decline</span>
+                    <span>Remove Plan</span>
                   </button>
                 </div>
-              )}
-
-              <button
-                onClick={() => handleDownloadCalendar(activeActionCommitment)}
-                className="w-full p-3.5 rounded-2xl bg-[#E6F8F3] text-[#00BA88] font-bold text-xs flex items-center justify-between active:scale-98 transition-transform"
-              >
-                <div className="flex items-center gap-2">
-                  <Download className="w-4 h-4 stroke-[2.2]" />
-                  <span>Add to Phone Calendar & Alarms</span>
-                </div>
-                <span className="text-[10px] font-mono bg-white px-2 py-0.5 rounded-md text-[#00BA88] border border-[#00BA88]/20">.ICS</span>
-              </button>
-
-              <button
-                onClick={() => handleShareWhatsApp(activeActionCommitment, true)}
-                className="w-full p-3.5 rounded-2xl bg-[#F9FAFB] text-[#111315] font-bold text-xs flex items-center gap-2 hover:bg-[#F4F6F8] active:scale-98 transition-transform"
-              >
-                <WhatsAppIcon className="w-4 h-4 text-[#25D366]" />
-                <span>Send WhatsApp Reminder Nudge to {activePartnerName || 'Partner'}</span>
-              </button>
-
-              <button
-                onClick={() => handleShareWhatsApp(activeActionCommitment, false)}
-                className="w-full p-3.5 rounded-2xl bg-[#F9FAFB] text-[#111315] font-bold text-xs flex items-center gap-2 hover:bg-[#F4F6F8] active:scale-98 transition-transform"
-              >
-                <WhatsAppIcon className="w-4 h-4 text-[#25D366]" />
-                <span>Send WhatsApp Invite to {activePartnerName || 'Partner'}</span>
-              </button>
-
-              <button
-                onClick={() => handleScheduleReminder(activeActionCommitment, activeActionCommitment.reminder || '1h')}
-                className="w-full p-3.5 rounded-2xl bg-[#F9FAFB] text-[#111315] font-bold text-xs flex items-center gap-2 hover:bg-[#F4F6F8] active:scale-98 transition-transform"
-              >
-                <Bell className="w-4 h-4 text-[#7E8695]" />
-                <span>Test In-App / Browser Notification</span>
-              </button>
-
-              <button
-                onClick={() => {
-                  toggleCommitmentStatus(activeActionCommitment.id);
-                  setActiveActionCommitment(null);
-                }}
-                className="w-full p-3.5 rounded-2xl bg-[#F9FAFB] text-[#111315] font-bold text-xs flex items-center justify-between hover:bg-[#F4F6F8]"
-              >
-                <span>Status</span>
-                <span className="text-[#00BA88] uppercase text-[10px] font-mono">
-                  {activeActionCommitment.status === 'locked' ? 'Locked In · Tap to soften' : 'Soft Plan · Tap to lock'}
-                </span>
-              </button>
-
-              <button
-                onClick={() => {
-                  deleteCommitment(activeActionCommitment.id);
-                  setActiveActionCommitment(null);
-                }}
-                className="w-full p-3.5 rounded-2xl bg-[#FFF0F4] text-[#FF3B69] font-bold text-xs flex items-center gap-2 active:scale-98 transition-transform"
-              >
-                <Trash2 className="w-4 h-4" />
-                <span>Remove Plan</span>
-              </button>
-            </div>
+              </>
+            )}
           </div>
         </div>
       )}

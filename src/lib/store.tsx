@@ -88,7 +88,7 @@ interface SynkContextType {
   updateWishlistItem: (id: string, updates: Partial<WishlistItem>) => void;
   deleteWishlistItem: (id: string) => void;
   contributeToWishlist: (id: string, amount: number) => void;
-  sendSpaceMessage: (spaceId: string, content: string) => Result;
+  sendSpaceMessage: (spaceId: string, content: string, commitmentId?: string | null) => Result;
   deleteSpaceMessage: (id: string) => void;
   markChatSeen: () => void;
   addPersonalNote: (title: string, content: string, isPinned?: boolean) => Result;
@@ -1018,15 +1018,27 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
   // ------------------------------------------------------------------
   // Private Space Messages (couple & friend spaces only)
   // ------------------------------------------------------------------
-  const sendSpaceMessage = (spaceId: string, content: string): Result => {
-    const trimmed = content.trim();
-    if (!trimmed) return { success: false, message: 'Write a message first.' };
-    if (trimmed.length > 2000) return { success: false, message: 'Message is too long (max 2000 characters).' };
-
+  const sendSpaceMessage = (spaceId: string, content: string, commitmentId?: string | null): Result => {
     const targetSpace = spaces.find((s) => s.id === spaceId);
     if (!targetSpace || (targetSpace.space_type !== 'couple' && targetSpace.space_type !== 'circle')) {
       return { success: false, message: 'Pick a shared couple or friend space first.' };
     }
+
+    let validCommitmentId: string | null = null;
+    let taggedTitle = '';
+    if (commitmentId) {
+      const refEvent = commitments.find(
+        (c) => c.id === commitmentId && c.space_id === targetSpace.id && c.visibility !== 'private'
+      );
+      if (refEvent) {
+        validCommitmentId = refEvent.id;
+        taggedTitle = refEvent.title;
+      }
+    }
+
+    const trimmed = content.trim() || (validCommitmentId ? `Shared a plan: ${taggedTitle}` : '');
+    if (!trimmed) return { success: false, message: 'Write a message first.' };
+    if (trimmed.length > 2000) return { success: false, message: 'Message is too long (max 2000 characters).' };
 
     const senderId = authUserId || currentUser.id;
     const newMsg: SpaceMessage = {
@@ -1034,6 +1046,7 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
       space_id: targetSpace.id,
       sender_id: senderId,
       content: trimmed,
+      commitment_id: validCommitmentId,
       created_at: new Date().toISOString(),
     };
 
@@ -1042,15 +1055,19 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     saveState(STORAGE_KEYS.MESSAGES, updated);
 
     if (cloud && authUserId && isValidUUID(targetSpace.id)) {
+      const payload: Record<string, unknown> = {
+        id: newMsg.id,
+        space_id: targetSpace.id,
+        sender_id: authUserId,
+        content: trimmed,
+      };
+      if (validCommitmentId && isValidUUID(validCommitmentId)) {
+        payload.commitment_id = validCommitmentId;
+      }
       persist(
         'send message',
         'space_messages',
-        cloud.from('space_messages').insert({
-          id: newMsg.id,
-          space_id: targetSpace.id,
-          sender_id: authUserId,
-          content: trimmed,
-        })
+        cloud.from('space_messages').insert(payload)
       );
     }
     return { success: true };

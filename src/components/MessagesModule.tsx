@@ -2,7 +2,14 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { useSynk } from '@/lib/store';
-import { Lock, MessageCircle, Send, Trash2, Users } from 'lucide-react';
+import { Commitment } from '@/types';
+import { Calendar, ChevronRight, Lock, MessageCircle, Send, Trash2, Users, X } from 'lucide-react';
+
+interface MessagesModuleProps {
+  initialTaggedCommitmentId?: string | null;
+  onClearInitialTagged?: () => void;
+  onOpenCommitment?: (commitment: Commitment) => void;
+}
 
 function formatMessageTime(iso: string): string {
   const d = new Date(iso);
@@ -25,13 +32,25 @@ function formatDayLabel(iso: string): string {
   return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 
-export function MessagesModule() {
+function formatEventSnippet(iso: string): string {
+  const d = new Date(iso);
+  const datePart = d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+  const timePart = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  return `${datePart} · ${timePart}`;
+}
+
+export function MessagesModule({
+  initialTaggedCommitmentId,
+  onClearInitialTagged,
+  onOpenCommitment,
+}: MessagesModuleProps = {}) {
   const {
     spaces,
     activeSpaceId,
     setActiveSpaceId,
     spaceMembers,
     spaceMessages,
+    commitments,
     currentUser,
     sendSpaceMessage,
     deleteSpaceMessage,
@@ -63,7 +82,29 @@ export function MessagesModule() {
   const [draft, setDraft] = useState('');
   const [sendError, setSendError] = useState<string | null>(null);
   const [selectedMessageId, setSelectedMessageId] = useState<string | null>(null);
+  const [showEventPicker, setShowEventPicker] = useState(false);
+  const [taggedCommitmentId, setTaggedCommitmentId] = useState<string | null>(
+    initialTaggedCommitmentId || null
+  );
+  const [prevInitialTaggedId, setPrevInitialTaggedId] = useState<string | null>(
+    initialTaggedCommitmentId || null
+  );
   const bottomRef = useRef<HTMLDivElement | null>(null);
+
+  if ((initialTaggedCommitmentId || null) !== prevInitialTaggedId) {
+    setPrevInitialTaggedId(initialTaggedCommitmentId || null);
+    if (initialTaggedCommitmentId) {
+      setTaggedCommitmentId(initialTaggedCommitmentId);
+    }
+  }
+
+  const spaceEvents = [...commitments]
+    .filter((c) => c.space_id === effectiveSpaceId && c.visibility !== 'private')
+    .sort((a, b) => new Date(a.start_time).getTime() - new Date(b.start_time).getTime());
+
+  const taggedCommitment = taggedCommitmentId
+    ? spaceEvents.find((c) => c.id === taggedCommitmentId) || null
+    : null;
 
   const chatMessages = spaceMessages.filter((m) => m.space_id === effectiveSpaceId);
 
@@ -91,16 +132,24 @@ export function MessagesModule() {
     return 'Member';
   };
 
+  const clearTaggedEvent = () => {
+    setTaggedCommitmentId(null);
+    onClearInitialTagged?.();
+  };
+
   const handleSend = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!effectiveSpaceId || !draft.trim()) return;
+    if (!effectiveSpaceId) return;
+    if (!draft.trim() && !taggedCommitment) return;
     setSendError(null);
-    const res = sendSpaceMessage(effectiveSpaceId, draft);
+    const res = sendSpaceMessage(effectiveSpaceId, draft, taggedCommitment?.id || null);
     if (!res.success) {
       setSendError(res.message || 'Could not send message.');
       return;
     }
     setDraft('');
+    clearTaggedEvent();
+    setShowEventPicker(false);
   };
 
   if (sharedSpaces.length === 0) {
@@ -152,6 +201,8 @@ export function MessagesModule() {
                   setSelectedSpaceId(s.id);
                   setActiveSpaceId(s.id);
                   setSelectedMessageId(null);
+                  clearTaggedEvent();
+                  setShowEventPicker(false);
                 }}
                 className={`px-3.5 py-1.5 rounded-full text-xs font-bold shrink-0 transition-all ${
                   isSelected
@@ -201,8 +252,8 @@ export function MessagesModule() {
                 <MessageCircle className="w-5 h-5" />
               </div>
               <p className="text-xs font-bold text-[#111315]">Start the conversation</p>
-              <p className="text-[11px] max-w-[230px] leading-relaxed">
-                Messages here stay private between you and the members of {currentChatSpace?.name}.
+              <p className="text-[11px] max-w-[240px] leading-relaxed">
+                Messages here stay private between you and the members of {currentChatSpace?.name}. Tap the calendar icon below to tag any planned event.
               </p>
             </div>
           ) : (
@@ -213,6 +264,9 @@ export function MessagesModule() {
               const prevDayLabel = prevMsg ? formatDayLabel(prevMsg.created_at) : null;
               const showDayDivider = dayLabel !== prevDayLabel;
               const isSelected = selectedMessageId === msg.id;
+              const refEvent = msg.commitment_id
+                ? commitments.find((c) => c.id === msg.commitment_id) || null
+                : null;
 
               return (
                 <React.Fragment key={msg.id}>
@@ -251,13 +305,55 @@ export function MessagesModule() {
                         onClick={() => {
                           if (isMine) setSelectedMessageId(isSelected ? null : msg.id);
                         }}
-                        className={`px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap break-words ${
+                        className={`px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap break-words space-y-2 ${
                           isMine
                             ? 'bg-[#181A1D] text-white rounded-2xl rounded-br-md cursor-pointer'
                             : 'bg-white text-[#111315] rounded-2xl rounded-bl-md border border-black/[0.05] shadow-xs'
                         }`}
                       >
-                        {msg.content}
+                        {/* Referenced Event Card */}
+                        {msg.commitment_id && (
+                          refEvent ? (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onOpenCommitment?.(refEvent);
+                              }}
+                              className={`w-full text-left rounded-xl p-2.5 flex items-center justify-between gap-2 transition-opacity active:scale-[0.99] ${
+                                isMine
+                                  ? 'bg-white/10 hover:bg-white/15 text-white'
+                                  : 'bg-[#F4F6F8] hover:bg-[#EAECEF] text-[#111315]'
+                              }`}
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <div className="w-7 h-7 rounded-lg bg-[#00BA88] text-white flex items-center justify-center shrink-0">
+                                  <Calendar className="w-3.5 h-3.5 stroke-[2.2]" />
+                                </div>
+                                <div className="min-w-0">
+                                  <div className="text-[11px] font-extrabold truncate">
+                                    {refEvent.title}
+                                  </div>
+                                  <div className={`text-[10px] truncate ${isMine ? 'text-white/75' : 'text-[#7E8695]'}`}>
+                                    {formatEventSnippet(refEvent.start_time)}
+                                  </div>
+                                </div>
+                              </div>
+                              <ChevronRight className={`w-3.5 h-3.5 shrink-0 ${isMine ? 'text-white/70' : 'text-[#7E8695]'}`} />
+                            </button>
+                          ) : (
+                            <div
+                              className={`text-[10px] font-semibold px-2.5 py-1.5 rounded-xl flex items-center gap-1.5 ${
+                                isMine ? 'bg-white/10 text-white/70' : 'bg-[#F4F6F8] text-[#7E8695]'
+                              }`}
+                            >
+                              <Calendar className="w-3 h-3 shrink-0" />
+                              <span>Tagged plan (removed)</span>
+                            </div>
+                          )
+                        )}
+
+                        <div>{msg.content}</div>
                       </div>
                     </div>
 
@@ -272,6 +368,90 @@ export function MessagesModule() {
           <div ref={bottomRef} />
         </div>
 
+        {/* Inline Plan Picker Drawer */}
+        {showEventPicker && (
+          <div className="border-t border-[#EAECEF] bg-[#FAFAFB] px-3 py-2.5 space-y-2 max-h-48 overflow-y-auto overscroll-contain">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-extrabold text-[#111315] flex items-center gap-1.5">
+                <Calendar className="w-3.5 h-3.5 text-[#00BA88]" />
+                <span>Tag a planned event</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowEventPicker(false)}
+                className="p-1 rounded-full text-[#7E8695] hover:bg-[#EAECEF]"
+                aria-label="Close event picker"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {spaceEvents.length === 0 ? (
+              <p className="text-[11px] text-[#7E8695] py-1">
+                No planned events in {currentChatSpace?.name} yet. Add one in the Dates tab first.
+              </p>
+            ) : (
+              <div className="space-y-1.5">
+                {spaceEvents.map((ev) => {
+                  const isPicked = taggedCommitmentId === ev.id;
+                  return (
+                    <button
+                      key={ev.id}
+                      type="button"
+                      onClick={() => {
+                        setTaggedCommitmentId(ev.id);
+                        setShowEventPicker(false);
+                      }}
+                      className={`w-full text-left px-3 py-2 rounded-2xl border flex items-center justify-between gap-2 transition-all active:scale-[0.99] ${
+                        isPicked
+                          ? 'bg-[#E6F8F3] border-[#00BA88]/40 text-[#111315]'
+                          : 'bg-white border-black/[0.04] text-[#111315] hover:border-black/[0.1]'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold truncate">{ev.title}</div>
+                        <div className="text-[10px] text-[#7E8695] truncate">
+                          {formatEventSnippet(ev.start_time)}
+                          {ev.location ? ` · ${ev.location}` : ''}
+                        </div>
+                      </div>
+                      <span className="text-[10px] font-bold text-[#00BA88] shrink-0">
+                        {isPicked ? 'Tagged' : 'Tag'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Selected Tagged Event Chip */}
+        {taggedCommitment && (
+          <div className="px-3 py-2 bg-[#E6F8F3] border-t border-[#00BA88]/15 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <Calendar className="w-3.5 h-3.5 text-[#00BA88] shrink-0" />
+              <div className="min-w-0">
+                <div className="text-[11px] font-extrabold text-[#111315] truncate">
+                  {taggedCommitment.title}
+                </div>
+                <div className="text-[10px] text-[#555A64] truncate">
+                  {formatEventSnippet(taggedCommitment.start_time)}
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={clearTaggedEvent}
+              className="p-1 rounded-full text-[#555A64] hover:bg-white/60 shrink-0"
+              aria-label="Remove tagged event"
+              title="Remove tagged event"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
         {/* Error strip if any */}
         {sendError && (
           <div className="px-4 py-1.5 bg-[#FFF0F4] text-[#FF3B69] text-[11px] font-bold">
@@ -284,17 +464,32 @@ export function MessagesModule() {
           onSubmit={handleSend}
           className="p-2.5 bg-white border-t border-[#F4F6F8] flex items-center gap-2"
         >
+          <button
+            type="button"
+            onClick={() => setShowEventPicker((prev) => !prev)}
+            className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-all active:scale-95 ${
+              showEventPicker || taggedCommitment
+                ? 'bg-[#E6F8F3] text-[#00BA88]'
+                : 'bg-[#F4F6F8] text-[#7E8695] hover:text-[#111315]'
+            }`}
+            title="Tag a planned event"
+            aria-label="Tag a planned event"
+          >
+            <Calendar className="w-4 h-4 stroke-[2.2]" />
+          </button>
+
           <input
             type="text"
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
-            placeholder="Write a message..."
+            placeholder={taggedCommitment ? 'Add a note about this plan...' : 'Write a message...'}
             maxLength={2000}
             className="flex-1 bg-[#F4F6F8] rounded-full px-4 py-2.5 text-xs text-[#111315] placeholder-[#A3AAB8] focus:outline-none"
           />
+
           <button
             type="submit"
-            disabled={!draft.trim()}
+            disabled={!draft.trim() && !taggedCommitment}
             className="w-10 h-10 rounded-full bg-[#00BA88] text-white flex items-center justify-center shrink-0 shadow-sm active:scale-95 transition-transform disabled:opacity-40 disabled:pointer-events-none"
             aria-label="Send message"
             title="Send message"
