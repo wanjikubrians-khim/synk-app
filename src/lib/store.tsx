@@ -12,6 +12,9 @@ import {
   ConflictAlert,
   PendingInvite,
   SpaceMember,
+  SpaceMessage,
+  PersonalNote,
+  AppNotification,
 } from '@/types';
 import { INITIAL_USER, INITIAL_SPACES, INITIAL_COMMITMENTS, INITIAL_RESTOCK, INITIAL_MEALS, INITIAL_WISHLIST } from './mock-data';
 import { checkCommitmentClash } from './clash-detector';
@@ -57,6 +60,11 @@ interface SynkContextType {
   restockItems: RestockItem[];
   mealPlans: MealPlan[];
   wishlistItems: WishlistItem[];
+  spaceMessages: SpaceMessage[];
+  personalNotes: PersonalNote[];
+  notifications: AppNotification[];
+  unreadMessageCount: number;
+  unreadNotificationCount: number;
   streakCount: number;
   /** Demo mode only. In Supabase mode sign-in happens through supabase.auth and this is a no-op. */
   enterDemoMode: (profile?: Partial<Profile>) => void;
@@ -80,6 +88,16 @@ interface SynkContextType {
   updateWishlistItem: (id: string, updates: Partial<WishlistItem>) => void;
   deleteWishlistItem: (id: string) => void;
   contributeToWishlist: (id: string, amount: number) => void;
+  sendSpaceMessage: (spaceId: string, content: string) => Result;
+  deleteSpaceMessage: (id: string) => void;
+  markChatSeen: () => void;
+  addPersonalNote: (title: string, content: string, isPinned?: boolean) => Result;
+  updatePersonalNote: (id: string, updates: Partial<Pick<PersonalNote, 'title' | 'content' | 'is_pinned'>>) => void;
+  deletePersonalNote: (id: string) => void;
+  markNotificationRead: (id: string) => void;
+  markAllNotificationsRead: () => void;
+  deleteNotification: (id: string) => void;
+  clearReadNotifications: () => void;
   pendingInvites: PendingInvite[];
   acceptSpaceInvite: (invitationId: string) => Promise<Result>;
   declineSpaceInvite: (invitationId: string) => Promise<Result>;
@@ -99,6 +117,10 @@ const STORAGE_KEYS = {
   RESTOCK: 'synk_restock_v3',
   MEALS: 'synk_meals_v3',
   WISHLIST: 'synk_wishlist_v3',
+  MESSAGES: 'synk_messages_v1',
+  NOTES: 'synk_notes_v1',
+  NOTIFICATIONS: 'synk_notifications_v1',
+  LAST_SEEN_CHAT: 'synk_last_seen_chat_v1',
   ACTIVE_SPACE: 'synk_active_space_v3',
   DEMO_SESSION: 'synk_demo_session_v3',
   HAS_ACCOUNT: 'synk_has_account_v2',
@@ -117,6 +139,7 @@ const MEAL_COLS = ['plan_date', 'meal_type', 'title', 'notes', 'space_id'] as co
 const WISHLIST_COLS = ['title', 'url', 'target_amount', 'current_amount', 'frequency', 'target_date', 'cooling_hours', 'cooling_until', 'is_purchased', 'space_id'] as const;
 const PROFILE_COLS = ['full_name', 'username', 'avatar_url', 'tagline'] as const;
 const SPACE_COLS = ['name', 'partner_name'] as const;
+const NOTE_COLS = ['title', 'content', 'is_pinned', 'updated_at'] as const;
 
 export function pick<T extends object>(obj: Partial<T>, cols: readonly string[]): Record<string, unknown> {
   const out: Record<string, unknown> = {};
@@ -177,6 +200,10 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
   const [restockItems, setRestockItems] = useState<RestockItem[]>(INITIAL_RESTOCK);
   const [mealPlans, setMealPlans] = useState<MealPlan[]>(INITIAL_MEALS);
   const [wishlistItems, setWishlistItems] = useState<WishlistItem[]>(INITIAL_WISHLIST);
+  const [spaceMessages, setSpaceMessages] = useState<SpaceMessage[]>([]);
+  const [personalNotes, setPersonalNotes] = useState<PersonalNote[]>([]);
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [lastSeenChatAt, setLastSeenChatAt] = useState<string>('');
   const [pendingInvites, setPendingInvites] = useState<PendingInvite[]>([]);
 
   const userIdRef = useRef<string | null>(null);
@@ -230,6 +257,10 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     setRestockItems([]);
     setMealPlans([]);
     setWishlistItems([]);
+    setSpaceMessages([]);
+    setPersonalNotes([]);
+    setNotifications([]);
+    setLastSeenChatAt('');
     setPendingInvites([]);
     setLastSyncError(null);
   };
@@ -241,6 +272,10 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     const rs = readCache<RestockItem[]>(STORAGE_KEYS.RESTOCK, uid);
     const ml = readCache<MealPlan[]>(STORAGE_KEYS.MEALS, uid);
     const wl = readCache<WishlistItem[]>(STORAGE_KEYS.WISHLIST, uid);
+    const msg = readCache<SpaceMessage[]>(STORAGE_KEYS.MESSAGES, uid);
+    const nt = readCache<PersonalNote[]>(STORAGE_KEYS.NOTES, uid);
+    const nf = readCache<AppNotification[]>(STORAGE_KEYS.NOTIFICATIONS, uid);
+    const seen = readCache<string>(STORAGE_KEYS.LAST_SEEN_CHAT, uid);
     const as = readCache<string>(STORAGE_KEYS.ACTIVE_SPACE, uid);
     if (u) setCurrentUser(u);
     if (sp) setSpaces(sp);
@@ -248,6 +283,10 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     if (rs) setRestockItems(rs);
     if (ml) setMealPlans(ml);
     if (wl) setWishlistItems(wl);
+    if (msg) setSpaceMessages(msg);
+    if (nt) setPersonalNotes(nt);
+    if (nf) setNotifications(nf);
+    if (seen) setLastSeenChatAt(seen);
     if (as) setActiveSpaceId(as);
   };
 
@@ -268,23 +307,48 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     setLastSyncError(`${label}: ${message}`);
   };
 
-  const loadTable = useCallback(async (table: 'commitments' | 'restock_items' | 'meal_plans' | 'wishlist_items') => {
+  type SyncTable =
+    | 'commitments'
+    | 'restock_items'
+    | 'meal_plans'
+    | 'wishlist_items'
+    | 'space_messages'
+    | 'personal_notes'
+    | 'notifications';
+
+  const loadTable = useCallback(async (table: SyncTable) => {
     const client = supabase;
     if (!client || !userIdRef.current) return;
-    const order: Record<string, [string, boolean]> = {
+    const order: Record<SyncTable, [string, boolean]> = {
       commitments: ['start_time', true],
       restock_items: ['created_at', false],
       meal_plans: ['plan_date', true],
       wishlist_items: ['created_at', false],
+      space_messages: ['created_at', true],
+      personal_notes: ['updated_at', false],
+      notifications: ['created_at', false],
     };
     const [col, asc] = order[table];
-    const { data, error } = await client.from(table).select('*').order(col, { ascending: asc });
-    if (error) return reportError(`load ${table}`, error.message);
+    const query = client.from(table).select('*').order(col, { ascending: asc });
+    const { data, error } = table === 'notifications' ? await query.limit(100) : await query;
+    if (error) {
+      // Graceful fallback for newly added tables if schema cache hasn't refreshed yet
+      if (
+        (table === 'space_messages' || table === 'personal_notes' || table === 'notifications') &&
+        (error.code === '42P01' || error.message.includes('schema cache') || error.message.includes('does not exist'))
+      ) {
+        return;
+      }
+      return reportError(`load ${table}`, error.message);
+    }
     const rows = data ?? [];
     if (table === 'commitments') { setCommitments(rows as Commitment[]); saveState(STORAGE_KEYS.COMMITMENTS, rows); }
     if (table === 'restock_items') { setRestockItems(rows as RestockItem[]); saveState(STORAGE_KEYS.RESTOCK, rows); }
     if (table === 'meal_plans') { setMealPlans(rows as MealPlan[]); saveState(STORAGE_KEYS.MEALS, rows); }
     if (table === 'wishlist_items') { setWishlistItems(rows as WishlistItem[]); saveState(STORAGE_KEYS.WISHLIST, rows); }
+    if (table === 'space_messages') { setSpaceMessages(rows as SpaceMessage[]); saveState(STORAGE_KEYS.MESSAGES, rows); }
+    if (table === 'personal_notes') { setPersonalNotes(rows as PersonalNote[]); saveState(STORAGE_KEYS.NOTES, rows); }
+    if (table === 'notifications') { setNotifications(rows as AppNotification[]); saveState(STORAGE_KEYS.NOTIFICATIONS, rows); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -395,6 +459,9 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
       loadTable('restock_items'),
       loadTable('meal_plans'),
       loadTable('wishlist_items'),
+      loadTable('space_messages'),
+      loadTable('personal_notes'),
+      loadTable('notifications'),
     ]);
   }, [loadProfile, loadSpaces, loadInvites, loadTable]);
 
@@ -470,6 +537,9 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'restock_items' }, () => void loadTable('restock_items'))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'meal_plans' }, () => void loadTable('meal_plans'))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'wishlist_items' }, () => void loadTable('wishlist_items'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'space_messages' }, () => void loadTable('space_messages'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'personal_notes' }, () => void loadTable('personal_notes'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications' }, () => void loadTable('notifications'))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'space_members' }, () => void loadSpaces())
       .on('postgres_changes', { event: '*', schema: 'public', table: 'space_invitations' }, () => void loadInvites())
       .subscribe();
@@ -711,7 +781,7 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
   // ------------------------------------------------------------------
   const persist = (
     label: string,
-    table: 'commitments' | 'restock_items' | 'meal_plans' | 'wishlist_items',
+    table: SyncTable,
     op: PromiseLike<{ error: { message: string } | null }>
   ) => {
     op.then(({ error }) => {
@@ -946,6 +1016,200 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
   };
 
   // ------------------------------------------------------------------
+  // Private Space Messages (couple & friend spaces only)
+  // ------------------------------------------------------------------
+  const sendSpaceMessage = (spaceId: string, content: string): Result => {
+    const trimmed = content.trim();
+    if (!trimmed) return { success: false, message: 'Write a message first.' };
+    if (trimmed.length > 2000) return { success: false, message: 'Message is too long (max 2000 characters).' };
+
+    const targetSpace = spaces.find((s) => s.id === spaceId);
+    if (!targetSpace || (targetSpace.space_type !== 'couple' && targetSpace.space_type !== 'circle')) {
+      return { success: false, message: 'Pick a shared couple or friend space first.' };
+    }
+
+    const senderId = authUserId || currentUser.id;
+    const newMsg: SpaceMessage = {
+      id: generateUUID(),
+      space_id: targetSpace.id,
+      sender_id: senderId,
+      content: trimmed,
+      created_at: new Date().toISOString(),
+    };
+
+    const updated = [...spaceMessages, newMsg];
+    setSpaceMessages(updated);
+    saveState(STORAGE_KEYS.MESSAGES, updated);
+
+    if (cloud && authUserId && isValidUUID(targetSpace.id)) {
+      persist(
+        'send message',
+        'space_messages',
+        cloud.from('space_messages').insert({
+          id: newMsg.id,
+          space_id: targetSpace.id,
+          sender_id: authUserId,
+          content: trimmed,
+        })
+      );
+    }
+    return { success: true };
+  };
+
+  const deleteSpaceMessage = (id: string) => {
+    const updated = spaceMessages.filter((m) => m.id !== id);
+    setSpaceMessages(updated);
+    saveState(STORAGE_KEYS.MESSAGES, updated);
+    if (cloud && isValidUUID(id)) {
+      persist('delete message', 'space_messages', cloud.from('space_messages').delete().eq('id', id));
+    }
+  };
+
+  const markChatSeen = useCallback(() => {
+    const now = new Date().toISOString();
+    setLastSeenChatAt(now);
+    saveState(STORAGE_KEYS.LAST_SEEN_CHAT, now);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // ------------------------------------------------------------------
+  // Strictly Private Personal Notes (user-only, never shared)
+  // ------------------------------------------------------------------
+  const addPersonalNote = (title: string, content: string, isPinned = false): Result => {
+    const cleanTitle = title.trim();
+    const cleanContent = content.trim();
+    if (!cleanTitle && !cleanContent) {
+      return { success: false, message: 'Write a title or note first.' };
+    }
+
+    const now = new Date().toISOString();
+    const ownerId = authUserId || currentUser.id;
+    const newNote: PersonalNote = {
+      id: generateUUID(),
+      user_id: ownerId,
+      title: cleanTitle,
+      content: cleanContent,
+      is_pinned: isPinned,
+      created_at: now,
+      updated_at: now,
+    };
+
+    const updated = [newNote, ...personalNotes];
+    setPersonalNotes(updated);
+    saveState(STORAGE_KEYS.NOTES, updated);
+
+    if (cloud && authUserId) {
+      persist(
+        'save note',
+        'personal_notes',
+        cloud.from('personal_notes').insert({
+          id: newNote.id,
+          user_id: authUserId,
+          title: cleanTitle,
+          content: cleanContent,
+          is_pinned: isPinned,
+          updated_at: now,
+        })
+      );
+    }
+    return { success: true };
+  };
+
+  const updatePersonalNote = (
+    id: string,
+    updates: Partial<Pick<PersonalNote, 'title' | 'content' | 'is_pinned'>>
+  ) => {
+    const now = new Date().toISOString();
+    const payload = { ...updates, updated_at: now };
+    const updated = personalNotes.map((n) => (n.id === id ? { ...n, ...payload } : n));
+    setPersonalNotes(updated);
+    saveState(STORAGE_KEYS.NOTES, updated);
+    if (cloud && isValidUUID(id)) {
+      persist(
+        'update note',
+        'personal_notes',
+        cloud.from('personal_notes').update(pick<PersonalNote>(payload, NOTE_COLS)).eq('id', id)
+      );
+    }
+  };
+
+  const deletePersonalNote = (id: string) => {
+    const updated = personalNotes.filter((n) => n.id !== id);
+    setPersonalNotes(updated);
+    saveState(STORAGE_KEYS.NOTES, updated);
+    if (cloud && isValidUUID(id)) {
+      persist('delete note', 'personal_notes', cloud.from('personal_notes').delete().eq('id', id));
+    }
+  };
+
+  // ------------------------------------------------------------------
+  // Notifications
+  // ------------------------------------------------------------------
+  const markNotificationRead = (id: string) => {
+    const target = notifications.find((n) => n.id === id);
+    if (!target || target.is_read) return;
+    const updated = notifications.map((n) => (n.id === id ? { ...n, is_read: true } : n));
+    setNotifications(updated);
+    saveState(STORAGE_KEYS.NOTIFICATIONS, updated);
+    if (cloud && isValidUUID(id)) {
+      persist('mark notification read', 'notifications', cloud.from('notifications').update({ is_read: true }).eq('id', id));
+    }
+  };
+
+  const markAllNotificationsRead = () => {
+    const hasUnread = notifications.some((n) => !n.is_read);
+    if (!hasUnread) return;
+    const updated = notifications.map((n) => ({ ...n, is_read: true }));
+    setNotifications(updated);
+    saveState(STORAGE_KEYS.NOTIFICATIONS, updated);
+    if (cloud && authUserId) {
+      persist(
+        'mark all notifications read',
+        'notifications',
+        cloud.from('notifications').update({ is_read: true }).eq('user_id', authUserId).eq('is_read', false)
+      );
+    }
+  };
+
+  const deleteNotification = (id: string) => {
+    const updated = notifications.filter((n) => n.id !== id);
+    setNotifications(updated);
+    saveState(STORAGE_KEYS.NOTIFICATIONS, updated);
+    if (cloud && isValidUUID(id)) {
+      persist('delete notification', 'notifications', cloud.from('notifications').delete().eq('id', id));
+    }
+  };
+
+  const clearReadNotifications = () => {
+    const updated = notifications.filter((n) => !n.is_read);
+    setNotifications(updated);
+    saveState(STORAGE_KEYS.NOTIFICATIONS, updated);
+    if (cloud && authUserId) {
+      persist(
+        'clear notifications',
+        'notifications',
+        cloud.from('notifications').delete().eq('user_id', authUserId).eq('is_read', true)
+      );
+    }
+  };
+
+  const activeUid = authUserId || currentUser.id;
+  const unreadMessageCount = spaceMessages.filter(
+    (m) => m.sender_id !== activeUid && (!lastSeenChatAt || m.created_at > lastSeenChatAt)
+  ).length;
+
+  const pendingBookingsCount = commitments.filter(
+    (c) => c.source === 'booking' && c.status === 'pending'
+  ).length;
+  const unreadStoredNotifications = notifications.filter((n) => !n.is_read).length;
+  const hasUnreadInviteNotif = notifications.some((n) => !n.is_read && n.type === 'invite');
+  const hasUnreadBookingNotif = notifications.some((n) => !n.is_read && n.type === 'booking');
+  const unreadNotificationCount =
+    unreadStoredNotifications +
+    (pendingInvites.length > 0 && !hasUnreadInviteNotif ? pendingInvites.length : 0) +
+    (pendingBookingsCount > 0 && !hasUnreadBookingNotif ? pendingBookingsCount : 0);
+
+  // ------------------------------------------------------------------
   // Availability (own view; the public page uses the get_public_busy_slots RPC)
   // ------------------------------------------------------------------
   const getUserBusySlots = (dateStr: string) => {
@@ -984,6 +1248,11 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
         restockItems,
         mealPlans,
         wishlistItems,
+        spaceMessages,
+        personalNotes,
+        notifications,
+        unreadMessageCount,
+        unreadNotificationCount,
         streakCount,
         updateUser,
         updateSpace,
@@ -1004,6 +1273,16 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
         updateWishlistItem,
         deleteWishlistItem,
         contributeToWishlist,
+        sendSpaceMessage,
+        deleteSpaceMessage,
+        markChatSeen,
+        addPersonalNote,
+        updatePersonalNote,
+        deletePersonalNote,
+        markNotificationRead,
+        markAllNotificationsRead,
+        deleteNotification,
+        clearReadNotifications,
         pendingInvites,
         acceptSpaceInvite,
         declineSpaceInvite,

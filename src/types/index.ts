@@ -105,3 +105,35 @@ export interface ConflictAlert {
   spaceName?: string;
   message?: string;
 }
+
+export interface SpaceMessage {
+  id: string;
+  space_id: string;
+  sender_id: string;
+  content: string;
+  created_at: string;
+}
+
+export interface PersonalNote {
+  id: string;
+  user_id: string;
+  title: string;
+  content: string;
+  is_pinned: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export type NotificationType = 'message' | 'invite' | 'plan' | 'booking' | 'restock' | 'goal' | 'system';
+
+export interface AppNotification {
+  id: string;
+  user_id: string;
+  space_id?: string | null;
+  actor_id?: string | null;
+  type: NotificationType;
+  title: string;
+  body?: string | null;
+  is_read: boolean;
+  created_at: string;
+}

@@ -13,10 +13,17 @@ import {
   X,
   Share2,
   Search,
-  AlertCircle
+  AlertCircle,
+  Bell
 } from 'lucide-react';
+import type { MobileTab } from './BottomTabBar';
 
-export function TopBar() {
+interface TopBarProps {
+  activeTab?: MobileTab;
+  onOpenNotifications?: () => void;
+}
+
+export function TopBar({ activeTab, onOpenNotifications }: TopBarProps = {}) {
   const { 
     spaces, 
     activeSpaceId, 
@@ -37,7 +44,8 @@ export function TopBar() {
     inviteUserByUsername,
     getSpacePartnerName,
     activePartnerName,
-    spaceMembers
+    spaceMembers,
+    unreadNotificationCount
   } = useSynk();
 
   // Modals & Sheets
@@ -268,8 +276,35 @@ export function TopBar() {
             </button>
           </div>
 
-          {/* Right: Streak & Profile Avatar */}
+          {/* Right: Streak, Notifications & Profile Avatar */}
           <div className="flex items-center gap-2">
+            {streakCount > 0 && (
+              <span className="flex items-center gap-1 text-xs font-bold text-[#FF3B69] bg-white px-2.5 py-1 rounded-full shadow-card border border-black/[0.02]">
+                <Flame className="w-3.5 h-3.5 fill-[#FF3B69]" />
+                {streakCount}
+              </span>
+            )}
+
+            {onOpenNotifications && (
+              <button
+                type="button"
+                onClick={onOpenNotifications}
+                className={`relative w-10 h-10 rounded-full flex items-center justify-center transition-all active:scale-95 ${
+                  activeTab === 'notifications'
+                    ? 'bg-[#181A1D] text-white shadow-soft ring-2 ring-white'
+                    : 'bg-white text-[#111315] shadow-card border border-black/[0.03] hover:bg-[#FAFAFB]'
+                }`}
+                title="Notifications"
+                aria-label="Notifications"
+              >
+                <Bell className={`w-[18px] h-[18px] ${activeTab === 'notifications' ? 'stroke-[2.4]' : 'stroke-[2]'}`} />
+                {unreadNotificationCount > 0 && (
+                  <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#FF3B69] text-white text-[10px] font-extrabold flex items-center justify-center ring-2 ring-[#F4F6F8]">
+                    {unreadNotificationCount > 9 ? '9+' : unreadNotificationCount}
+                  </span>
+                )}
+              </button>
+            )}
 
             {/* Profile Icon: Clicking this ONLY opens Profile Info & Settings */}
             <button
@@ -283,13 +318,6 @@ export function TopBar() {
               className="flex items-center gap-2 group active:scale-95 transition-transform"
               title="Profile & Settings"
             >
-              {streakCount > 0 && (
-                <span className="flex items-center gap-1 text-xs font-bold text-[#FF3B69] bg-white px-2.5 py-1 rounded-full shadow-card border border-black/[0.02]">
-                  <Flame className="w-3.5 h-3.5 fill-[#FF3B69]" />
-                  {streakCount}
-                </span>
-              )}
-
               <div className="relative">
                 <div className="w-10 h-10 rounded-full bg-[#181A1D] text-white flex items-center justify-center font-bold text-sm shadow-soft ring-2 ring-white">
                   {userInitial}

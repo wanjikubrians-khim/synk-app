@@ -8,12 +8,18 @@ import { CommitmentTimeline } from '@/components/CommitmentTimeline';
 import { RestockModule } from '@/components/RestockModule';
 import { MealPlannerModule } from '@/components/MealPlannerModule';
 import { WishlistFinancesModule } from '@/components/WishlistFinancesModule';
+import { MessagesModule } from '@/components/MessagesModule';
+import { NotepadModule } from '@/components/NotepadModule';
+import { NotificationsModule } from '@/components/NotificationsModule';
 import { AuthScreen } from '@/components/AuthScreen';
 import { Calendar, AlertCircle, X } from 'lucide-react';
 
 export default function Home() {
   const {
     restockItems,
+    spaces,
+    setActiveSpaceId,
+    unreadMessageCount,
     isAuthenticated,
     isAuthReady,
     needsOnboarding,
@@ -50,6 +56,13 @@ export default function Home() {
 
   const lowStockCount = restockItems.filter((i) => i.is_low && !i.is_completed).length;
 
+  const handleNotificationNavigate = (tab: MobileTab, spaceId?: string) => {
+    if (spaceId && spaces.some((s) => s.id === spaceId)) {
+      setActiveSpaceId(spaceId);
+    }
+    setActiveTab(tab);
+  };
+
   return (
     <div className="min-h-screen bg-[#F4F6F8] text-[#111315] flex flex-col font-sans selection:bg-[#00BA88]/20">
       {isDemoMode && (
@@ -59,7 +72,10 @@ export default function Home() {
       )}
 
       {/* Top Header */}
-      <TopBar />
+      <TopBar
+        activeTab={activeTab}
+        onOpenNotifications={() => setActiveTab('notifications')}
+      />
 
       {lastSyncError && (
         <div className="max-w-md w-full mx-auto px-5 pt-2">
@@ -85,6 +101,11 @@ export default function Home() {
         {activeTab === 'restock' && <RestockModule />}
         {activeTab === 'meals' && <MealPlannerModule />}
         {activeTab === 'wishlist' && <WishlistFinancesModule />}
+        {activeTab === 'chat' && <MessagesModule />}
+        {activeTab === 'notes' && <NotepadModule />}
+        {activeTab === 'notifications' && (
+          <NotificationsModule onNavigate={handleNotificationNavigate} />
+        )}
       </main>
 
       {/* Floating Dark Island Dock Navigation */}
@@ -92,6 +113,7 @@ export default function Home() {
         activeTab={activeTab}
         onTabChange={setActiveTab}
         restockBadgeCount={lowStockCount}
+        chatBadgeCount={unreadMessageCount}
       />
     </div>
   );
