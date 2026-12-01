@@ -24,6 +24,7 @@ interface MessagesModuleProps {
   initialTaggedCommitmentId?: string | null;
   onClearInitialTagged?: () => void;
   onOpenCommitment?: (commitment: Commitment) => void;
+  onManageSpace?: (spaceId: string) => void;
 }
 
 function formatMessageTime(iso: string): string {
@@ -61,6 +62,7 @@ export function MessagesModule({
   initialTaggedCommitmentId,
   onClearInitialTagged,
   onOpenCommitment,
+  onManageSpace,
 }: MessagesModuleProps = {}) {
   const {
     spaces,
@@ -325,26 +327,33 @@ export function MessagesModule({
       <div className="flex-1 min-h-0 bg-white rounded-[28px] shadow-card border border-black/[0.03] flex flex-col overflow-hidden">
         {/* Chat Room Header */}
         <div className="px-3.5 py-2.5 border-b border-[#F4F6F8] flex items-center justify-between gap-2 bg-[#FAFAFB] shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
+          <button
+            type="button"
+            onClick={() => {
+              if (currentChatSpace) onManageSpace?.(currentChatSpace.id);
+            }}
+            className="flex items-center gap-2.5 min-w-0 text-left group active:opacity-80 transition-opacity"
+            title="Manage space & members"
+          >
             <div className="w-8 h-8 rounded-2xl bg-[#E6F8F3] text-[#00BA88] flex items-center justify-center shrink-0">
               <Users className="w-4 h-4 stroke-[2.2]" />
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
-                <h3 className="text-sm font-extrabold text-[#111315] truncate">
+                <h3 className="text-sm font-extrabold text-[#111315] truncate group-hover:text-[#00BA88] transition-colors">
                   {currentChatSpace?.name}
                 </h3>
                 <Lock className="w-3 h-3 text-[#00BA88] shrink-0" />
               </div>
               <p className="text-[11px] text-[#7E8695] truncate">
                 {otherMembers.length > 0
-                  ? `With ${otherMembers.map((m) => m.full_name?.split(' ')[0] || `@${m.username}`).join(', ')} · Private`
+                  ? `With ${otherMembers.map((m) => m.full_name?.split(' ')[0] || `@${m.username}`).join(', ')} · Tap to manage`
                   : currentChatSpace?.space_type === 'couple'
-                    ? 'Invite your partner to chat privately'
-                    : 'Invite friends to start chatting'}
+                    ? 'Tap to invite your partner'
+                    : 'Tap to invite friends'}
               </p>
             </div>
-          </div>
+          </button>
 
           <div className="flex items-center gap-1 shrink-0">
             <button

@@ -34,6 +34,7 @@ export default function Home() {
   const [activeTab, setActiveTab] = useState<MobileTab>('dates');
   const [focusedCommitmentId, setFocusedCommitmentId] = useState<string | null>(null);
   const [chatTaggedCommitmentId, setChatTaggedCommitmentId] = useState<string | null>(null);
+  const [managingSpaceId, setManagingSpaceId] = useState<string | null>(null);
 
   // Loading / hydration screen
   if (!isAuthReady) {
@@ -150,6 +151,8 @@ export default function Home() {
       <TopBar
         activeTab={activeTab}
         onOpenNotifications={() => setActiveTab('notifications')}
+        externalManageSpaceId={managingSpaceId}
+        onCloseExternalManageSpace={() => setManagingSpaceId(null)}
       />
 
       {lastSyncError && (
@@ -193,6 +196,7 @@ export default function Home() {
             initialTaggedCommitmentId={chatTaggedCommitmentId}
             onClearInitialTagged={() => setChatTaggedCommitmentId(null)}
             onOpenCommitment={handleOpenCommitmentFromChat}
+            onManageSpace={(spaceId) => setManagingSpaceId(spaceId)}
           />
         )}
         {activeTab === 'notes' && <NotepadModule />}

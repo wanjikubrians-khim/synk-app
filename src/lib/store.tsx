@@ -113,6 +113,8 @@ interface SynkContextType {
   acceptSpaceInvite: (invitationId: string) => Promise<Result>;
   declineSpaceInvite: (invitationId: string) => Promise<Result>;
   leaveSpace: (spaceId: string) => Promise<Result>;
+  deleteSpace: (spaceId: string) => Promise<Result>;
+  removeSpaceMember: (spaceId: string, memberUserId: string) => Promise<Result>;
   joinSpaceByCode: (code: string) => Promise<Result>;
   inviteUserByUsername: (username: string, spaceId: string) => Promise<{ success: boolean; message: string }>;
   createSpace: (name: string, spaceType: 'couple' | 'circle', partnerName?: string) => Promise<Space | null>;
@@ -959,6 +961,7 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
       return next;
     });
     handleSetActiveSpaceId(created.id);
+    void loadSpaces();
     return created;
   };
 
@@ -967,7 +970,14 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     const { data, error } = await cloud.rpc('respond_to_invitation', { p_invitation_id: invitationId, p_accept: true });
     if (error) return { success: false, message: rpcErrorMessage(error) };
     setPendingInvites((prev) => prev.filter((i) => i.id !== invitationId));
-    await Promise.all([loadSpaces(), loadTable('commitments'), loadTable('restock_items'), loadTable('meal_plans'), loadTable('wishlist_items')]);
+    await Promise.all([
+      loadSpaces(),
+      loadTable('commitments'),
+      loadTable('restock_items'),
+      loadTable('meal_plans'),
+      loadTable('wishlist_items'),
+      loadTable('space_messages'),
+    ]);
     const spaceId = (data as { space_id?: string })?.space_id;
     if (spaceId) handleSetActiveSpaceId(spaceId);
     return { success: true };
@@ -994,11 +1004,78 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     return { success: true };
   };
 
+  const deleteSpace = async (spaceId: string): Promise<Result> => {
+    const target = spaces.find((s) => s.id === spaceId);
+    if (!target) return { success: false, message: 'Space not found.' };
+    if (target.space_type === 'personal') {
+      return { success: false, message: 'Your Personal Space cannot be deleted.' };
+    }
+
+    const previousSpaces = spaces;
+    const updated = spaces.filter((s) => s.id !== spaceId);
+    setSpaces(updated);
+    saveState(STORAGE_KEYS.SPACES, updated);
+    if (activeSpaceId === spaceId) {
+      handleSetActiveSpaceId(updated[0]?.id ?? '');
+    }
+
+    if (!cloud || !isValidUUID(spaceId)) return { success: true };
+    const { error } = await cloud.from('spaces').delete().eq('id', spaceId);
+    if (error) {
+      setSpaces(previousSpaces);
+      saveState(STORAGE_KEYS.SPACES, previousSpaces);
+      reportError('delete space', error.message);
+      return { success: false, message: 'Only the space owner can delete this space.' };
+    }
+    await Promise.all([
+      loadSpaces(),
+      loadTable('commitments'),
+      loadTable('restock_items'),
+      loadTable('meal_plans'),
+      loadTable('wishlist_items'),
+      loadTable('space_messages'),
+    ]);
+    return { success: true };
+  };
+
+  const removeSpaceMember = async (spaceId: string, memberUserId: string): Promise<Result> => {
+    const previousMembers = spaceMembers;
+    const updatedMembers = spaceMembers.filter(
+      (m) => !(m.space_id === spaceId && m.user_id === memberUserId)
+    );
+    setSpaceMembers(updatedMembers);
+
+    if (!cloud || !isValidUUID(spaceId) || !isValidUUID(memberUserId)) {
+      return { success: true };
+    }
+
+    const { error } = await cloud
+      .from('space_members')
+      .delete()
+      .eq('space_id', spaceId)
+      .eq('user_id', memberUserId);
+
+    if (error) {
+      setSpaceMembers(previousMembers);
+      reportError('remove member', error.message);
+      return { success: false, message: 'Only the space owner can remove members.' };
+    }
+    await loadSpaces();
+    return { success: true };
+  };
+
   const joinSpaceByCode = async (code: string): Promise<Result> => {
     if (!cloud) return { success: false, message: 'Sign in to join a space.' };
     const { data, error } = await cloud.rpc('join_space_by_code', { p_code: code });
     if (error) return { success: false, message: rpcErrorMessage(error) };
-    await loadSpaces();
+    await Promise.all([
+      loadSpaces(),
+      loadTable('commitments'),
+      loadTable('restock_items'),
+      loadTable('meal_plans'),
+      loadTable('wishlist_items'),
+      loadTable('space_messages'),
+    ]);
     const s = data as Space | null;
     if (s?.id) handleSetActiveSpaceId(s.id);
     return { success: true, message: s ? `Joined "${s.name}"` : undefined };
@@ -1651,6 +1728,8 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
         acceptSpaceInvite,
         declineSpaceInvite,
         leaveSpace,
+        deleteSpace,
+        removeSpaceMember,
         joinSpaceByCode,
         inviteUserByUsername,
         createSpace,
