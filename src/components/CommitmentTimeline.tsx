@@ -268,13 +268,23 @@ export function CommitmentTimeline({
     return 'KSh';
   };
 
+  const toLocalDateKey = (isoStr: string) => {
+    const d = new Date(isoStr);
+    if (Number.isNaN(d.getTime())) return isoStr.split('T')[0];
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  };
+
   const attachBudgetToCommitment = (created: Commitment) => {
-    const startIsoDate = created.start_time.split('T')[0];
-    const endIsoDate = created.end_time.split('T')[0];
+    const startIsoDate = toLocalDateKey(created.start_time);
+    const endIsoDate = toLocalDateKey(created.end_time);
     if (budgetAttachMode === 'create') {
+      const budgetTitle = `${created.title.trim()} Budget`.slice(0, 80);
       addBudgetPlan({
         space_id: created.space_id,
-        title: `${created.title} Budget`,
+        title: budgetTitle,
         budget_limit: Math.max(0, parseFloat(attachBudgetLimit) || 0),
         start_date: startIsoDate,
         end_date: endIsoDate !== startIsoDate ? endIsoDate : null,

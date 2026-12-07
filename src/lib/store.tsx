@@ -26,6 +26,7 @@ import { supabase, isSupabaseConfigured } from './supabase/client';
 import { rpcErrorMessage } from './rpc-errors';
 import { initSoundUnlock, isSoundEnabled, setSoundEnabled, playMessageSound, playNotificationSound } from './sound';
 import { sendLocalNotification } from './notifications';
+import { PendingWriteTracker } from './pending-writes';
 
 /**
  * AUTH MODEL
@@ -269,6 +270,7 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
   const notificationsHydratedRef = useRef<boolean>(false);
   const popupTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const voiceUrlCacheRef = useRef<Map<string, { url: string; expiresAt: number }>>(new Map());
+  const pendingWritesRef = useRef<PendingWriteTracker>(new PendingWriteTracker());
 
   useEffect(() => { spacesRef.current = spaces; }, [spaces]);
   useEffect(() => { spaceMembersRef.current = spaceMembers; }, [spaceMembers]);
@@ -430,6 +432,7 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
       }
     });
     voiceUrlCacheRef.current.clear();
+    pendingWritesRef.current.clear();
   };
 
   const hydrateFromCache = (uid: string | null) => {
@@ -1193,14 +1196,28 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
   const persist = (
     label: string,
     table: SyncTable,
-    op: PromiseLike<{ error: { message: string } | null }>
-  ) => {
-    op.then(({ error }) => {
-      if (error) {
-        reportError(label, error.message);
+    op: PromiseLike<{ error: { message: string } | null }>,
+    trackId?: string
+  ): Promise<boolean> => {
+    const promise = Promise.resolve(op)
+      .then(({ error }) => {
+        if (error) {
+          reportError(label, error.message);
+          void loadTable(table);
+          return false;
+        }
+        return true;
+      })
+      .catch((err: unknown) => {
+        reportError(label, err instanceof Error ? err.message : 'Network error');
         void loadTable(table);
-      }
-    });
+        return false;
+      });
+
+    if (trackId) {
+      return pendingWritesRef.current.track(trackId, promise);
+    }
+    return promise;
   };
 
   const activeSpace = spaces.find((s) => s.id === activeSpaceId);
@@ -1258,12 +1275,17 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     saveState(STORAGE_KEYS.COMMITMENTS, updated);
 
     if (cloud && authUserId && isValidUUID(newCommitment.space_id)) {
-      persist('add commitment', 'commitments', cloud.from('commitments').insert({
-        id: newCommitment.id,
-        user_id: authUserId,
-        streak_count: newCommitment.streak_count || 0,
-        ...pick<Commitment>(newCommitment, COMMITMENT_COLS),
-      }));
+      void persist(
+        'add commitment',
+        'commitments',
+        cloud.from('commitments').insert({
+          id: newCommitment.id,
+          user_id: authUserId,
+          streak_count: newCommitment.streak_count || 0,
+          ...pick<Commitment>(newCommitment, COMMITMENT_COLS),
+        }),
+        newCommitment.id
+      );
     }
     return { success: true, commitment: newCommitment };
   };
@@ -1273,7 +1295,12 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     setCommitments(updated);
     saveState(STORAGE_KEYS.COMMITMENTS, updated);
     if (cloud && isValidUUID(id)) {
-      persist('update commitment', 'commitments', cloud.from('commitments').update(pick<Commitment>(updates, COMMITMENT_COLS)).eq('id', id));
+      const pending = pendingWritesRef.current.get(id);
+      const op = (async () => {
+        if (pending && !(await pending)) return { error: null };
+        return cloud.from('commitments').update(pick<Commitment>(updates, COMMITMENT_COLS)).eq('id', id);
+      })();
+      void persist('update commitment', 'commitments', op, id);
     }
   };
 
@@ -1282,7 +1309,12 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     setCommitments(updated);
     saveState(STORAGE_KEYS.COMMITMENTS, updated);
     if (cloud && isValidUUID(id)) {
-      persist('delete commitment', 'commitments', cloud.from('commitments').delete().eq('id', id));
+      const pending = pendingWritesRef.current.get(id);
+      const op = (async () => {
+        if (pending && !(await pending)) return { error: null };
+        return cloud.from('commitments').delete().eq('id', id);
+      })();
+      void persist('delete commitment', 'commitments', op, id);
     }
   };
 
@@ -1653,7 +1685,7 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
   // Budget Planner (with automatic live cost calculation)
   // ------------------------------------------------------------------
   const addBudgetPlan = (planData: Omit<BudgetPlan, 'id' | 'created_at'>): { success: boolean; message?: string; budget?: BudgetPlan } => {
-    const cleanTitle = planData.title.trim();
+    const cleanTitle = planData.title.trim().slice(0, 80);
     if (!cleanTitle) return { success: false, message: 'Enter a budget name first.' };
 
     const targetSpaceId =
@@ -1698,15 +1730,29 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     if (cloud && isValidUUID(newBudget.space_id)) {
       const row = pick<BudgetPlan>(newBudget, BUDGET_PLAN_COLS);
       if (row.commitment_id && !isValidUUID(String(row.commitment_id))) row.commitment_id = null;
-      persist(
-        'add budget plan',
-        'budget_plans',
-        cloud.from('budget_plans').insert({
+      const linkedCommitmentId = typeof row.commitment_id === 'string' ? row.commitment_id : null;
+      const pendingCommitment = pendingWritesRef.current.get(linkedCommitmentId);
+
+      const insertOp = (async () => {
+        if (pendingCommitment) {
+          const commitmentSaved = await pendingCommitment;
+          if (!commitmentSaved) {
+            row.commitment_id = null;
+            setBudgetPlans((prev) => {
+              const updated = prev.map((b) => (b.id === newBudget.id ? { ...b, commitment_id: null } : b));
+              saveState(STORAGE_KEYS.BUDGET_PLANS, updated);
+              return updated;
+            });
+          }
+        }
+        return cloud.from('budget_plans').insert({
           id: newBudget.id,
           created_by: authUserId,
           ...row,
-        })
-      );
+        });
+      })();
+
+      void persist('add budget plan', 'budget_plans', insertOp, newBudget.id);
     }
     return { success: true, budget: newBudget };
   };
@@ -1716,7 +1762,7 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     updates: Partial<Pick<BudgetPlan, 'title' | 'budget_limit' | 'start_date' | 'end_date' | 'commitment_id'>>
   ) => {
     const clean: Partial<Pick<BudgetPlan, 'title' | 'budget_limit' | 'start_date' | 'end_date' | 'commitment_id'>> = {};
-    if (updates.title !== undefined) clean.title = updates.title.trim();
+    if (updates.title !== undefined) clean.title = updates.title.trim().slice(0, 80);
     if (updates.budget_limit !== undefined) clean.budget_limit = Math.max(0, Number(updates.budget_limit) || 0);
     if (updates.start_date !== undefined) {
       clean.start_date =
@@ -1745,11 +1791,27 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
       if ('commitment_id' in row && row.commitment_id && !isValidUUID(String(row.commitment_id))) {
         row.commitment_id = null;
       }
-      persist(
-        'update budget plan',
-        'budget_plans',
-        cloud.from('budget_plans').update(row).eq('id', id)
-      );
+      const linkedCommitmentId = typeof row.commitment_id === 'string' ? row.commitment_id : null;
+      const pendingBudget = pendingWritesRef.current.get(id);
+      const pendingCommitment = pendingWritesRef.current.get(linkedCommitmentId);
+
+      const updateOp = (async () => {
+        if (pendingBudget && !(await pendingBudget)) return { error: null };
+        if (pendingCommitment) {
+          const commitmentSaved = await pendingCommitment;
+          if (!commitmentSaved) {
+            row.commitment_id = null;
+            setBudgetPlans((prev) => {
+              const updated = prev.map((b) => (b.id === id ? { ...b, commitment_id: null } : b));
+              saveState(STORAGE_KEYS.BUDGET_PLANS, updated);
+              return updated;
+            });
+          }
+        }
+        return cloud.from('budget_plans').update(row).eq('id', id);
+      })();
+
+      void persist('update budget plan', 'budget_plans', updateOp, id);
     }
   };
 
@@ -1765,12 +1827,17 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
       return updated;
     });
     if (cloud && isValidUUID(id)) {
-      persist('delete budget plan', 'budget_plans', cloud.from('budget_plans').delete().eq('id', id));
+      const pending = pendingWritesRef.current.get(id);
+      const deleteOp = (async () => {
+        if (pending && !(await pending)) return { error: null };
+        return cloud.from('budget_plans').delete().eq('id', id);
+      })();
+      void persist('delete budget plan', 'budget_plans', deleteOp, id);
     }
   };
 
   const addBudgetItem = (itemData: Omit<BudgetItem, 'id' | 'created_at'>): Result => {
-    const cleanTitle = itemData.title.trim();
+    const cleanTitle = itemData.title.trim().slice(0, 120);
     if (!cleanTitle) return { success: false, message: 'Enter an item name first.' };
     const safeCost = Math.max(0, Number(itemData.unit_cost) || 0);
     const safeQty = Math.max(0.01, Number(itemData.quantity) || 1);
@@ -1797,14 +1864,22 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     });
 
     if (cloud && isValidUUID(newItem.space_id) && isValidUUID(newItem.budget_id)) {
-      persist(
-        'add budget item',
-        'budget_items',
-        cloud.from('budget_items').insert({
+      const pendingBudget = pendingWritesRef.current.get(newItem.budget_id);
+      const insertOp = (async () => {
+        if (pendingBudget) {
+          const budgetSaved = await pendingBudget;
+          if (!budgetSaved) {
+            void loadTable('budget_items');
+            return { error: null };
+          }
+        }
+        return cloud.from('budget_items').insert({
           id: newItem.id,
           ...pick<BudgetItem>(newItem, BUDGET_ITEM_COLS),
-        })
-      );
+        });
+      })();
+
+      void persist('add budget item', 'budget_items', insertOp, newItem.id);
     }
     return { success: true };
   };
@@ -1814,7 +1889,7 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     updates: Partial<Pick<BudgetItem, 'title' | 'unit_cost' | 'quantity' | 'is_paid'>>
   ) => {
     const clean: Partial<Pick<BudgetItem, 'title' | 'unit_cost' | 'quantity' | 'is_paid'>> = {};
-    if (updates.title !== undefined) clean.title = updates.title.trim();
+    if (updates.title !== undefined) clean.title = updates.title.trim().slice(0, 120);
     if (updates.unit_cost !== undefined) clean.unit_cost = Math.max(0, Number(updates.unit_cost) || 0);
     if (updates.quantity !== undefined) clean.quantity = Math.max(0.01, Number(updates.quantity) || 1);
     if (updates.is_paid !== undefined) clean.is_paid = Boolean(updates.is_paid);
@@ -1826,11 +1901,12 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     });
 
     if (cloud && isValidUUID(id)) {
-      persist(
-        'update budget item',
-        'budget_items',
-        cloud.from('budget_items').update(pick<BudgetItem>(clean, BUDGET_ITEM_COLS)).eq('id', id)
-      );
+      const pending = pendingWritesRef.current.get(id);
+      const updateOp = (async () => {
+        if (pending && !(await pending)) return { error: null };
+        return cloud.from('budget_items').update(pick<BudgetItem>(clean, BUDGET_ITEM_COLS)).eq('id', id);
+      })();
+      void persist('update budget item', 'budget_items', updateOp, id);
     }
   };
 
@@ -1847,7 +1923,12 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
       return updated;
     });
     if (cloud && isValidUUID(id)) {
-      persist('delete budget item', 'budget_items', cloud.from('budget_items').delete().eq('id', id));
+      const pending = pendingWritesRef.current.get(id);
+      const deleteOp = (async () => {
+        if (pending && !(await pending)) return { error: null };
+        return cloud.from('budget_items').delete().eq('id', id);
+      })();
+      void persist('delete budget item', 'budget_items', deleteOp, id);
     }
   };
 
