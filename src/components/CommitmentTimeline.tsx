@@ -362,104 +362,144 @@ export function CommitmentTimeline({
   const adjustedFirstDay = (firstDayOfMonth + 6) % 7;
 
   return (
-    <div className="space-y-6">
-      {/* FEATURED HERO CARD (Directly matching the reference image's signature emerald date card) */}
-      {sortedCommitments.length > 0 && (
+    <div className="space-y-4">
+      {/* SECTION HEADER & CLEAN ACTIONS */}
+      <div className="flex items-center justify-between gap-2 pt-0.5">
+        <div className="min-w-0">
+          <h2 className="text-base font-extrabold text-[#111315] tracking-tight">
+            Upcoming Plans
+          </h2>
+          <p className="text-xs text-[#7E8695] mt-0.5">
+            {filteredCommitments.length} {filteredCommitments.length === 1 ? 'plan' : 'plans'}
+          </p>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          {/* Subtle View Toggle */}
+          <div className="flex items-center bg-[#EAECEF]/80 p-0.5 rounded-full">
+            <button
+              onClick={() => setViewMode('schedule')}
+              className={`px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all ${
+                viewMode === 'schedule'
+                  ? 'bg-white text-[#111315] shadow-xs'
+                  : 'text-[#7E8695] hover:text-[#111315]'
+              }`}
+            >
+              List
+            </button>
+            <button
+              onClick={() => setViewMode('calendar')}
+              className={`px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all ${
+                viewMode === 'calendar'
+                  ? 'bg-white text-[#111315] shadow-xs'
+                  : 'text-[#7E8695] hover:text-[#111315]'
+              }`}
+            >
+              Month
+            </button>
+          </div>
+
+          {/* Primary Add Plan Button */}
+          <button
+            onClick={() => setShowAddSheet(true)}
+            disabled={spaces.length === 0}
+            className="flex items-center gap-1 px-3.5 py-2 rounded-full bg-[#181A1D] text-white text-xs font-bold whitespace-nowrap shadow-soft active:scale-95 transition-transform disabled:opacity-50 disabled:pointer-events-none"
+          >
+            <Plus className="w-3.5 h-3.5 stroke-[3] shrink-0" />
+            <span>Add Plan</span>
+          </button>
+        </div>
+      </div>
+
+      {/* FEATURED HERO CARD (Clean, serene, solid high-contrast date tile) */}
+      {viewMode === 'schedule' && sortedCommitments.length > 0 && (
         <div
           onClick={() => openActionSheet(sortedCommitments[0])}
-          className="relative overflow-hidden bg-white rounded-[32px] p-5 shadow-card border border-black/[0.02] cursor-pointer active:scale-[0.99] transition-transform"
+          className="relative overflow-hidden bg-white rounded-[28px] p-4 shadow-card border border-black/[0.03] cursor-pointer active:scale-[0.99] transition-transform"
         >
-          <div className="text-[11px] font-bold uppercase tracking-wider text-[#7E8695] mb-3 flex items-center justify-between">
-            <div className="flex items-center gap-2">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-[#7E8695] mb-3 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
               <span>{sortedCommitments[0].source === 'booking' ? 'Booking Request' : 'Up Next'}</span>
               {activeSpaceId === 'all' && (
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#F4F6F8] text-[#7E8695]">
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#F4F6F8] text-[#7E8695] truncate">
                   {spaces.find((s) => s.id === sortedCommitments[0].space_id)?.name || 'Space'}
                 </span>
               )}
             </div>
             {sortedCommitments[0].status === 'pending' ? (
-              <span className="text-[#D97706] font-semibold text-[11px] flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#D97706] animate-pulse" />
-                Pending Approval
+              <span className="text-[#D97706] font-bold text-[11px] flex items-center gap-1.5 shrink-0">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#D97706]" />
+                Pending
               </span>
             ) : (
-              <span className="text-[#00BA88] font-semibold text-[11px] flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#00BA88] animate-pulse" />
+              <span className="text-[#00BA88] font-bold text-[11px] flex items-center gap-1.5 shrink-0">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#00BA88]" />
                 Confirmed
               </span>
             )}
           </div>
 
-          <div className="flex items-center gap-4">
-            {/* Emerald Gradient Calendar Block */}
-            <div className={`w-16 h-20 rounded-2xl flex flex-col items-center justify-center shrink-0 shadow-sm text-white ${
-              sortedCommitments[0].status === 'pending'
-                ? 'bg-gradient-to-br from-[#F59E0B] to-[#D97706]'
-                : 'bg-gradient-to-br from-[#00BA88] to-[#008f68]'
-            }`}>
-              <span className="text-[10px] font-bold uppercase tracking-wider opacity-90">
+          <div className="flex items-start gap-3.5">
+            {/* Solid High-Contrast Calendar Block */}
+            <div
+              className={`w-14 h-16 rounded-2xl flex flex-col items-center justify-center shrink-0 shadow-sm text-white ${
+                sortedCommitments[0].status === 'pending'
+                  ? 'bg-[#D97706]'
+                  : 'bg-[#00BA88]'
+              }`}
+            >
+              <span className="text-[9px] font-bold uppercase tracking-wider opacity-90">
                 {getDateBadge(sortedCommitments[0].start_time).weekday}
               </span>
-              <span className="text-2xl font-black leading-none my-0.5">
+              <span className="text-xl font-black leading-none my-0.5">
                 {getDateBadge(sortedCommitments[0].start_time).day}
               </span>
-              <span className="text-[10px] font-bold uppercase tracking-wider opacity-85">
+              <span className="text-[9px] font-bold uppercase tracking-wider opacity-90">
                 {getDateBadge(sortedCommitments[0].start_time).month}
               </span>
             </div>
 
             {/* Details */}
             <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="text-base font-extrabold text-[#111315] tracking-tight truncate">
-                  {sortedCommitments[0].title}
-                </h3>
-                {getPlanTag(sortedCommitments[0]).type !== 'general' && (
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FFF0F4] text-[#FF3B69] shrink-0">
-                    {getPlanTag(sortedCommitments[0]).label}
-                  </span>
-                )}
-              </div>
+              <h3 className="text-base font-extrabold text-[#111315] tracking-tight truncate">
+                {sortedCommitments[0].title}
+              </h3>
+
               {sortedCommitments[0].source === 'booking' && (
                 <div className="text-xs font-bold text-[#D97706] mt-0.5">
                   Proposed by {sortedCommitments[0].proposer_name || 'Visitor'}
                 </div>
               )}
-              <div className="flex items-center gap-1.5 text-xs text-[#7E8695] mt-1 flex-wrap">
+
+              <div className="flex items-center gap-1.5 text-xs text-[#7E8695] mt-1 min-w-0">
                 <Clock className="w-3.5 h-3.5 text-[#A3AAB8] shrink-0" />
-                <span className="font-semibold text-[#111315]">
+                <span className="font-semibold text-[#111315] shrink-0">
                   {getDateBadge(sortedCommitments[0].start_time).time}
                 </span>
                 {sortedCommitments[0].location && (
                   <>
-                    <span>·</span>
+                    <span className="shrink-0">·</span>
                     <span className="truncate">{sortedCommitments[0].location}</span>
                   </>
                 )}
-                {sortedCommitments[0].reminder && sortedCommitments[0].reminder !== 'none' && (
-                  <span className="text-[10px] font-bold text-[#00BA88] bg-[#E6F8F3] px-2 py-0.5 rounded-full flex items-center gap-1">
-                    <Bell className="w-2.5 h-2.5 stroke-[2.5]" />
-                    <span>{getReminderLabel(sortedCommitments[0].reminder)}</span>
-                  </span>
-                )}
               </div>
+
               <div
-                className="mt-2.5 flex items-center gap-2"
+                className="mt-3 flex items-center gap-2"
                 onClick={(e) => e.stopPropagation()}
               >
                 {sortedCommitments[0].source === 'booking' && sortedCommitments[0].status === 'pending' ? (
                   <>
                     <button
                       onClick={() => updateCommitment(sortedCommitments[0].id, { status: 'locked' })}
-                      className="px-3.5 py-1.5 rounded-full bg-[#00BA88] text-white text-[11px] font-bold hover:bg-[#009b70] active:scale-95 transition-all shadow-sm flex items-center gap-1"
+                      className="px-3.5 py-1.5 rounded-full bg-[#00BA88] text-white text-[11px] font-bold whitespace-nowrap hover:bg-[#009b70] active:scale-95 transition-all shadow-sm flex items-center gap-1"
                     >
                       <Check className="w-3.5 h-3.5 stroke-[3]" />
                       <span>Approve</span>
                     </button>
                     <button
                       onClick={() => deleteCommitment(sortedCommitments[0].id)}
-                      className="px-3.5 py-1.5 rounded-full bg-[#FFF0F4] text-[#FF3B69] text-[11px] font-bold hover:bg-[#ffe2ea] active:scale-95 transition-all"
+                      className="px-3.5 py-1.5 rounded-full bg-[#FFF0F4] text-[#FF3B69] text-[11px] font-bold whitespace-nowrap hover:bg-[#ffe2ea] active:scale-95 transition-all"
                     >
                       Decline
                     </button>
@@ -468,15 +508,15 @@ export function CommitmentTimeline({
                   <>
                     <button
                       onClick={() => openActionSheet(sortedCommitments[0])}
-                      className="px-3.5 py-1.5 rounded-full bg-[#F4F6F8] text-[#111315] text-[11px] font-bold hover:bg-[#EAECEF] active:scale-95 transition-all"
+                      className="px-3.5 py-1.5 rounded-full bg-[#F4F6F8] text-[#111315] text-[11px] font-bold whitespace-nowrap hover:bg-[#EAECEF] active:scale-95 transition-all"
                     >
-                      Manage Plan
+                      Manage
                     </button>
                     <button
                       onClick={() => handleShareWhatsApp(sortedCommitments[0], false)}
-                      className="px-3.5 py-1.5 rounded-full bg-[#E6F8F3] text-[#111315] text-[11px] font-bold flex items-center gap-1.5 hover:bg-[#d6f6e1] active:scale-95 transition-all shadow-sm"
+                      className="px-3.5 py-1.5 rounded-full bg-[#E6F8F3] text-[#111315] text-[11px] font-bold whitespace-nowrap flex items-center gap-1.5 hover:bg-[#d6f6e1] active:scale-95 transition-all"
                     >
-                      <WhatsAppIcon className="w-3.5 h-3.5 text-[#25D366]" />
+                      <WhatsAppIcon className="w-3.5 h-3.5 text-[#25D366] shrink-0" />
                       <span>WhatsApp</span>
                     </button>
                   </>
@@ -487,90 +527,13 @@ export function CommitmentTimeline({
         </div>
       )}
 
-      {/* SECTION HEADER & CLEAN ACTIONS */}
-      <div className="flex items-center justify-between pt-1">
-        <div>
-          <h2 className="text-base font-extrabold text-[#111315] tracking-tight">
-            Upcoming Plans
-          </h2>
-          <p className="text-xs text-[#7E8695] mt-0.5">
-            {filteredCommitments.length} scheduled commitments
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          {/* Subtle View Toggle */}
-          <div className="flex items-center bg-[#EAECEF]/70 p-1 rounded-full">
-            <button
-              onClick={() => setViewMode('schedule')}
-              className={`px-3 py-1 rounded-full text-xs font-bold transition-all ${
-                viewMode === 'schedule'
-                  ? 'bg-white text-[#111315] shadow-sm'
-                  : 'text-[#7E8695] hover:text-[#111315]'
-              }`}
-            >
-              List
-            </button>
-            <button
-              onClick={() => setViewMode('calendar')}
-              className={`px-3 py-1 rounded-full text-xs font-bold transition-all ${
-                viewMode === 'calendar'
-                  ? 'bg-white text-[#111315] shadow-sm'
-                  : 'text-[#7E8695] hover:text-[#111315]'
-              }`}
-            >
-              Month
-            </button>
-          </div>
-
-          {/* Primary Lock Plan Button */}
-          <button
-            onClick={() => setShowAddSheet(true)}
-            disabled={spaces.length === 0}
-            className="flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-[#181A1D] text-white text-xs font-bold shadow-soft active:scale-95 transition-transform disabled:opacity-50 disabled:pointer-events-none"
-          >
-            <Plus className="w-3.5 h-3.5 stroke-[3]" />
-            <span>Lock In</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Date Inspiration & Quick Lock for Couples */}
-      {activeSpace?.space_type === 'couple' && (
-        <div className="bg-[#FFF8F2] border border-[#FFE6D5] rounded-[24px] p-3.5 space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-[#111315]">
-              Date Ideas for {activePartnerName || 'You Two'}
-            </span>
-            <span className="text-[10px] text-[#A3AAB8] font-semibold">Tap to schedule</span>
-          </div>
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
-            {COUPLE_DATE_IDEAS.map((idea) => (
-              <button
-                key={idea.id}
-                type="button"
-                onClick={() => {
-                  setTitle(idea.title);
-                  setLocation(idea.location);
-                  setCategory(idea.category as Commitment['category']);
-                  setStatus('locked');
-                  setShowAddSheet(true);
-                }}
-                className="px-3 py-1.5 rounded-full bg-white text-[#111315] border border-black/[0.04] text-[11px] font-bold shadow-xs whitespace-nowrap active:scale-95 transition-all hover:bg-[#181A1D] hover:text-white"
-              >
-                {idea.title}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Plan Category Filter Pills (Date, Movie, Picnic, etc.) */}
-      {(activeSpace?.space_type === 'couple' || spaces.some((s) => s.space_type === 'couple')) && (
+      {/* Compact Category Filter Pills (shown only when there are multiple plans or an active filter) */}
+      {(planFilter !== 'all' || commitments.filter((c) => activeSpaceId === 'all' || c.space_id === activeSpaceId).length >= 3) &&
+        (activeSpace?.space_type === 'couple' || spaces.some((s) => s.space_type === 'couple')) && (
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
           {[
-            { id: 'all', label: 'All Plans' },
-            { id: 'date', label: 'Date Nights' },
+            { id: 'all', label: 'All' },
+            { id: 'date', label: 'Dates' },
             { id: 'movie', label: 'Movies' },
             { id: 'picnic', label: 'Picnics' },
             { id: 'getaway', label: 'Getaways' },
@@ -578,7 +541,7 @@ export function CommitmentTimeline({
             <button
               key={pill.id}
               onClick={() => setPlanFilter(pill.id as typeof planFilter)}
-              className={`px-3 py-1.5 rounded-full text-xs font-bold shrink-0 transition-all ${
+              className={`px-3 py-1.5 rounded-full text-xs font-bold shrink-0 whitespace-nowrap transition-all ${
                 planFilter === pill.id
                   ? 'bg-[#181A1D] text-white shadow-sm'
                   : 'bg-white text-[#7E8695] hover:text-[#111315] border border-black/[0.04]'

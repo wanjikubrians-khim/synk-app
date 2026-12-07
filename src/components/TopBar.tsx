@@ -6,7 +6,6 @@ import {
   Users, 
   ChevronDown, 
   Check, 
-  Flame, 
   LogOut, 
   UserCheck, 
   X,
@@ -32,7 +31,6 @@ export function TopBar({
   const { 
     activeSpaceId, 
     activeSpace, 
-    streakCount, 
     currentUser, 
     updateUser, 
     updateSpace, 
@@ -177,15 +175,8 @@ export function TopBar({
             </button>
           </div>
 
-          {/* Right: Streak, Notifications & Profile Avatar */}
+          {/* Right: Notifications & Profile Avatar */}
           <div className="flex items-center gap-2">
-            {streakCount > 0 && (
-              <span className="flex items-center gap-1 text-xs font-bold text-[#FF3B69] bg-white px-2.5 py-1 rounded-full shadow-card border border-black/[0.02]">
-                <Flame className="w-3.5 h-3.5 fill-[#FF3B69]" />
-                {streakCount}
-              </span>
-            )}
-
             {onOpenNotifications && (
               <button
                 type="button"
