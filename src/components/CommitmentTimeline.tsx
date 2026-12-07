@@ -299,6 +299,33 @@ export function CommitmentTimeline({
     }
   };
 
+  const parseLocalDateTimeValue = (val: string): Date | null => {
+    if (!val) return null;
+    const normalized = val.includes('T') && val.split('T')[1]?.length === 5 ? `${val}:00` : val;
+    const d = new Date(normalized);
+    return Number.isNaN(d.getTime()) ? null : d;
+  };
+
+  const addHoursToLocalDateTimeInput = (val: string, hours: number): string => {
+    const parsed = parseLocalDateTimeValue(val);
+    if (!parsed) return val;
+    const next = new Date(parsed.getTime() + hours * 3600000);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${next.getFullYear()}-${pad(next.getMonth() + 1)}-${pad(next.getDate())}T${pad(next.getHours())}:${pad(next.getMinutes())}`;
+  };
+
+  const parsedAddStart = parseLocalDateTimeValue(startTime);
+  const parsedAddEnd = parseLocalDateTimeValue(endTime);
+  const isAddTimeInvalid = Boolean(
+    parsedAddStart && parsedAddEnd && !(parsedAddEnd > parsedAddStart)
+  );
+
+  const parsedEditStart = parseLocalDateTimeValue(editStartTime);
+  const parsedEditEnd = parseLocalDateTimeValue(editEndTime);
+  const isEditTimeInvalid = Boolean(
+    parsedEditStart && parsedEditEnd && !(parsedEditEnd > parsedEditStart)
+  );
+
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const effectiveSpaceId = activeSpaceId !== 'all' ? activeSpaceId : targetSpaceId;
@@ -307,10 +334,11 @@ export function CommitmentTimeline({
       return;
     }
 
-    const localStartStr = startTime.includes('T') && startTime.split('T')[1].length === 5 ? `${startTime}:00` : startTime;
-    const localEndStr = endTime.includes('T') && endTime.split('T')[1].length === 5 ? `${endTime}:00` : endTime;
-    const localStartDate = new Date(localStartStr);
-    const localEndDate = new Date(localEndStr);
+    const localStartDate = parseLocalDateTimeValue(startTime);
+    const localEndDate = parseLocalDateTimeValue(endTime);
+    if (!localStartDate || !localEndDate || !(localEndDate > localStartDate)) {
+      return;
+    }
 
     const data: Omit<Commitment, 'id' | 'user_id'> = {
       space_id: effectiveSpaceId,
@@ -940,27 +968,66 @@ export function CommitmentTimeline({
                   />
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <div>
-                    <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Start Date & Time</label>
-                    <input
-                      type="datetime-local"
-                      value={editStartTime}
-                      onChange={(e) => setEditStartTime(e.target.value)}
-                      className="w-full bg-[#F4F6F8] rounded-2xl px-3 py-2.5 text-xs text-[#111315] focus:outline-none"
-                      required
-                    />
+                <div className="space-y-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Start Date & Time</label>
+                      <input
+                        type="datetime-local"
+                        value={editStartTime}
+                        onChange={(e) => {
+                          setEditStartTime(e.target.value);
+                          setEditError(null);
+                        }}
+                        className="w-full bg-[#F4F6F8] rounded-2xl px-3.5 py-2.5 text-xs text-[#111315] focus:outline-none"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label
+                        className={`block text-[11px] font-bold mb-1 ${
+                          isEditTimeInvalid ? 'text-[#FF3B69]' : 'text-[#7E8695]'
+                        }`}
+                      >
+                        End Date & Time
+                      </label>
+                      <input
+                        type="datetime-local"
+                        value={editEndTime}
+                        min={editStartTime || undefined}
+                        onChange={(e) => {
+                          setEditEndTime(e.target.value);
+                          setEditError(null);
+                        }}
+                        aria-invalid={isEditTimeInvalid}
+                        className={`w-full rounded-2xl px-3.5 py-2.5 text-xs focus:outline-none transition-all ${
+                          isEditTimeInvalid
+                            ? 'bg-[#FFF0F4] text-[#B91C1C] ring-2 ring-[#FF3B69] border border-[#FF3B69]/40'
+                            : 'bg-[#F4F6F8] text-[#111315]'
+                        }`}
+                        required
+                      />
+                    </div>
                   </div>
-                  <div>
-                    <label className="block text-[11px] font-bold text-[#7E8695] mb-1">End Date & Time</label>
-                    <input
-                      type="datetime-local"
-                      value={editEndTime}
-                      onChange={(e) => setEditEndTime(e.target.value)}
-                      className="w-full bg-[#F4F6F8] rounded-2xl px-3 py-2.5 text-xs text-[#111315] focus:outline-none"
-                      required
-                    />
-                  </div>
+
+                  {isEditTimeInvalid && (
+                    <div className="p-2.5 rounded-2xl bg-[#FFF0F4] border border-[#FF3B69]/30 text-[#D32F2F] text-[11px] font-bold flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <AlertCircle className="w-3.5 h-3.5 text-[#FF3B69] shrink-0" />
+                        <span>End time must be after start time.</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditEndTime(addHoursToLocalDateTimeInput(editStartTime, 2));
+                          setEditError(null);
+                        }}
+                        className="px-2.5 py-1 rounded-full bg-white text-[#111315] text-[10px] font-extrabold border border-black/[0.06] shrink-0 active:scale-95"
+                      >
+                        Set +2h
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 <div>
@@ -1028,7 +1095,8 @@ export function CommitmentTimeline({
                   </button>
                   <button
                     type="submit"
-                    className="flex-1 py-3 rounded-full bg-[#181A1D] text-white text-xs font-bold active:scale-98 shadow-lg"
+                    disabled={isEditTimeInvalid}
+                    className="flex-1 py-3 rounded-full bg-[#181A1D] text-white text-xs font-bold active:scale-98 shadow-lg disabled:opacity-45 disabled:pointer-events-none"
                   >
                     Save Changes
                   </button>
@@ -1354,27 +1422,57 @@ export function CommitmentTimeline({
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Start Time</label>
-                  <input
-                    type="datetime-local"
-                    value={startTime}
-                    onChange={(e) => setStartTime(e.target.value)}
-                    className="w-full bg-[#F4F6F8] rounded-2xl px-3 py-2.5 text-xs text-[#111315] focus:outline-none"
-                    required
-                  />
+              <div className="space-y-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Start Time</label>
+                    <input
+                      type="datetime-local"
+                      value={startTime}
+                      onChange={(e) => setStartTime(e.target.value)}
+                      className="w-full bg-[#F4F6F8] rounded-2xl px-3.5 py-2.5 text-xs text-[#111315] focus:outline-none"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label
+                      className={`block text-[11px] font-bold mb-1 ${
+                        isAddTimeInvalid ? 'text-[#FF3B69]' : 'text-[#7E8695]'
+                      }`}
+                    >
+                      End Time
+                    </label>
+                    <input
+                      type="datetime-local"
+                      value={endTime}
+                      min={startTime || undefined}
+                      onChange={(e) => setEndTime(e.target.value)}
+                      aria-invalid={isAddTimeInvalid}
+                      className={`w-full rounded-2xl px-3.5 py-2.5 text-xs focus:outline-none transition-all ${
+                        isAddTimeInvalid
+                          ? 'bg-[#FFF0F4] text-[#B91C1C] ring-2 ring-[#FF3B69] border border-[#FF3B69]/40'
+                          : 'bg-[#F4F6F8] text-[#111315]'
+                      }`}
+                      required
+                    />
+                  </div>
                 </div>
-                <div>
-                  <label className="block text-[11px] font-bold text-[#7E8695] mb-1">End Time</label>
-                  <input
-                    type="datetime-local"
-                    value={endTime}
-                    onChange={(e) => setEndTime(e.target.value)}
-                    className="w-full bg-[#F4F6F8] rounded-2xl px-3 py-2.5 text-xs text-[#111315] focus:outline-none"
-                    required
-                  />
-                </div>
+
+                {isAddTimeInvalid && (
+                  <div className="p-2.5 rounded-2xl bg-[#FFF0F4] border border-[#FF3B69]/30 text-[#D32F2F] text-[11px] font-bold flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <AlertCircle className="w-3.5 h-3.5 text-[#FF3B69] shrink-0" />
+                      <span>End time must be after start time.</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setEndTime(addHoursToLocalDateTimeInput(startTime, 2))}
+                      className="px-2.5 py-1 rounded-full bg-white text-[#111315] text-[10px] font-extrabold border border-black/[0.06] shrink-0 active:scale-95"
+                    >
+                      Set +2h
+                    </button>
+                  </div>
+                )}
               </div>
 
               <div>
@@ -1514,7 +1612,8 @@ export function CommitmentTimeline({
 
               <button
                 type="submit"
-                className="w-full py-4 rounded-full bg-[#181A1D] text-white text-xs font-bold active:scale-98 transition-transform mt-3 shadow-lg"
+                disabled={isAddTimeInvalid}
+                className="w-full py-4 rounded-full bg-[#181A1D] text-white text-xs font-bold active:scale-98 transition-transform mt-3 shadow-lg disabled:opacity-45 disabled:pointer-events-none"
               >
                 Save Plan
               </button>
