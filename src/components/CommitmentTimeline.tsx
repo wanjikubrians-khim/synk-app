@@ -8,6 +8,7 @@ import {
   Plus, 
   Trash2, 
   AlertCircle, 
+  Calculator,
   Calendar,
   ChevronLeft,
   ChevronRight,
@@ -72,15 +73,19 @@ interface CommitmentTimelineProps {
   focusedCommitmentId?: string | null;
   onClearFocusedCommitment?: () => void;
   onDiscussInChat?: (commitment: Commitment) => void;
+  onOpenBudget?: (budgetId: string, spaceId?: string) => void;
 }
 
 export function CommitmentTimeline({
   focusedCommitmentId,
   onClearFocusedCommitment,
   onDiscussInChat,
+  onOpenBudget,
 }: CommitmentTimelineProps = {}) {
   const { 
     commitments, 
+    budgetPlans,
+    budgetItems,
     activeSpaceId, 
     setActiveSpaceId, 
     activeSpace,
@@ -89,6 +94,8 @@ export function CommitmentTimeline({
     updateCommitment, 
     deleteCommitment, 
     toggleCommitmentStatus,
+    addBudgetPlan,
+    updateBudgetPlan,
     activePartnerName
   } = useSynk();
 
@@ -131,6 +138,11 @@ export function CommitmentTimeline({
   const [category, setCategory] = useState<Commitment['category']>('date');
   const [status, setStatus] = useState<Commitment['status']>('locked');
   const [reminder, setReminder] = useState<ReminderOption>('1h');
+
+  // Optional attached budget state when creating a plan
+  const [budgetAttachMode, setBudgetAttachMode] = useState<'none' | 'create' | 'existing'>('none');
+  const [attachBudgetLimit, setAttachBudgetLimit] = useState('');
+  const [attachExistingBudgetId, setAttachExistingBudgetId] = useState('');
 
   // Re-sync picker when activeSpaceId changes (adjusting state during render)
   const [prevActiveSpaceId, setPrevActiveSpaceId] = useState(activeSpaceId);
@@ -241,6 +253,42 @@ export function CommitmentTimeline({
     (a, b) => new Date(a.start_time).getTime() - new Date(b.start_time).getTime()
   );
 
+  const getLinkedBudget = (commitmentId: string) =>
+    budgetPlans.find((b) => b.commitment_id === commitmentId) || null;
+
+  const getBudgetTotal = (budgetId: string) =>
+    budgetItems
+      .filter((i) => i.budget_id === budgetId)
+      .reduce((sum, i) => sum + (Number(i.unit_cost) || 0) * (Number(i.quantity) || 1), 0);
+
+  const getCurrencyPref = () => {
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem('synk_currency_pref') || 'KSh';
+    }
+    return 'KSh';
+  };
+
+  const attachBudgetToCommitment = (created: Commitment) => {
+    const startIsoDate = created.start_time.split('T')[0];
+    const endIsoDate = created.end_time.split('T')[0];
+    if (budgetAttachMode === 'create') {
+      addBudgetPlan({
+        space_id: created.space_id,
+        title: `${created.title} Budget`,
+        budget_limit: Math.max(0, parseFloat(attachBudgetLimit) || 0),
+        start_date: startIsoDate,
+        end_date: endIsoDate !== startIsoDate ? endIsoDate : null,
+        commitment_id: created.id,
+      });
+    } else if (budgetAttachMode === 'existing' && attachExistingBudgetId) {
+      updateBudgetPlan(attachExistingBudgetId, {
+        commitment_id: created.id,
+        start_date: startIsoDate,
+        end_date: endIsoDate !== startIsoDate ? endIsoDate : null,
+      });
+    }
+  };
+
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const effectiveSpaceId = activeSpaceId !== 'all' ? activeSpaceId : targetSpaceId;
@@ -278,6 +326,10 @@ export function CommitmentTimeline({
       return;
     }
 
+    if (result.commitment) {
+      attachBudgetToCommitment(result.commitment);
+    }
+
     if (reminder !== 'none') {
       scheduleBrowserReminder({ ...data, id: 'new', user_id: '' } as Commitment, reminder);
     }
@@ -291,7 +343,10 @@ export function CommitmentTimeline({
 
   const handleForceCommitment = () => {
     if (pendingCommitment) {
-      addCommitment(pendingCommitment, true);
+      const res = addCommitment(pendingCommitment, true);
+      if (res.success && res.commitment) {
+        attachBudgetToCommitment(res.commitment);
+      }
       if (pendingCommitment.reminder && pendingCommitment.reminder !== 'none') {
         scheduleBrowserReminder({ ...pendingCommitment, id: 'new', user_id: '' } as Commitment, pendingCommitment.reminder);
       }
@@ -309,6 +364,9 @@ export function CommitmentTimeline({
     setLocation('');
     setNotes('');
     setReminder('1h');
+    setBudgetAttachMode('none');
+    setAttachBudgetLimit('');
+    setAttachExistingBudgetId('');
     setTargetSpaceId(activeSpaceId !== 'all' ? activeSpaceId : '');
     setShowAddSheet(false);
   };
@@ -483,6 +541,27 @@ export function CommitmentTimeline({
                   </>
                 )}
               </div>
+
+              {(() => {
+                const linked = getLinkedBudget(sortedCommitments[0].id);
+                if (!linked) return null;
+                const total = getBudgetTotal(linked.id);
+                return (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenBudget?.(linked.id, linked.space_id);
+                    }}
+                    className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#E6F8F3] text-[#00BA88] text-[11px] font-bold active:scale-95 transition-transform"
+                  >
+                    <Calculator className="w-3 h-3" />
+                    <span>
+                      Budget: {getCurrencyPref()} {Math.round(total).toLocaleString()}
+                    </span>
+                  </button>
+                );
+              })()}
 
               <div
                 className="mt-3 flex items-center gap-2"
@@ -712,6 +791,26 @@ export function CommitmentTimeline({
                           {spaces.find((s) => s.id === c.space_id)?.name || 'Space'}
                         </span>
                       )}
+                      {(() => {
+                        const linked = getLinkedBudget(c.id);
+                        if (!linked) return null;
+                        const total = getBudgetTotal(linked.id);
+                        return (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpenBudget?.(linked.id, linked.space_id);
+                            }}
+                            className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#E6F8F3] text-[#00BA88] shrink-0 active:scale-95 transition-transform"
+                          >
+                            <Calculator className="w-2.5 h-2.5" />
+                            <span>
+                              {getCurrencyPref()} {Math.round(total).toLocaleString()}
+                            </span>
+                          </button>
+                        );
+                      })()}
                     </div>
                     {c.source === 'booking' && (
                       <div className="text-[10px] text-[#D97706] font-bold mt-0.5">
@@ -991,6 +1090,60 @@ export function CommitmentTimeline({
                     <Edit3 className="w-4 h-4" />
                     <span>Edit Date & Details</span>
                   </button>
+
+                  {onOpenBudget && (() => {
+                    const linked = getLinkedBudget(activeActionCommitment.id);
+                    if (linked) {
+                      const total = getBudgetTotal(linked.id);
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            closeActionSheet();
+                            onOpenBudget(linked.id, linked.space_id);
+                          }}
+                          className="w-full p-3.5 rounded-2xl bg-[#E6F8F3] text-[#111315] font-bold text-xs flex items-center justify-between gap-2 active:scale-98 transition-transform"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <Calculator className="w-4 h-4 text-[#00BA88] shrink-0" />
+                            <span className="truncate">Open Budget: {linked.title}</span>
+                          </div>
+                          <span className="text-[11px] font-extrabold text-[#00BA88] shrink-0 tabular-nums">
+                            {getCurrencyPref()} {Math.round(total).toLocaleString()}
+                          </span>
+                        </button>
+                      );
+                    }
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const target = activeActionCommitment;
+                          const startIso = target.start_time.split('T')[0];
+                          const endIso = target.end_time.split('T')[0];
+                          const res = addBudgetPlan({
+                            space_id: target.space_id,
+                            title: `${target.title} Budget`,
+                            budget_limit: 0,
+                            start_date: startIso,
+                            end_date: endIso !== startIso ? endIso : null,
+                            commitment_id: target.id,
+                          });
+                          if (res.success && res.budget) {
+                            closeActionSheet();
+                            onOpenBudget(res.budget.id, res.budget.space_id);
+                          }
+                        }}
+                        className="w-full p-3.5 rounded-2xl bg-[#F9FAFB] text-[#111315] font-bold text-xs flex items-center justify-between gap-2 hover:bg-[#F4F6F8] active:scale-98 transition-transform"
+                      >
+                        <div className="flex items-center gap-2">
+                          <Calculator className="w-4 h-4 text-[#00BA88]" />
+                          <span>Attach a Budget Plan</span>
+                        </div>
+                        <span className="text-[10px] font-bold text-[#00BA88]">+ Create</span>
+                      </button>
+                    );
+                  })()}
 
                   {onDiscussInChat &&
                     spaces.some(
@@ -1277,6 +1430,76 @@ export function CommitmentTimeline({
                     </button>
                   ))}
                 </div>
+              </div>
+
+              {/* Optional Attach Budget to this Plan */}
+              <div className="bg-[#F9FAFB] rounded-2xl p-3 space-y-2.5 border border-black/[0.03]">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-extrabold text-[#111315] flex items-center gap-1.5">
+                    <Calculator className="w-3.5 h-3.5 text-[#00BA88]" />
+                    <span>Attach a Budget (optional)</span>
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-1.5">
+                  {[
+                    { id: 'none' as const, label: 'None' },
+                    { id: 'create' as const, label: 'New Budget' },
+                    { id: 'existing' as const, label: 'Link Existing' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setBudgetAttachMode(opt.id)}
+                      className={`py-2 px-2 rounded-xl text-[11px] font-bold transition-all ${
+                        budgetAttachMode === opt.id
+                          ? 'bg-[#181A1D] text-white shadow-xs'
+                          : 'bg-white text-[#555A64] border border-black/[0.04]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+
+                {budgetAttachMode === 'create' && (
+                  <div>
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      min="0"
+                      step="any"
+                      value={attachBudgetLimit}
+                      onChange={(e) => setAttachBudgetLimit(e.target.value)}
+                      placeholder={`Spending limit in ${getCurrencyPref()} (optional)`}
+                      className="w-full bg-white border border-black/[0.05] rounded-xl px-3.5 py-2.5 text-xs text-[#111315] placeholder-[#A3AAB8] focus:outline-none"
+                    />
+                    <p className="text-[10px] text-[#7E8695] mt-1 px-0.5">
+                      Creates a budget tied to this plan so you can add itemized costs right away.
+                    </p>
+                  </div>
+                )}
+
+                {budgetAttachMode === 'existing' && (
+                  <select
+                    value={attachExistingBudgetId}
+                    onChange={(e) => setAttachExistingBudgetId(e.target.value)}
+                    className="w-full bg-white border border-black/[0.05] rounded-xl px-3.5 py-2.5 text-xs text-[#111315] focus:outline-none"
+                  >
+                    <option value="">Choose an existing budget...</option>
+                    {budgetPlans
+                      .filter(
+                        (b) =>
+                          activeSpaceId === 'all' ||
+                          b.space_id === (activeSpaceId !== 'all' ? activeSpaceId : targetSpaceId)
+                      )
+                      .map((b) => (
+                        <option key={b.id} value={b.id}>
+                          {b.title}
+                        </option>
+                      ))}
+                  </select>
+                )}
               </div>
 
               <button

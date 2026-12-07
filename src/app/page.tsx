@@ -44,6 +44,7 @@ export default function Home() {
   } = useSynk();
   const [activeTab, setActiveTab] = useState<MobileTab>('dates');
   const [focusedCommitmentId, setFocusedCommitmentId] = useState<string | null>(null);
+  const [focusedBudgetId, setFocusedBudgetId] = useState<string | null>(null);
   const [chatTaggedCommitmentId, setChatTaggedCommitmentId] = useState<string | null>(null);
   const [managingSpaceId, setManagingSpaceId] = useState<string | null>(null);
   const [isTyping, setIsTyping] = useState(false);
@@ -153,6 +154,14 @@ export default function Home() {
     setActiveTab('chat');
   };
 
+  const handleOpenBudgetFromPlan = (budgetId: string, spaceId?: string) => {
+    if (spaceId && spaces.some((s) => s.id === spaceId)) {
+      setActiveSpaceId(spaceId);
+    }
+    setFocusedBudgetId(budgetId);
+    setActiveTab('wishlist');
+  };
+
   const handlePopupClick = () => {
     if (!incomingPopup) return;
     const popup = incomingPopup;
@@ -257,11 +266,18 @@ export default function Home() {
             focusedCommitmentId={focusedCommitmentId}
             onClearFocusedCommitment={() => setFocusedCommitmentId(null)}
             onDiscussInChat={handleDiscussCommitmentInChat}
+            onOpenBudget={handleOpenBudgetFromPlan}
           />
         )}
         {activeTab === 'restock' && <RestockModule />}
         {activeTab === 'meals' && <MealPlannerModule />}
-        {activeTab === 'wishlist' && <WishlistFinancesModule />}
+        {activeTab === 'wishlist' && (
+          <WishlistFinancesModule
+            initialBudgetId={focusedBudgetId}
+            onClearInitialBudget={() => setFocusedBudgetId(null)}
+            onOpenCommitment={handleOpenCommitmentFromChat}
+          />
+        )}
         {activeTab === 'chat' && (
           <MessagesModule
             initialTaggedCommitmentId={chatTaggedCommitmentId}

@@ -120,6 +120,9 @@ export interface BudgetPlan {
   created_by?: string | null;
   title: string;
   budget_limit: number;
+  start_date?: string | null; // YYYY-MM-DD
+  end_date?: string | null; // YYYY-MM-DD
+  commitment_id?: string | null;
   created_at?: string;
 }
 

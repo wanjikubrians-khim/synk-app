@@ -86,7 +86,7 @@ interface SynkContextType {
   updateUser: (profile: Partial<Profile>) => Promise<Result>;
   updateSpace: (id: string, updates: Partial<Space>) => Promise<Result>;
   signOut: () => Promise<void>;
-  addCommitment: (commitment: Omit<Commitment, 'id' | 'user_id'>, force?: boolean) => { success: boolean; conflict?: ConflictAlert; message?: string };
+  addCommitment: (commitment: Omit<Commitment, 'id' | 'user_id'>, force?: boolean) => { success: boolean; conflict?: ConflictAlert; message?: string; commitment?: Commitment };
   updateCommitment: (id: string, updates: Partial<Commitment>) => void;
   deleteCommitment: (id: string) => void;
   toggleCommitmentStatus: (id: string) => void;
@@ -110,7 +110,7 @@ interface SynkContextType {
   deleteWishlistItem: (id: string) => void;
   contributeToWishlist: (id: string, amount: number) => void;
   addBudgetPlan: (plan: Omit<BudgetPlan, 'id' | 'created_at'>) => { success: boolean; message?: string; budget?: BudgetPlan };
-  updateBudgetPlan: (id: string, updates: Partial<Pick<BudgetPlan, 'title' | 'budget_limit'>>) => void;
+  updateBudgetPlan: (id: string, updates: Partial<Pick<BudgetPlan, 'title' | 'budget_limit' | 'start_date' | 'end_date' | 'commitment_id'>>) => void;
   deleteBudgetPlan: (id: string) => void;
   addBudgetItem: (item: Omit<BudgetItem, 'id' | 'created_at'>) => Result;
   updateBudgetItem: (id: string, updates: Partial<Pick<BudgetItem, 'title' | 'unit_cost' | 'quantity' | 'is_paid'>>) => void;
@@ -183,7 +183,7 @@ const RESTOCK_COLS = ['name', 'category', 'quantity', 'is_low', 'is_completed', 
 const QUICK_SHOPPING_COLS = ['space_id', 'list_name', 'title', 'quantity', 'note', 'is_checked'] as const;
 const MEAL_COLS = ['plan_date', 'meal_type', 'title', 'notes', 'space_id', 'is_leftover', 'is_eating_out', 'batch_id'] as const;
 const WISHLIST_COLS = ['title', 'url', 'target_amount', 'current_amount', 'frequency', 'target_date', 'cooling_hours', 'cooling_until', 'is_purchased', 'space_id'] as const;
-const BUDGET_PLAN_COLS = ['space_id', 'title', 'budget_limit'] as const;
+const BUDGET_PLAN_COLS = ['space_id', 'title', 'budget_limit', 'start_date', 'end_date', 'commitment_id'] as const;
 const BUDGET_ITEM_COLS = ['budget_id', 'space_id', 'title', 'unit_cost', 'quantity', 'is_paid'] as const;
 const PROFILE_COLS = ['full_name', 'username', 'avatar_url', 'tagline'] as const;
 const SPACE_COLS = ['name', 'partner_name'] as const;
@@ -1226,7 +1226,7 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
   const addCommitment = (
     commitmentData: Omit<Commitment, 'id' | 'user_id'>,
     force = false
-  ): { success: boolean; conflict?: ConflictAlert; message?: string } => {
+  ): { success: boolean; conflict?: ConflictAlert; message?: string; commitment?: Commitment } => {
     const targetSpaceId = resolveSpaceId(commitmentData.space_id);
     if (!targetSpaceId) {
       return { success: false, message: 'Pick a space first' };
@@ -1265,7 +1265,7 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
         ...pick<Commitment>(newCommitment, COMMITMENT_COLS),
       }));
     }
-    return { success: true };
+    return { success: true, commitment: newCommitment };
   };
 
   const updateCommitment = (id: string, updates: Partial<Commitment>) => {
@@ -1644,12 +1644,28 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     if (!targetSpaceId) return { success: false, message: 'Pick a space first.' };
 
     const safeLimit = Math.max(0, Number(planData.budget_limit) || 0);
+    const cleanStartDate =
+      typeof planData.start_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(planData.start_date.trim())
+        ? planData.start_date.trim()
+        : null;
+    const cleanEndDate =
+      typeof planData.end_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(planData.end_date.trim())
+        ? planData.end_date.trim()
+        : null;
+    const cleanCommitmentId =
+      planData.commitment_id && isValidUUID(planData.commitment_id)
+        ? planData.commitment_id
+        : planData.commitment_id || null;
+
     const newBudget: BudgetPlan = {
       id: generateUUID(),
       space_id: targetSpaceId,
       created_by: authUserId || currentUser.id,
       title: cleanTitle,
       budget_limit: safeLimit,
+      start_date: cleanStartDate,
+      end_date: cleanEndDate,
+      commitment_id: cleanCommitmentId,
       created_at: new Date().toISOString(),
     };
 
@@ -1660,23 +1676,43 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     });
 
     if (cloud && isValidUUID(newBudget.space_id)) {
+      const row = pick<BudgetPlan>(newBudget, BUDGET_PLAN_COLS);
+      if (row.commitment_id && !isValidUUID(String(row.commitment_id))) row.commitment_id = null;
       persist(
         'add budget plan',
         'budget_plans',
         cloud.from('budget_plans').insert({
           id: newBudget.id,
           created_by: authUserId,
-          ...pick<BudgetPlan>(newBudget, BUDGET_PLAN_COLS),
+          ...row,
         })
       );
     }
     return { success: true, budget: newBudget };
   };
 
-  const updateBudgetPlan = (id: string, updates: Partial<Pick<BudgetPlan, 'title' | 'budget_limit'>>) => {
-    const clean: Partial<Pick<BudgetPlan, 'title' | 'budget_limit'>> = {};
+  const updateBudgetPlan = (
+    id: string,
+    updates: Partial<Pick<BudgetPlan, 'title' | 'budget_limit' | 'start_date' | 'end_date' | 'commitment_id'>>
+  ) => {
+    const clean: Partial<Pick<BudgetPlan, 'title' | 'budget_limit' | 'start_date' | 'end_date' | 'commitment_id'>> = {};
     if (updates.title !== undefined) clean.title = updates.title.trim();
     if (updates.budget_limit !== undefined) clean.budget_limit = Math.max(0, Number(updates.budget_limit) || 0);
+    if (updates.start_date !== undefined) {
+      clean.start_date =
+        typeof updates.start_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(updates.start_date.trim())
+          ? updates.start_date.trim()
+          : null;
+    }
+    if (updates.end_date !== undefined) {
+      clean.end_date =
+        typeof updates.end_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(updates.end_date.trim())
+          ? updates.end_date.trim()
+          : null;
+    }
+    if (updates.commitment_id !== undefined) {
+      clean.commitment_id = updates.commitment_id || null;
+    }
 
     setBudgetPlans((prev) => {
       const updated = prev.map((b) => (b.id === id ? { ...b, ...clean } : b));
@@ -1685,10 +1721,14 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     });
 
     if (cloud && isValidUUID(id)) {
+      const row = pick<BudgetPlan>(clean, BUDGET_PLAN_COLS);
+      if ('commitment_id' in row && row.commitment_id && !isValidUUID(String(row.commitment_id))) {
+        row.commitment_id = null;
+      }
       persist(
         'update budget plan',
         'budget_plans',
-        cloud.from('budget_plans').update(pick<BudgetPlan>(clean, BUDGET_PLAN_COLS)).eq('id', id)
+        cloud.from('budget_plans').update(row).eq('id', id)
       );
     }
   };
