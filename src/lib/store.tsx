@@ -9,6 +9,8 @@ import {
   QuickShoppingItem,
   MealPlan,
   WishlistItem,
+  BudgetPlan,
+  BudgetItem,
   Profile,
   ConflictAlert,
   PendingInvite,
@@ -65,6 +67,8 @@ interface SynkContextType {
   quickShoppingItems: QuickShoppingItem[];
   mealPlans: MealPlan[];
   wishlistItems: WishlistItem[];
+  budgetPlans: BudgetPlan[];
+  budgetItems: BudgetItem[];
   spaceMessages: SpaceMessage[];
   sendingMessageIds: string[];
   personalNotes: PersonalNote[];
@@ -104,6 +108,13 @@ interface SynkContextType {
   updateWishlistItem: (id: string, updates: Partial<WishlistItem>) => void;
   deleteWishlistItem: (id: string) => void;
   contributeToWishlist: (id: string, amount: number) => void;
+  addBudgetPlan: (plan: Omit<BudgetPlan, 'id' | 'created_at'>) => { success: boolean; message?: string; budget?: BudgetPlan };
+  updateBudgetPlan: (id: string, updates: Partial<Pick<BudgetPlan, 'title' | 'budget_limit'>>) => void;
+  deleteBudgetPlan: (id: string) => void;
+  addBudgetItem: (item: Omit<BudgetItem, 'id' | 'created_at'>) => Result;
+  updateBudgetItem: (id: string, updates: Partial<Pick<BudgetItem, 'title' | 'unit_cost' | 'quantity' | 'is_paid'>>) => void;
+  toggleBudgetItemPaid: (id: string) => void;
+  deleteBudgetItem: (id: string) => void;
   sendSpaceMessage: (spaceId: string, content: string, commitmentId?: string | null, replyToId?: string | null) => Result;
   sendVoiceMessage: (
     spaceId: string,
@@ -148,6 +159,8 @@ const STORAGE_KEYS = {
   QUICK_SHOPPING: 'synk_quick_shopping_v1',
   MEALS: 'synk_meals_v3',
   WISHLIST: 'synk_wishlist_v3',
+  BUDGET_PLANS: 'synk_budget_plans_v1',
+  BUDGET_ITEMS: 'synk_budget_items_v1',
   MESSAGES: 'synk_messages_v1',
   NOTES: 'synk_notes_v1',
   NOTIFICATIONS: 'synk_notifications_v1',
@@ -169,6 +182,8 @@ const RESTOCK_COLS = ['name', 'category', 'quantity', 'is_low', 'is_completed', 
 const QUICK_SHOPPING_COLS = ['space_id', 'list_name', 'title', 'quantity', 'note', 'is_checked'] as const;
 const MEAL_COLS = ['plan_date', 'meal_type', 'title', 'notes', 'space_id', 'is_leftover', 'is_eating_out', 'batch_id'] as const;
 const WISHLIST_COLS = ['title', 'url', 'target_amount', 'current_amount', 'frequency', 'target_date', 'cooling_hours', 'cooling_until', 'is_purchased', 'space_id'] as const;
+const BUDGET_PLAN_COLS = ['space_id', 'title', 'budget_limit'] as const;
+const BUDGET_ITEM_COLS = ['budget_id', 'space_id', 'title', 'unit_cost', 'quantity', 'is_paid'] as const;
 const PROFILE_COLS = ['full_name', 'username', 'avatar_url', 'tagline'] as const;
 const SPACE_COLS = ['name', 'partner_name'] as const;
 const NOTE_COLS = ['title', 'content', 'is_pinned', 'updated_at'] as const;
@@ -233,6 +248,8 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
   const [quickShoppingItems, setQuickShoppingItems] = useState<QuickShoppingItem[]>([]);
   const [mealPlans, setMealPlans] = useState<MealPlan[]>(INITIAL_MEALS);
   const [wishlistItems, setWishlistItems] = useState<WishlistItem[]>(INITIAL_WISHLIST);
+  const [budgetPlans, setBudgetPlans] = useState<BudgetPlan[]>([]);
+  const [budgetItems, setBudgetItems] = useState<BudgetItem[]>([]);
   const [spaceMessages, setSpaceMessages] = useState<SpaceMessage[]>([]);
   const [sendingMessageIds, setSendingMessageIds] = useState<string[]>([]);
   const [personalNotes, setPersonalNotes] = useState<PersonalNote[]>([]);
@@ -388,6 +405,8 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     setQuickShoppingItems([]);
     setMealPlans([]);
     setWishlistItems([]);
+    setBudgetPlans([]);
+    setBudgetItems([]);
     setSpaceMessages([]);
     setSendingMessageIds([]);
     setPersonalNotes([]);
@@ -420,6 +439,8 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     const qs = readCache<QuickShoppingItem[]>(STORAGE_KEYS.QUICK_SHOPPING, uid);
     const ml = readCache<MealPlan[]>(STORAGE_KEYS.MEALS, uid);
     const wl = readCache<WishlistItem[]>(STORAGE_KEYS.WISHLIST, uid);
+    const bp = readCache<BudgetPlan[]>(STORAGE_KEYS.BUDGET_PLANS, uid);
+    const bi = readCache<BudgetItem[]>(STORAGE_KEYS.BUDGET_ITEMS, uid);
     const msg = readCache<SpaceMessage[]>(STORAGE_KEYS.MESSAGES, uid);
     const nt = readCache<PersonalNote[]>(STORAGE_KEYS.NOTES, uid);
     const nf = readCache<AppNotification[]>(STORAGE_KEYS.NOTIFICATIONS, uid);
@@ -432,6 +453,8 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     if (qs) setQuickShoppingItems(qs);
     if (ml) setMealPlans(ml);
     if (wl) setWishlistItems(wl);
+    if (bp) setBudgetPlans(bp);
+    if (bi) setBudgetItems(bi);
     if (msg) {
       setSpaceMessages(msg);
       msg.forEach((m) => seenMessageIdsRef.current.add(m.id));
@@ -468,6 +491,8 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     | 'quick_shopping_items'
     | 'meal_plans'
     | 'wishlist_items'
+    | 'budget_plans'
+    | 'budget_items'
     | 'space_messages'
     | 'personal_notes'
     | 'notifications';
@@ -481,6 +506,8 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
       quick_shopping_items: ['created_at', false],
       meal_plans: ['plan_date', true],
       wishlist_items: ['created_at', false],
+      budget_plans: ['created_at', false],
+      budget_items: ['created_at', true],
       space_messages: ['created_at', true],
       personal_notes: ['updated_at', false],
       notifications: ['created_at', false],
@@ -494,7 +521,9 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
         (table === 'space_messages' ||
           table === 'personal_notes' ||
           table === 'notifications' ||
-          table === 'quick_shopping_items') &&
+          table === 'quick_shopping_items' ||
+          table === 'budget_plans' ||
+          table === 'budget_items') &&
         (error.code === '42P01' || error.message.includes('schema cache') || error.message.includes('does not exist'))
       ) {
         return;
@@ -507,6 +536,20 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     if (table === 'quick_shopping_items') { setQuickShoppingItems(rows as QuickShoppingItem[]); saveState(STORAGE_KEYS.QUICK_SHOPPING, rows); }
     if (table === 'meal_plans') { setMealPlans(rows as MealPlan[]); saveState(STORAGE_KEYS.MEALS, rows); }
     if (table === 'wishlist_items') { setWishlistItems(rows as WishlistItem[]); saveState(STORAGE_KEYS.WISHLIST, rows); }
+    if (table === 'budget_plans') {
+      const normalized = (rows as BudgetPlan[]).map((b) => ({ ...b, budget_limit: Number(b.budget_limit) || 0 }));
+      setBudgetPlans(normalized);
+      saveState(STORAGE_KEYS.BUDGET_PLANS, normalized);
+    }
+    if (table === 'budget_items') {
+      const normalized = (rows as BudgetItem[]).map((i) => ({
+        ...i,
+        unit_cost: Number(i.unit_cost) || 0,
+        quantity: Number(i.quantity) || 1,
+      }));
+      setBudgetItems(normalized);
+      saveState(STORAGE_KEYS.BUDGET_ITEMS, normalized);
+    }
     if (table === 'space_messages') {
       const incomingRows = rows as SpaceMessage[];
       if (messagesHydratedRef.current) {
@@ -649,6 +692,8 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
       loadTable('quick_shopping_items'),
       loadTable('meal_plans'),
       loadTable('wishlist_items'),
+      loadTable('budget_plans'),
+      loadTable('budget_items'),
       loadTable('space_messages'),
       loadTable('personal_notes'),
       loadTable('notifications'),
@@ -728,6 +773,8 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'quick_shopping_items' }, () => void loadTable('quick_shopping_items'))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'meal_plans' }, () => void loadTable('meal_plans'))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'wishlist_items' }, () => void loadTable('wishlist_items'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'budget_plans' }, () => void loadTable('budget_plans'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'budget_items' }, () => void loadTable('budget_items'))
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'space_messages' }, (payload) => {
         const incoming = payload.new as SpaceMessage | undefined;
         if (incoming?.id) {
@@ -1529,6 +1576,168 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
   };
 
   // ------------------------------------------------------------------
+  // Budget Planner (with automatic live cost calculation)
+  // ------------------------------------------------------------------
+  const addBudgetPlan = (planData: Omit<BudgetPlan, 'id' | 'created_at'>): { success: boolean; message?: string; budget?: BudgetPlan } => {
+    const cleanTitle = planData.title.trim();
+    if (!cleanTitle) return { success: false, message: 'Enter a budget name first.' };
+
+    const targetSpaceId =
+      resolveSpaceId(planData.space_id) ||
+      spaces.find((s) => s.space_type === 'personal')?.id ||
+      spaces[0]?.id ||
+      null;
+    if (!targetSpaceId) return { success: false, message: 'Pick a space first.' };
+
+    const safeLimit = Math.max(0, Number(planData.budget_limit) || 0);
+    const newBudget: BudgetPlan = {
+      id: generateUUID(),
+      space_id: targetSpaceId,
+      created_by: authUserId || currentUser.id,
+      title: cleanTitle,
+      budget_limit: safeLimit,
+      created_at: new Date().toISOString(),
+    };
+
+    setBudgetPlans((prev) => {
+      const updated = [newBudget, ...prev];
+      saveState(STORAGE_KEYS.BUDGET_PLANS, updated);
+      return updated;
+    });
+
+    if (cloud && isValidUUID(newBudget.space_id)) {
+      persist(
+        'add budget plan',
+        'budget_plans',
+        cloud.from('budget_plans').insert({
+          id: newBudget.id,
+          created_by: authUserId,
+          ...pick<BudgetPlan>(newBudget, BUDGET_PLAN_COLS),
+        })
+      );
+    }
+    return { success: true, budget: newBudget };
+  };
+
+  const updateBudgetPlan = (id: string, updates: Partial<Pick<BudgetPlan, 'title' | 'budget_limit'>>) => {
+    const clean: Partial<Pick<BudgetPlan, 'title' | 'budget_limit'>> = {};
+    if (updates.title !== undefined) clean.title = updates.title.trim();
+    if (updates.budget_limit !== undefined) clean.budget_limit = Math.max(0, Number(updates.budget_limit) || 0);
+
+    setBudgetPlans((prev) => {
+      const updated = prev.map((b) => (b.id === id ? { ...b, ...clean } : b));
+      saveState(STORAGE_KEYS.BUDGET_PLANS, updated);
+      return updated;
+    });
+
+    if (cloud && isValidUUID(id)) {
+      persist(
+        'update budget plan',
+        'budget_plans',
+        cloud.from('budget_plans').update(pick<BudgetPlan>(clean, BUDGET_PLAN_COLS)).eq('id', id)
+      );
+    }
+  };
+
+  const deleteBudgetPlan = (id: string) => {
+    setBudgetPlans((prev) => {
+      const updated = prev.filter((b) => b.id !== id);
+      saveState(STORAGE_KEYS.BUDGET_PLANS, updated);
+      return updated;
+    });
+    setBudgetItems((prev) => {
+      const updated = prev.filter((i) => i.budget_id !== id);
+      saveState(STORAGE_KEYS.BUDGET_ITEMS, updated);
+      return updated;
+    });
+    if (cloud && isValidUUID(id)) {
+      persist('delete budget plan', 'budget_plans', cloud.from('budget_plans').delete().eq('id', id));
+    }
+  };
+
+  const addBudgetItem = (itemData: Omit<BudgetItem, 'id' | 'created_at'>): Result => {
+    const cleanTitle = itemData.title.trim();
+    if (!cleanTitle) return { success: false, message: 'Enter an item name first.' };
+    const safeCost = Math.max(0, Number(itemData.unit_cost) || 0);
+    const safeQty = Math.max(0.01, Number(itemData.quantity) || 1);
+
+    const parentBudget = budgetPlans.find((b) => b.id === itemData.budget_id);
+    const targetSpaceId = parentBudget?.space_id || resolveSpaceId(itemData.space_id);
+    if (!targetSpaceId) return { success: false, message: 'Pick a budget first.' };
+
+    const newItem: BudgetItem = {
+      id: generateUUID(),
+      budget_id: itemData.budget_id,
+      space_id: targetSpaceId,
+      title: cleanTitle,
+      unit_cost: safeCost,
+      quantity: safeQty,
+      is_paid: Boolean(itemData.is_paid),
+      created_at: new Date().toISOString(),
+    };
+
+    setBudgetItems((prev) => {
+      const updated = [...prev, newItem];
+      saveState(STORAGE_KEYS.BUDGET_ITEMS, updated);
+      return updated;
+    });
+
+    if (cloud && isValidUUID(newItem.space_id) && isValidUUID(newItem.budget_id)) {
+      persist(
+        'add budget item',
+        'budget_items',
+        cloud.from('budget_items').insert({
+          id: newItem.id,
+          ...pick<BudgetItem>(newItem, BUDGET_ITEM_COLS),
+        })
+      );
+    }
+    return { success: true };
+  };
+
+  const updateBudgetItem = (
+    id: string,
+    updates: Partial<Pick<BudgetItem, 'title' | 'unit_cost' | 'quantity' | 'is_paid'>>
+  ) => {
+    const clean: Partial<Pick<BudgetItem, 'title' | 'unit_cost' | 'quantity' | 'is_paid'>> = {};
+    if (updates.title !== undefined) clean.title = updates.title.trim();
+    if (updates.unit_cost !== undefined) clean.unit_cost = Math.max(0, Number(updates.unit_cost) || 0);
+    if (updates.quantity !== undefined) clean.quantity = Math.max(0.01, Number(updates.quantity) || 1);
+    if (updates.is_paid !== undefined) clean.is_paid = Boolean(updates.is_paid);
+
+    setBudgetItems((prev) => {
+      const updated = prev.map((item) => (item.id === id ? { ...item, ...clean } : item));
+      saveState(STORAGE_KEYS.BUDGET_ITEMS, updated);
+      return updated;
+    });
+
+    if (cloud && isValidUUID(id)) {
+      persist(
+        'update budget item',
+        'budget_items',
+        cloud.from('budget_items').update(pick<BudgetItem>(clean, BUDGET_ITEM_COLS)).eq('id', id)
+      );
+    }
+  };
+
+  const toggleBudgetItemPaid = (id: string) => {
+    const target = budgetItems.find((i) => i.id === id);
+    if (!target) return;
+    updateBudgetItem(id, { is_paid: !target.is_paid });
+  };
+
+  const deleteBudgetItem = (id: string) => {
+    setBudgetItems((prev) => {
+      const updated = prev.filter((i) => i.id !== id);
+      saveState(STORAGE_KEYS.BUDGET_ITEMS, updated);
+      return updated;
+    });
+    if (cloud && isValidUUID(id)) {
+      persist('delete budget item', 'budget_items', cloud.from('budget_items').delete().eq('id', id));
+    }
+  };
+
+  // ------------------------------------------------------------------
   // Private Space Messages (couple & friend spaces only)
   // ------------------------------------------------------------------
   const sendSpaceMessage = (
@@ -2127,6 +2336,8 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
         quickShoppingItems,
         mealPlans,
         wishlistItems,
+        budgetPlans,
+        budgetItems,
         spaceMessages,
         sendingMessageIds,
         personalNotes,
@@ -2163,6 +2374,13 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
         updateWishlistItem,
         deleteWishlistItem,
         contributeToWishlist,
+        addBudgetPlan,
+        updateBudgetPlan,
+        deleteBudgetPlan,
+        addBudgetItem,
+        updateBudgetItem,
+        toggleBudgetItemPaid,
+        deleteBudgetItem,
         sendSpaceMessage,
         sendVoiceMessage,
         getVoiceNoteUrl,

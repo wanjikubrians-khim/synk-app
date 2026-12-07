@@ -114,6 +114,26 @@ export interface WishlistItem {
   is_purchased: boolean;
 }
 
+export interface BudgetPlan {
+  id: string;
+  space_id: string;
+  created_by?: string | null;
+  title: string;
+  budget_limit: number;
+  created_at?: string;
+}
+
+export interface BudgetItem {
+  id: string;
+  budget_id: string;
+  space_id: string;
+  title: string;
+  unit_cost: number;
+  quantity: number;
+  is_paid: boolean;
+  created_at?: string;
+}
+
 export interface ConflictAlert {
   hasConflict: boolean;
   conflictingCommitment?: Commitment;
