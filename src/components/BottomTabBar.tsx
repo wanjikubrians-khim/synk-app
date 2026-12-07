@@ -10,6 +10,7 @@ interface BottomTabBarProps {
   onTabChange: (tab: MobileTab) => void;
   restockBadgeCount?: number;
   chatBadgeCount?: number;
+  hidden?: boolean;
 }
 
 export function BottomTabBar({
@@ -17,7 +18,10 @@ export function BottomTabBar({
   onTabChange,
   restockBadgeCount = 0,
   chatBadgeCount = 0,
+  hidden = false,
 }: BottomTabBarProps) {
+  if (hidden) return null;
+
   const tabs: { key: MobileTab; label: string; icon: React.ElementType; badge?: number }[] = [
     { key: 'dates', label: 'Dates', icon: Calendar },
     { key: 'restock', label: 'Restock', icon: ShoppingBag, badge: restockBadgeCount },
