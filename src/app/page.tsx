@@ -46,6 +46,8 @@ export default function Home() {
   const [focusedCommitmentId, setFocusedCommitmentId] = useState<string | null>(null);
   const [focusedBudgetId, setFocusedBudgetId] = useState<string | null>(null);
   const [chatTaggedCommitmentId, setChatTaggedCommitmentId] = useState<string | null>(null);
+  const [pendingChatSpaceId, setPendingChatSpaceId] = useState<string | null>(null);
+  const [isChatThreadOpen, setIsChatThreadOpen] = useState(false);
   const [managingSpaceId, setManagingSpaceId] = useState<string | null>(null);
   const [isTyping, setIsTyping] = useState(false);
   const [chatViewportHeight, setChatViewportHeight] = useState<number | null>(null);
@@ -94,9 +96,11 @@ export default function Home() {
     };
   }, []);
 
-  // Prevent outer document scroll when Chat view is open so header and composer stay pinned
+  const isFullScreenChat = activeTab === 'chat' && isChatThreadOpen;
+
+  // Prevent outer document scroll when a full-screen chat thread is open so header and composer stay pinned
   useEffect(() => {
-    if (activeTab !== 'chat') return;
+    if (!isFullScreenChat) return;
     const prevHtmlOverflow = document.documentElement.style.overflow;
     const prevBodyOverflow = document.body.style.overflow;
     document.documentElement.style.overflow = 'hidden';
@@ -106,7 +110,7 @@ export default function Home() {
       document.documentElement.style.overflow = prevHtmlOverflow;
       document.body.style.overflow = prevBodyOverflow;
     };
-  }, [activeTab]);
+  }, [isFullScreenChat]);
 
   // Loading / hydration screen
   if (!isAuthReady) {
@@ -132,6 +136,14 @@ export default function Home() {
   const lowStockCount = restockItems.filter((i) => i.is_low && !i.is_completed).length;
 
   const handleNotificationNavigate = (tab: MobileTab, spaceId?: string) => {
+    if (tab === 'chat') {
+      // Open the chat thread directly without changing the app's global active space
+      if (spaceId && spaces.some((s) => s.id === spaceId)) {
+        setPendingChatSpaceId(spaceId);
+      }
+      setActiveTab('chat');
+      return;
+    }
     if (spaceId && spaces.some((s) => s.id === spaceId)) {
       setActiveSpaceId(spaceId);
     }
@@ -147,8 +159,9 @@ export default function Home() {
   };
 
   const handleDiscussCommitmentInChat = (commitment: Commitment) => {
+    // Open that space's chat thread directly without changing global activeSpaceId
     if (spaces.some((s) => s.id === commitment.space_id)) {
-      setActiveSpaceId(commitment.space_id);
+      setPendingChatSpaceId(commitment.space_id);
     }
     setChatTaggedCommitmentId(commitment.id);
     setActiveTab('chat');
@@ -175,13 +188,11 @@ export default function Home() {
     }
   };
 
-  const isChatView = activeTab === 'chat';
-
   return (
     <div
-      style={isChatView && chatViewportHeight ? { height: `${chatViewportHeight}px` } : undefined}
+      style={isFullScreenChat && chatViewportHeight ? { height: `${chatViewportHeight}px` } : undefined}
       className={`${
-        isChatView ? 'fixed inset-0 h-[100dvh] overflow-hidden' : 'min-h-screen'
+        isFullScreenChat ? 'fixed inset-0 h-[100dvh] overflow-hidden' : 'min-h-screen'
       } bg-[#F4F6F8] text-[#111315] flex flex-col font-sans selection:bg-[#00BA88]/20`}
     >
       {/* Floating Incoming Message / App Notification Popup Banner */}
@@ -225,12 +236,13 @@ export default function Home() {
         </div>
       )}
 
-      {/* Top Header */}
+      {/* Top Header (kept mounted so Space Manager modal works inside open chats) */}
       <TopBar
         activeTab={activeTab}
         onOpenNotifications={() => setActiveTab('notifications')}
         externalManageSpaceId={managingSpaceId}
         onCloseExternalManageSpace={() => setManagingSpaceId(null)}
+        hideBar={isFullScreenChat}
       />
 
       {lastSyncError && (
@@ -254,10 +266,8 @@ export default function Home() {
       {/* Main Single-Tab Viewport */}
       <main
         className={
-          isChatView
-            ? `flex-1 min-h-0 max-w-md w-full mx-auto px-4 pt-1 flex flex-col overflow-hidden ${
-                isTyping ? 'pb-2' : 'pb-[84px]'
-              }`
+          isFullScreenChat
+            ? 'flex-1 min-h-0 max-w-md w-full mx-auto sm:px-4 sm:py-3 flex flex-col overflow-hidden'
             : `flex-1 max-w-md w-full mx-auto px-5 pt-2 ${isTyping ? 'pb-6' : 'pb-28'}`
         }
       >
@@ -280,10 +290,13 @@ export default function Home() {
         )}
         {activeTab === 'chat' && (
           <MessagesModule
+            initialChatSpaceId={pendingChatSpaceId}
+            onClearInitialChatSpace={() => setPendingChatSpaceId(null)}
             initialTaggedCommitmentId={chatTaggedCommitmentId}
             onClearInitialTagged={() => setChatTaggedCommitmentId(null)}
             onOpenCommitment={handleOpenCommitmentFromChat}
             onManageSpace={(spaceId) => setManagingSpaceId(spaceId)}
+            onThreadOpenChange={setIsChatThreadOpen}
           />
         )}
         {activeTab === 'notes' && <NotepadModule />}
@@ -292,13 +305,13 @@ export default function Home() {
         )}
       </main>
 
-      {/* Floating Dark Island Dock Navigation (hidden while typing) */}
+      {/* Floating Dark Island Dock Navigation (hidden while typing or inside an open chat conversation) */}
       <BottomTabBar
         activeTab={activeTab}
         onTabChange={setActiveTab}
         restockBadgeCount={lowStockCount}
         chatBadgeCount={unreadMessageCount}
-        hidden={isTyping}
+        hidden={isTyping || isFullScreenChat}
       />
     </div>
   );
