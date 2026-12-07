@@ -100,7 +100,7 @@ interface SynkContextType {
   toggleQuickShoppingItem: (id: string) => void;
   updateQuickShoppingItem: (id: string, updates: Partial<QuickShoppingItem>) => void;
   deleteQuickShoppingItem: (id: string) => void;
-  clearCheckedQuickItems: (spaceId?: string, listName?: string) => void;
+  clearCheckedQuickItems: (spaceId?: string, listName?: string, listDate?: string) => void;
   addMealPlan: (meal: Omit<MealPlan, 'id'>) => Result;
   addMealPlans: (meals: Omit<MealPlan, 'id'>[]) => Result;
   updateMealPlan: (id: string, updates: Partial<MealPlan>) => void;
@@ -180,7 +180,7 @@ const LEGACY_KEYS = [
 // Columns the client is allowed to write, per table (prevents sending UI-only fields or ids)
 const COMMITMENT_COLS = ['title', 'notes', 'location', 'start_time', 'end_time', 'status', 'visibility', 'category', 'space_id', 'reminder', 'partner_approved'] as const;
 const RESTOCK_COLS = ['name', 'category', 'quantity', 'is_low', 'is_completed', 'space_id'] as const;
-const QUICK_SHOPPING_COLS = ['space_id', 'list_name', 'title', 'quantity', 'note', 'is_checked'] as const;
+const QUICK_SHOPPING_COLS = ['space_id', 'list_name', 'list_date', 'title', 'quantity', 'note', 'is_checked'] as const;
 const MEAL_COLS = ['plan_date', 'meal_type', 'title', 'notes', 'space_id', 'is_leftover', 'is_eating_out', 'batch_id'] as const;
 const WISHLIST_COLS = ['title', 'url', 'target_amount', 'current_amount', 'frequency', 'target_date', 'cooling_hours', 'cooling_until', 'is_purchased', 'space_id'] as const;
 const BUDGET_PLAN_COLS = ['space_id', 'title', 'budget_limit', 'start_date', 'end_date', 'commitment_id'] as const;
@@ -1345,10 +1345,19 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
   // ------------------------------------------------------------------
   // Quick Shopping Lists (Supermarket / Town Run / Gift Errands)
   // ------------------------------------------------------------------
+  const getTodayDateIso = () => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+
   const addQuickShoppingItem = (itemData: Omit<QuickShoppingItem, 'id' | 'created_at'>): Result => {
     const cleanTitle = itemData.title.trim();
     if (!cleanTitle) return { success: false, message: 'Enter an item name first.' };
     const cleanListName = itemData.list_name.trim() || 'Supermarket';
+    const cleanListDate =
+      itemData.list_date && /^\d{4}-\d{2}-\d{2}$/.test(itemData.list_date)
+        ? itemData.list_date
+        : getTodayDateIso();
 
     const targetSpaceId =
       resolveSpaceId(itemData.space_id) ||
@@ -1364,6 +1373,7 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
       space_id: targetSpaceId,
       added_by: authUserId || currentUser.id,
       list_name: cleanListName,
+      list_date: cleanListDate,
       title: cleanTitle,
       quantity: itemData.quantity?.trim() || null,
       note: itemData.note?.trim() || null,
@@ -1394,11 +1404,16 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
   const addQuickShoppingItems = (itemsData: Omit<QuickShoppingItem, 'id' | 'created_at'>[]): Result => {
     const newItems: QuickShoppingItem[] = [];
     const baseTime = Date.now();
+    const todayIso = getTodayDateIso();
     for (let idx = 0; idx < itemsData.length; idx++) {
       const itemData = itemsData[idx];
       const cleanTitle = itemData.title.trim();
       if (!cleanTitle) continue;
       const cleanListName = itemData.list_name.trim() || 'Supermarket';
+      const cleanListDate =
+        itemData.list_date && /^\d{4}-\d{2}-\d{2}$/.test(itemData.list_date)
+          ? itemData.list_date
+          : todayIso;
       const targetSpaceId =
         resolveSpaceId(itemData.space_id) ||
         spaces.find((s) => s.space_type === 'personal')?.id ||
@@ -1412,6 +1427,7 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
         space_id: targetSpaceId,
         added_by: authUserId || currentUser.id,
         list_name: cleanListName,
+        list_date: cleanListDate,
         title: cleanTitle.slice(0, 160),
         quantity: itemData.quantity?.trim() || null,
         note: itemData.note?.trim() || null,
@@ -1492,12 +1508,16 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const clearCheckedQuickItems = (spaceId?: string, listName?: string) => {
+  const clearCheckedQuickItems = (spaceId?: string, listName?: string, listDate?: string) => {
     const idsToDelete = quickShoppingItems
       .filter((i) => {
         if (!i.is_checked) return false;
         if (spaceId && spaceId !== 'all' && i.space_id !== spaceId) return false;
         if (listName && listName !== 'All' && i.list_name !== listName) return false;
+        if (listDate && listDate !== 'all') {
+          const itemDate = i.list_date || (i.created_at ? i.created_at.slice(0, 10) : '');
+          if (itemDate !== listDate) return false;
+        }
         return true;
       })
       .map((i) => i.id);

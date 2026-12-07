@@ -78,6 +78,7 @@ export interface QuickShoppingItem {
   space_id: string;
   added_by?: string | null;
   list_name: string;
+  list_date?: string; // YYYY-MM-DD
   title: string;
   quantity?: string | null;
   note?: string | null;

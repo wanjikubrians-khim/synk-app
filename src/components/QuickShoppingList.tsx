@@ -3,6 +3,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { useSynk } from '@/lib/store';
 import {
+  Calendar,
   Check,
   ImageDown,
   ListPlus,
@@ -15,6 +16,36 @@ import { createWhatsAppShareUrl } from '@/lib/whatsapp';
 import { WhatsAppIcon } from './icons/WhatsAppIcon';
 
 const DEFAULT_LISTS = ['Supermarket', 'Town Run', 'Gifts'];
+
+function getLocalIso(offsetDays = 0): string {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function parseLocalDate(iso: string): Date {
+  const [y, m, d] = iso.split('-').map((n) => parseInt(n, 10));
+  if (!y || !m || !d) return new Date();
+  return new Date(y, m - 1, d);
+}
+
+function formatDateChipLabel(iso: string, todayIso: string, tomorrowIso: string, yesterdayIso: string): string {
+  if (iso === todayIso) return 'Today';
+  if (iso === tomorrowIso) return 'Tomorrow';
+  if (iso === yesterdayIso) return 'Yesterday';
+  return parseLocalDate(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
+
+function formatFullDateLabel(iso: string): string {
+  return parseLocalDate(iso).toLocaleDateString('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+  });
+}
 
 function parseLinesIntoTitles(raw: string): string[] {
   return raw
@@ -41,10 +72,16 @@ export function QuickShoppingList() {
     clearCheckedQuickItems,
   } = useSynk();
 
+  const todayIso = getLocalIso(0);
+  const tomorrowIso = getLocalIso(1);
+  const yesterdayIso = getLocalIso(-1);
+
   const [selectedList, setSelectedList] = useState<string>('Supermarket');
+  const [selectedDate, setSelectedDate] = useState<string>(todayIso);
   const [customLists, setCustomLists] = useState<string[]>([]);
   const [showNewListInput, setShowNewListInput] = useState(false);
   const [newListName, setNewListName] = useState('');
+  const [newListDate, setNewListDate] = useState<string>(todayIso);
 
   // Continuous checklist line state
   const [draftLine, setDraftLine] = useState('');
@@ -61,6 +98,9 @@ export function QuickShoppingList() {
     setStatusToast(msg);
     setTimeout(() => setStatusToast(null), 2400);
   };
+
+  const getItemDate = (item: { list_date?: string; created_at?: string }) =>
+    item.list_date || (item.created_at ? item.created_at.slice(0, 10) : todayIso);
 
   const spaceItems = useMemo(
     () =>
@@ -80,22 +120,38 @@ export function QuickShoppingList() {
     return Array.from(set);
   }, [customLists, spaceItems]);
 
+  // Available dates for quick switching: Today, Tomorrow, selectedDate, plus any dates with saved items in the active run
+  const quickDates = useMemo(() => {
+    const set = new Set<string>([todayIso, tomorrowIso, selectedDate]);
+    spaceItems.forEach((item) => {
+      if (selectedList === 'All' || item.list_name === selectedList) {
+        const d = getItemDate(item);
+        if (d) set.add(d);
+      }
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [spaceItems, selectedList, selectedDate, todayIso, tomorrowIso]);
+
   const filteredItems = useMemo(() => {
-    const list =
-      selectedList === 'All'
-        ? spaceItems
-        : spaceItems.filter((item) => item.list_name === selectedList);
-    // Keep checklist in natural writing order (oldest first, newest at bottom right above the blank checkbox line)
+    const list = spaceItems.filter((item) => {
+      const listMatch = selectedList === 'All' || item.list_name === selectedList;
+      const dateMatch = getItemDate(item) === selectedDate;
+      return listMatch && dateMatch;
+    });
     return [...list].sort(
       (a, b) =>
         new Date(a.created_at || 0).getTime() - new Date(b.created_at || 0).getTime()
     );
-  }, [spaceItems, selectedList]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [spaceItems, selectedList, selectedDate]);
 
   const pendingItems = filteredItems.filter((i) => !i.is_checked);
   const checkedItems = filteredItems.filter((i) => i.is_checked);
 
   const targetListForNewItem = selectedList === 'All' ? 'Supermarket' : selectedList;
+  const activeDateFullLabel = formatFullDateLabel(selectedDate);
+  const activeDateChipLabel = formatDateChipLabel(selectedDate, todayIso, tomorrowIso, yesterdayIso);
 
   const getEffectiveSpaceId = () =>
     activeSpaceId !== 'all'
@@ -110,6 +166,7 @@ export function QuickShoppingList() {
       setCustomLists((prev) => [...prev, clean]);
     }
     setSelectedList(clean);
+    setSelectedDate(newListDate || todayIso);
     setNewListName('');
     setShowNewListInput(false);
     setTimeout(() => newLineInputRef.current?.focus(), 40);
@@ -127,6 +184,7 @@ export function QuickShoppingList() {
             lines.map((t) => ({
               space_id: effectiveSpaceId,
               list_name: targetListForNewItem,
+              list_date: selectedDate,
               title: t,
               quantity: null,
               note: null,
@@ -136,6 +194,7 @@ export function QuickShoppingList() {
         : addQuickShoppingItem({
             space_id: effectiveSpaceId,
             list_name: targetListForNewItem,
+            list_date: selectedDate,
             title: lines[0],
             quantity: null,
             note: null,
@@ -169,6 +228,7 @@ export function QuickShoppingList() {
         lines.map((t) => ({
           space_id: effectiveSpaceId,
           list_name: targetListForNewItem,
+          list_date: selectedDate,
           title: t,
           quantity: null,
           note: null,
@@ -192,6 +252,7 @@ export function QuickShoppingList() {
       lines.map((t) => ({
         space_id: effectiveSpaceId,
         list_name: targetListForNewItem,
+        list_date: selectedDate,
         title: t,
         quantity: null,
         note: null,
@@ -225,11 +286,11 @@ export function QuickShoppingList() {
     }
   };
 
-  // Share as WhatsApp Text (send to yourself or anyone)
+  // Share as WhatsApp Text (includes exact list date)
   const handleShareWhatsAppText = () => {
     if (filteredItems.length === 0) return;
-    const heading =
-      selectedList === 'All' ? '*QUICK SHOPPING LIST*' : `*${selectedList.toUpperCase()} LIST*`;
+    const listTitle = selectedList === 'All' ? 'QUICK SHOPPING LIST' : `${selectedList.toUpperCase()} LIST`;
+    const heading = `*${listTitle} (${activeDateFullLabel})*`;
     const lines = [heading, ''];
     if (pendingItems.length > 0) {
       pendingItems.forEach((item) => {
@@ -250,7 +311,7 @@ export function QuickShoppingList() {
     window.open(createWhatsAppShareUrl(lines.join('\n')), '_blank');
   };
 
-  // Generate crisp 2x PNG Checklist Card Image
+  // Generate crisp 2x PNG Checklist Card Image (includes exact list date)
   const generateQuickListImage = async (): Promise<Blob | null> => {
     return new Promise((resolve) => {
       const scale = 2;
@@ -273,19 +334,11 @@ export function QuickShoppingList() {
         return;
       }
 
-      // Soft background
       ctx.fillStyle = '#FFFFFF';
       ctx.fillRect(0, 0, width, height);
 
-      // Top accent strip
       ctx.fillStyle = '#181A1D';
       ctx.fillRect(0, 0, width, 10 * scale);
-
-      const dateLabel = new Date().toLocaleDateString('en-US', {
-        weekday: 'short',
-        month: 'short',
-        day: 'numeric',
-      });
 
       // Title
       ctx.textAlign = 'left';
@@ -293,11 +346,11 @@ export function QuickShoppingList() {
       ctx.font = `800 ${22 * scale}px -apple-system, BlinkMacSystemFont, "Inter", sans-serif`;
       ctx.fillText(selectedList === 'All' ? 'Quick Shopping List' : selectedList, paddingX, 58 * scale);
 
-      // Subtitle
+      // Subtitle with exact list date
       ctx.fillStyle = '#7E8695';
       ctx.font = `600 ${12 * scale}px -apple-system, BlinkMacSystemFont, "Inter", sans-serif`;
       ctx.fillText(
-        `${dateLabel}  •  ${pendingItems.length} left  •  ${checkedItems.length} done`,
+        `${activeDateFullLabel}  •  ${pendingItems.length} left  •  ${checkedItems.length} done`,
         paddingX,
         82 * scale
       );
@@ -322,7 +375,6 @@ export function QuickShoppingList() {
           ctx.roundRect(paddingX, boxY, boxSize, boxSize, 4 * scale);
           ctx.fill();
 
-          // Checkmark stroke
           ctx.strokeStyle = '#FFFFFF';
           ctx.lineWidth = 2.2 * scale;
           ctx.lineCap = 'round';
@@ -362,7 +414,6 @@ export function QuickShoppingList() {
         y += rowHeight;
       });
 
-      // Subtle footer
       ctx.strokeStyle = '#F4F6F8';
       ctx.lineWidth = 1.5 * scale;
       ctx.beginPath();
@@ -389,18 +440,17 @@ export function QuickShoppingList() {
     try {
       const blob = await generateQuickListImage();
       if (!blob) return;
-      const slug = (selectedList || 'quick-list').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+      const slug = `${selectedList || 'quick-list'}-${selectedDate}`.toLowerCase().replace(/[^a-z0-9]+/g, '-');
       const file = new File([blob], `synk-${slug}.png`, { type: 'image/png' });
 
       if (typeof navigator !== 'undefined' && navigator.canShare && navigator.canShare({ files: [file] })) {
         try {
           await navigator.share({
             files: [file],
-            title: `${selectedList} List`,
+            title: `${selectedList} (${activeDateFullLabel})`,
           });
           return;
         } catch (err) {
-          // If user cancelled the share sheet, stop without forcing a download
           if (err instanceof Error && err.name === 'AbortError') return;
         }
       }
@@ -420,11 +470,13 @@ export function QuickShoppingList() {
   };
 
   return (
-    <div className="space-y-3.5">
+    <div className="space-y-3">
       {/* Run / Errand List Filter Pills */}
       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
         {availableLists.map((listName) => {
-          const count = spaceItems.filter((i) => i.list_name === listName && !i.is_checked).length;
+          const count = spaceItems.filter(
+            (i) => i.list_name === listName && getItemDate(i) === selectedDate && !i.is_checked
+          ).length;
           return (
             <button
               key={listName}
@@ -466,7 +518,10 @@ export function QuickShoppingList() {
 
         <button
           type="button"
-          onClick={() => setShowNewListInput((prev) => !prev)}
+          onClick={() => {
+            setNewListDate(selectedDate);
+            setShowNewListInput((prev) => !prev);
+          }}
           className="px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap shrink-0 bg-[#E6F8F3] text-[#00BA88] hover:bg-[#d6f6e1] flex items-center gap-1 active:scale-95 transition-all"
         >
           <Plus className="w-3 h-3 stroke-[3]" />
@@ -474,40 +529,99 @@ export function QuickShoppingList() {
         </button>
       </div>
 
-      {/* Inline Custom Run Name Creator */}
+      {/* Date Switcher Strip (Separate today's Supermarket list from tomorrow's or any date) */}
+      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+        {quickDates.map((dateIso) => {
+          const isSelected = dateIso === selectedDate;
+          const datePendingCount = spaceItems.filter(
+            (i) =>
+              getItemDate(i) === dateIso &&
+              (selectedList === 'All' || i.list_name === selectedList) &&
+              !i.is_checked
+          ).length;
+
+          return (
+            <button
+              key={dateIso}
+              type="button"
+              onClick={() => setSelectedDate(dateIso)}
+              className={`px-2.5 py-1 rounded-full text-[11px] font-bold whitespace-nowrap shrink-0 flex items-center gap-1 transition-all ${
+                isSelected
+                  ? 'bg-[#E6F8F3] text-[#00BA88] border border-[#00BA88]/30'
+                  : 'bg-white text-[#7E8695] border border-black/[0.04] hover:text-[#111315]'
+              }`}
+            >
+              <Calendar className="w-3 h-3 shrink-0" />
+              <span>{formatDateChipLabel(dateIso, todayIso, tomorrowIso, yesterdayIso)}</span>
+              {datePendingCount > 0 && (
+                <span className="text-[10px] font-extrabold opacity-80">({datePendingCount})</span>
+              )}
+            </button>
+          );
+        })}
+
+        <label
+          className="relative px-2.5 py-1 rounded-full text-[11px] font-bold whitespace-nowrap shrink-0 bg-white text-[#555A64] border border-black/[0.05] hover:border-black/[0.12] flex items-center gap-1 cursor-pointer"
+          title="Pick any date"
+        >
+          <Calendar className="w-3 h-3 text-[#00BA88]" />
+          <span>Pick Date</span>
+          <input
+            type="date"
+            value={selectedDate}
+            onChange={(e) => {
+              if (e.target.value) setSelectedDate(e.target.value);
+            }}
+            className="absolute inset-0 opacity-0 cursor-pointer"
+            aria-label="Pick list date"
+          />
+        </label>
+      </div>
+
+      {/* Inline Custom Run Name + Date Creator */}
       {showNewListInput && (
         <form
           onSubmit={handleCreateCustomList}
-          className="bg-white rounded-[22px] p-2.5 shadow-card border border-[#00BA88]/25 flex items-center gap-2"
+          className="bg-white rounded-[22px] p-3 shadow-card border border-[#00BA88]/25 space-y-2"
         >
-          <Tag className="w-4 h-4 text-[#00BA88] ml-1.5 shrink-0" />
-          <input
-            type="text"
-            value={newListName}
-            onChange={(e) => setNewListName(e.target.value)}
-            placeholder="e.g. Friend's Birthday Gifts or Town Run"
-            maxLength={60}
-            className="flex-1 min-w-0 bg-transparent text-xs text-[#111315] placeholder-[#A3AAB8] focus:outline-none"
-            autoFocus
-          />
-          <button
-            type="submit"
-            disabled={!newListName.trim()}
-            className="px-3 py-1.5 rounded-full bg-[#181A1D] text-white text-[11px] font-bold whitespace-nowrap disabled:opacity-40"
-          >
-            Create
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setShowNewListInput(false);
-              setNewListName('');
-            }}
-            className="p-1 text-[#A3AAB8] hover:text-[#111315]"
-            aria-label="Cancel new list"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
+          <div className="flex items-center gap-2">
+            <Tag className="w-4 h-4 text-[#00BA88] ml-1 shrink-0" />
+            <input
+              type="text"
+              value={newListName}
+              onChange={(e) => setNewListName(e.target.value)}
+              placeholder="e.g. Friend's Birthday Gifts or Town Run"
+              maxLength={60}
+              className="flex-1 min-w-0 bg-transparent text-xs text-[#111315] placeholder-[#A3AAB8] focus:outline-none"
+              autoFocus
+            />
+            <button
+              type="button"
+              onClick={() => {
+                setShowNewListInput(false);
+                setNewListName('');
+              }}
+              className="p-1 text-[#A3AAB8] hover:text-[#111315]"
+              aria-label="Cancel new list"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#F4F6F8]">
+            <input
+              type="date"
+              value={newListDate}
+              onChange={(e) => setNewListDate(e.target.value)}
+              className="bg-[#F4F6F8] rounded-xl px-2.5 py-1.5 text-[11px] font-semibold text-[#111315] focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={!newListName.trim()}
+              className="px-3.5 py-1.5 rounded-full bg-[#181A1D] text-white text-[11px] font-bold whitespace-nowrap disabled:opacity-40"
+            >
+              Create List
+            </button>
+          </div>
         </form>
       )}
 
@@ -521,14 +635,19 @@ export function QuickShoppingList() {
       {/* CONTINUOUS CHECKLIST PAD (Write all items in one space)*/}
       {/* ====================================================== */}
       <div className="bg-white rounded-[28px] shadow-card border border-black/[0.03] overflow-hidden">
-        {/* Pad Header: List Title + WhatsApp Text / Image Share */}
+        {/* Pad Header: List Title + Date + WhatsApp Text / Image Share */}
         <div className="px-4 py-3 border-b border-[#F4F6F8] bg-[#FAFAFB] flex items-center justify-between gap-2">
           <div className="min-w-0">
-            <h3 className="text-sm font-extrabold text-[#111315] truncate">
-              {selectedList === 'All' ? 'All Quick Lists' : selectedList}
-            </h3>
-            <p className="text-[11px] text-[#7E8695]">
-              {pendingItems.length} {pendingItems.length === 1 ? 'item' : 'items'} left
+            <div className="flex items-center gap-1.5 min-w-0">
+              <h3 className="text-sm font-extrabold text-[#111315] truncate">
+                {selectedList === 'All' ? 'All Quick Lists' : selectedList}
+              </h3>
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#E6F8F3] text-[#00BA88] shrink-0 whitespace-nowrap">
+                {activeDateChipLabel}
+              </span>
+            </div>
+            <p className="text-[11px] text-[#7E8695] mt-0.5">
+              {activeDateFullLabel} · {pendingItems.length} {pendingItems.length === 1 ? 'item' : 'items'} left
             </p>
           </div>
 
@@ -581,7 +700,7 @@ export function QuickShoppingList() {
               rows={4}
               value={bulkDraftText}
               onChange={(e) => setBulkDraftText(e.target.value)}
-              placeholder={`Write or paste one item per line for ${targetListForNewItem}:\nMilk\nBread\nGift wrap\nBirthday card`}
+              placeholder={`Write or paste one item per line for ${targetListForNewItem} (${activeDateChipLabel}):\nMilk\nBread\nGift wrap\nBirthday card`}
               className="w-full bg-white border border-black/[0.05] rounded-2xl px-3.5 py-2.5 text-xs text-[#111315] placeholder-[#A3AAB8] focus:outline-none leading-relaxed"
               autoFocus
             />
@@ -661,7 +780,7 @@ export function QuickShoppingList() {
             );
           })}
 
-          {/* Always-Ready Next Checkbox Line (Press Enter to keep typing items seamlessly!) */}
+          {/* Always-Ready Next Checkbox Line */}
           <div className="px-4 py-3 flex items-center gap-3 bg-[#FAFAFB]/70">
             <span className="w-5 h-5 rounded-md border-2 border-dashed border-[#C5CCD6] flex items-center justify-center shrink-0 text-[#A3AAB8]">
               <Plus className="w-3 h-3 stroke-[2.6]" />
@@ -676,7 +795,7 @@ export function QuickShoppingList() {
               onPaste={handleDraftPaste}
               placeholder={
                 pendingItems.length === 0
-                  ? `Type an item for ${targetListForNewItem} and press Enter...`
+                  ? `Type an item for ${targetListForNewItem} (${activeDateChipLabel}) and press Enter...`
                   : 'Add next item (press Enter)...'
               }
               maxLength={160}
@@ -712,7 +831,7 @@ export function QuickShoppingList() {
             </span>
             <button
               type="button"
-              onClick={() => clearCheckedQuickItems(activeSpaceId, selectedList)}
+              onClick={() => clearCheckedQuickItems(activeSpaceId, selectedList, selectedDate)}
               className="text-[11px] font-bold text-[#FF3B69] hover:underline"
             >
               Clear Done
