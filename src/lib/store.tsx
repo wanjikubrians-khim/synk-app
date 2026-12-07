@@ -96,6 +96,7 @@ interface SynkContextType {
   updateRestockItem: (id: string, updates: Partial<RestockItem>) => void;
   deleteRestockItem: (id: string) => void;
   addQuickShoppingItem: (item: Omit<QuickShoppingItem, 'id' | 'created_at'>) => Result;
+  addQuickShoppingItems: (items: Omit<QuickShoppingItem, 'id' | 'created_at'>[]) => Result;
   toggleQuickShoppingItem: (id: string) => void;
   updateQuickShoppingItem: (id: string, updates: Partial<QuickShoppingItem>) => void;
   deleteQuickShoppingItem: (id: string) => void;
@@ -1390,6 +1391,59 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     return { success: true };
   };
 
+  const addQuickShoppingItems = (itemsData: Omit<QuickShoppingItem, 'id' | 'created_at'>[]): Result => {
+    const newItems: QuickShoppingItem[] = [];
+    const baseTime = Date.now();
+    for (let idx = 0; idx < itemsData.length; idx++) {
+      const itemData = itemsData[idx];
+      const cleanTitle = itemData.title.trim();
+      if (!cleanTitle) continue;
+      const cleanListName = itemData.list_name.trim() || 'Supermarket';
+      const targetSpaceId =
+        resolveSpaceId(itemData.space_id) ||
+        spaces.find((s) => s.space_type === 'personal')?.id ||
+        spaces[0]?.id ||
+        null;
+      if (!targetSpaceId) {
+        return { success: false, message: 'Pick a space first.' };
+      }
+      newItems.push({
+        id: generateUUID(),
+        space_id: targetSpaceId,
+        added_by: authUserId || currentUser.id,
+        list_name: cleanListName,
+        title: cleanTitle.slice(0, 160),
+        quantity: itemData.quantity?.trim() || null,
+        note: itemData.note?.trim() || null,
+        is_checked: Boolean(itemData.is_checked),
+        created_at: new Date(baseTime + idx).toISOString(),
+      });
+    }
+
+    if (newItems.length === 0) {
+      return { success: false, message: 'Enter at least one item.' };
+    }
+
+    setQuickShoppingItems((prev) => {
+      const updated = [...prev, ...newItems];
+      saveState(STORAGE_KEYS.QUICK_SHOPPING, updated);
+      return updated;
+    });
+
+    const cloudRows = newItems
+      .filter((i) => isValidUUID(i.space_id))
+      .map((i) => ({
+        id: i.id,
+        added_by: authUserId,
+        ...pick<QuickShoppingItem>(i, QUICK_SHOPPING_COLS),
+      }));
+
+    if (cloud && cloudRows.length > 0) {
+      persist('add quick shopping items', 'quick_shopping_items', cloud.from('quick_shopping_items').insert(cloudRows));
+    }
+    return { success: true };
+  };
+
   const toggleQuickShoppingItem = (id: string) => {
     const target = quickShoppingItems.find((i) => i.id === id);
     if (!target) return;
@@ -2362,6 +2416,7 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
         updateRestockItem,
         deleteRestockItem,
         addQuickShoppingItem,
+        addQuickShoppingItems,
         toggleQuickShoppingItem,
         updateQuickShoppingItem,
         deleteQuickShoppingItem,

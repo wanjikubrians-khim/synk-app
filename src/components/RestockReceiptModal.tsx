@@ -233,13 +233,7 @@ export function RestockReceiptModal({
       ctx.fillStyle = '#7E8695';
       ctx.fillText(`* ${receiptNumber} 9 4 2 1 *`, width / 2, currentY);
 
-      // Friendly Footer Message
-      currentY += 22 * scale;
-      ctx.font = `bold ${11 * scale}px "Courier New", Courier, monospace`;
-      ctx.fillStyle = '#111315';
-      ctx.fillText('THANK YOU FOR SHOPPING!', width / 2, currentY);
-
-      currentY += 16 * scale;
+      currentY += 18 * scale;
       ctx.font = `500 ${10 * scale}px "Courier New", Courier, monospace`;
       ctx.fillStyle = '#7E8695';
       ctx.fillText('synk-app-gold.vercel.app', width / 2, currentY);
@@ -478,11 +472,8 @@ export function RestockReceiptModal({
               </div>
             </div>
 
-            {/* Footer Message */}
-            <div className="text-center pt-3 pb-1 space-y-0.5">
-              <div className="text-[11px] font-bold text-[#111315]">
-                THANK YOU FOR SHOPPING!
-              </div>
+            {/* Footer */}
+            <div className="text-center pt-2.5 pb-1">
               <div className="text-[10px] text-[#7E8695]">
                 synk-app-gold.vercel.app
               </div>

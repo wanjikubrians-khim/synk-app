@@ -1,12 +1,32 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { useSynk } from '@/lib/store';
-import { Check, Plus, ShoppingCart, Tag, Trash2, X } from 'lucide-react';
+import {
+  Check,
+  ImageDown,
+  ListPlus,
+  Plus,
+  Tag,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { createWhatsAppShareUrl } from '@/lib/whatsapp';
 import { WhatsAppIcon } from './icons/WhatsAppIcon';
 
 const DEFAULT_LISTS = ['Supermarket', 'Town Run', 'Gifts'];
+
+function parseLinesIntoTitles(raw: string): string[] {
+  return raw
+    .split(/\r?\n/)
+    .map((line) =>
+      line
+        .trim()
+        .replace(/^([-*•]|\d+[.)]|\[[ xX]?\])\s*/g, '')
+        .trim()
+    )
+    .filter(Boolean);
+}
 
 export function QuickShoppingList() {
   const {
@@ -14,20 +34,33 @@ export function QuickShoppingList() {
     activeSpaceId,
     spaces,
     addQuickShoppingItem,
+    addQuickShoppingItems,
     toggleQuickShoppingItem,
+    updateQuickShoppingItem,
     deleteQuickShoppingItem,
     clearCheckedQuickItems,
   } = useSynk();
 
-  const [selectedList, setSelectedList] = useState<string>('All');
+  const [selectedList, setSelectedList] = useState<string>('Supermarket');
   const [customLists, setCustomLists] = useState<string[]>([]);
   const [showNewListInput, setShowNewListInput] = useState(false);
   const [newListName, setNewListName] = useState('');
 
-  // Quick inline add state
-  const [itemTitle, setItemTitle] = useState('');
-  const [itemQty, setItemQty] = useState('');
+  // Continuous checklist line state
+  const [draftLine, setDraftLine] = useState('');
+  const [editingValues, setEditingValues] = useState<Record<string, string>>({});
+  const [showBulkDraft, setShowBulkDraft] = useState(false);
+  const [bulkDraftText, setBulkDraftText] = useState('');
   const [itemError, setItemError] = useState<string | null>(null);
+  const [statusToast, setStatusToast] = useState<string | null>(null);
+  const [exportingImage, setExportingImage] = useState(false);
+
+  const newLineInputRef = useRef<HTMLInputElement | null>(null);
+
+  const showToast = (msg: string) => {
+    setStatusToast(msg);
+    setTimeout(() => setStatusToast(null), 2400);
+  };
 
   const spaceItems = useMemo(
     () =>
@@ -48,14 +81,26 @@ export function QuickShoppingList() {
   }, [customLists, spaceItems]);
 
   const filteredItems = useMemo(() => {
-    if (selectedList === 'All') return spaceItems;
-    return spaceItems.filter((item) => item.list_name === selectedList);
+    const list =
+      selectedList === 'All'
+        ? spaceItems
+        : spaceItems.filter((item) => item.list_name === selectedList);
+    // Keep checklist in natural writing order (oldest first, newest at bottom right above the blank checkbox line)
+    return [...list].sort(
+      (a, b) =>
+        new Date(a.created_at || 0).getTime() - new Date(b.created_at || 0).getTime()
+    );
   }, [spaceItems, selectedList]);
 
   const pendingItems = filteredItems.filter((i) => !i.is_checked);
   const checkedItems = filteredItems.filter((i) => i.is_checked);
 
   const targetListForNewItem = selectedList === 'All' ? 'Supermarket' : selectedList;
+
+  const getEffectiveSpaceId = () =>
+    activeSpaceId !== 'all'
+      ? activeSpaceId
+      : spaces.find((s) => s.space_type === 'personal')?.id || spaces[0]?.id || '';
 
   const handleCreateCustomList = (e: React.FormEvent) => {
     e.preventDefault();
@@ -67,37 +112,121 @@ export function QuickShoppingList() {
     setSelectedList(clean);
     setNewListName('');
     setShowNewListInput(false);
+    setTimeout(() => newLineInputRef.current?.focus(), 40);
   };
 
-  const handleQuickAdd = (e: React.FormEvent) => {
-    e.preventDefault();
+  const commitDraftLine = () => {
     setItemError(null);
-    if (!itemTitle.trim()) return;
+    const lines = parseLinesIntoTitles(draftLine);
+    if (lines.length === 0) return;
 
-    const effectiveSpaceId =
-      activeSpaceId !== 'all'
-        ? activeSpaceId
-        : spaces.find((s) => s.space_type === 'personal')?.id || spaces[0]?.id || '';
-
-    const res = addQuickShoppingItem({
-      space_id: effectiveSpaceId,
-      list_name: targetListForNewItem,
-      title: itemTitle.trim(),
-      quantity: itemQty.trim() || null,
-      note: null,
-      is_checked: false,
-    });
+    const effectiveSpaceId = getEffectiveSpaceId();
+    const res =
+      lines.length > 1
+        ? addQuickShoppingItems(
+            lines.map((t) => ({
+              space_id: effectiveSpaceId,
+              list_name: targetListForNewItem,
+              title: t,
+              quantity: null,
+              note: null,
+              is_checked: false,
+            }))
+          )
+        : addQuickShoppingItem({
+            space_id: effectiveSpaceId,
+            list_name: targetListForNewItem,
+            title: lines[0],
+            quantity: null,
+            note: null,
+            is_checked: false,
+          });
 
     if (!res.success) {
       setItemError(res.message || 'Could not add item.');
       return;
     }
 
-    setItemTitle('');
-    setItemQty('');
+    setDraftLine('');
+    requestAnimationFrame(() => newLineInputRef.current?.focus());
   };
 
-  const handleShareWhatsApp = () => {
+  const handleDraftKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      commitDraftLine();
+    }
+  };
+
+  const handleDraftPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    const pasted = e.clipboardData.getData('text');
+    if (pasted && pasted.includes('\n')) {
+      e.preventDefault();
+      const lines = parseLinesIntoTitles(pasted);
+      if (lines.length === 0) return;
+      const effectiveSpaceId = getEffectiveSpaceId();
+      const res = addQuickShoppingItems(
+        lines.map((t) => ({
+          space_id: effectiveSpaceId,
+          list_name: targetListForNewItem,
+          title: t,
+          quantity: null,
+          note: null,
+          is_checked: false,
+        }))
+      );
+      if (res.success) {
+        setDraftLine('');
+        showToast(`Added ${lines.length} items`);
+      }
+    }
+  };
+
+  const handleBulkDraftSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setItemError(null);
+    const lines = parseLinesIntoTitles(bulkDraftText);
+    if (lines.length === 0) return;
+    const effectiveSpaceId = getEffectiveSpaceId();
+    const res = addQuickShoppingItems(
+      lines.map((t) => ({
+        space_id: effectiveSpaceId,
+        list_name: targetListForNewItem,
+        title: t,
+        quantity: null,
+        note: null,
+        is_checked: false,
+      }))
+    );
+    if (!res.success) {
+      setItemError(res.message || 'Could not add items.');
+      return;
+    }
+    setBulkDraftText('');
+    setShowBulkDraft(false);
+    showToast(`Added ${lines.length} ${lines.length === 1 ? 'item' : 'items'}`);
+  };
+
+  const handleInlineEditBlur = (id: string, originalTitle: string) => {
+    const edited = editingValues[id];
+    if (edited === undefined) return;
+    const clean = edited.trim();
+    setEditingValues((prev) => {
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+    if (!clean) {
+      deleteQuickShoppingItem(id);
+      return;
+    }
+    if (clean !== originalTitle) {
+      updateQuickShoppingItem(id, { title: clean });
+    }
+  };
+
+  // Share as WhatsApp Text (send to yourself or anyone)
+  const handleShareWhatsAppText = () => {
     if (filteredItems.length === 0) return;
     const heading =
       selectedList === 'All' ? '*QUICK SHOPPING LIST*' : `*${selectedList.toUpperCase()} LIST*`;
@@ -121,47 +250,179 @@ export function QuickShoppingList() {
     window.open(createWhatsAppShareUrl(lines.join('\n')), '_blank');
   };
 
+  // Generate crisp 2x PNG Checklist Card Image
+  const generateQuickListImage = async (): Promise<Blob | null> => {
+    return new Promise((resolve) => {
+      const scale = 2;
+      const width = 440 * scale;
+      const paddingX = 32 * scale;
+      const rowHeight = 36 * scale;
+      const headerHeight = 128 * scale;
+      const footerHeight = 64 * scale;
+
+      const allDisplayItems = [...pendingItems, ...checkedItems];
+      const listHeight = Math.max(1, allDisplayItems.length) * rowHeight;
+      const height = headerHeight + listHeight + footerHeight;
+
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        resolve(null);
+        return;
+      }
+
+      // Soft background
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, width, height);
+
+      // Top accent strip
+      ctx.fillStyle = '#181A1D';
+      ctx.fillRect(0, 0, width, 10 * scale);
+
+      const dateLabel = new Date().toLocaleDateString('en-US', {
+        weekday: 'short',
+        month: 'short',
+        day: 'numeric',
+      });
+
+      // Title
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#111315';
+      ctx.font = `800 ${22 * scale}px -apple-system, BlinkMacSystemFont, "Inter", sans-serif`;
+      ctx.fillText(selectedList === 'All' ? 'Quick Shopping List' : selectedList, paddingX, 58 * scale);
+
+      // Subtitle
+      ctx.fillStyle = '#7E8695';
+      ctx.font = `600 ${12 * scale}px -apple-system, BlinkMacSystemFont, "Inter", sans-serif`;
+      ctx.fillText(
+        `${dateLabel}  •  ${pendingItems.length} left  •  ${checkedItems.length} done`,
+        paddingX,
+        82 * scale
+      );
+
+      // Divider
+      ctx.strokeStyle = '#EAECEF';
+      ctx.lineWidth = 1.5 * scale;
+      ctx.beginPath();
+      ctx.moveTo(paddingX, 104 * scale);
+      ctx.lineTo(width - paddingX, 104 * scale);
+      ctx.stroke();
+
+      // Checklist rows
+      let y = 136 * scale;
+      allDisplayItems.forEach((item) => {
+        const boxSize = 16 * scale;
+        const boxY = y - 13 * scale;
+
+        if (item.is_checked) {
+          ctx.fillStyle = '#00BA88';
+          ctx.beginPath();
+          ctx.roundRect(paddingX, boxY, boxSize, boxSize, 4 * scale);
+          ctx.fill();
+
+          // Checkmark stroke
+          ctx.strokeStyle = '#FFFFFF';
+          ctx.lineWidth = 2.2 * scale;
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.beginPath();
+          ctx.moveTo(paddingX + 4 * scale, boxY + 8.5 * scale);
+          ctx.lineTo(paddingX + 7 * scale, boxY + 11.5 * scale);
+          ctx.lineTo(paddingX + 12 * scale, boxY + 5 * scale);
+          ctx.stroke();
+        } else {
+          ctx.strokeStyle = '#C5CCD6';
+          ctx.lineWidth = 2 * scale;
+          ctx.beginPath();
+          ctx.roundRect(paddingX, boxY, boxSize, boxSize, 4 * scale);
+          ctx.stroke();
+        }
+
+        const qtyText = item.quantity ? ` (${item.quantity})` : '';
+        const rawLabel = `${item.title}${qtyText}`;
+        const label = rawLabel.length > 38 ? `${rawLabel.slice(0, 38)}...` : rawLabel;
+
+        ctx.font = `600 ${14 * scale}px -apple-system, BlinkMacSystemFont, "Inter", sans-serif`;
+        ctx.fillStyle = item.is_checked ? '#A3AAB8' : '#111315';
+        const textX = paddingX + 26 * scale;
+        ctx.fillText(label, textX, y);
+
+        if (item.is_checked) {
+          const textWidth = ctx.measureText(label).width;
+          ctx.strokeStyle = '#A3AAB8';
+          ctx.lineWidth = 1.4 * scale;
+          ctx.beginPath();
+          ctx.moveTo(textX, y - 4 * scale);
+          ctx.lineTo(textX + textWidth, y - 4 * scale);
+          ctx.stroke();
+        }
+
+        y += rowHeight;
+      });
+
+      // Subtle footer
+      ctx.strokeStyle = '#F4F6F8';
+      ctx.lineWidth = 1.5 * scale;
+      ctx.beginPath();
+      ctx.moveTo(paddingX, height - 42 * scale);
+      ctx.lineTo(width - paddingX, height - 42 * scale);
+      ctx.stroke();
+
+      ctx.fillStyle = '#A3AAB8';
+      ctx.font = `600 ${11 * scale}px -apple-system, BlinkMacSystemFont, "Inter", sans-serif`;
+      ctx.textAlign = 'left';
+      ctx.fillText('Synk Quick List', paddingX, height - 18 * scale);
+
+      ctx.textAlign = 'right';
+      ctx.fillText(`${allDisplayItems.length} items`, width - paddingX, height - 18 * scale);
+
+      canvas.toBlob((blob) => resolve(blob), 'image/png');
+    });
+  };
+
+  // Share as Image (mobile Web Share straight to WhatsApp, desktop PNG download)
+  const handleShareOrSaveImage = async () => {
+    if (filteredItems.length === 0 || exportingImage) return;
+    setExportingImage(true);
+    try {
+      const blob = await generateQuickListImage();
+      if (!blob) return;
+      const slug = (selectedList || 'quick-list').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+      const file = new File([blob], `synk-${slug}.png`, { type: 'image/png' });
+
+      if (typeof navigator !== 'undefined' && navigator.canShare && navigator.canShare({ files: [file] })) {
+        try {
+          await navigator.share({
+            files: [file],
+            title: `${selectedList} List`,
+          });
+          return;
+        } catch (err) {
+          // If user cancelled the share sheet, stop without forcing a download
+          if (err instanceof Error && err.name === 'AbortError') return;
+        }
+      }
+
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `synk-${slug}.png`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast('Saved checklist image (PNG)');
+    } finally {
+      setExportingImage(false);
+    }
+  };
+
   return (
     <div className="space-y-3.5">
-      {/* Header summary + quick WhatsApp share */}
-      <div className="flex items-center justify-between gap-2">
-        <div className="min-w-0">
-          <p className="text-xs text-[#7E8695]">
-            {pendingItems.length === 0
-              ? 'Draft rough lists for supermarket, town runs, or gifts'
-              : `${pendingItems.length} ${pendingItems.length === 1 ? 'item' : 'items'} left to pick up`}
-          </p>
-        </div>
-
-        <div className="flex items-center gap-1.5 shrink-0">
-          {filteredItems.length > 0 && (
-            <button
-              type="button"
-              onClick={handleShareWhatsApp}
-              className="p-2 rounded-full bg-[#E6F8F3] text-[#25D366] hover:bg-[#d6f6e1] active:scale-95 transition-all"
-              title="Share quick list on WhatsApp"
-              aria-label="Share quick list on WhatsApp"
-            >
-              <WhatsAppIcon className="w-4 h-4" />
-            </button>
-          )}
-        </div>
-      </div>
-
       {/* Run / Errand List Filter Pills */}
       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
-        <button
-          type="button"
-          onClick={() => setSelectedList('All')}
-          className={`px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap shrink-0 transition-all ${
-            selectedList === 'All'
-              ? 'bg-[#181A1D] text-white shadow-sm'
-              : 'bg-white text-[#7E8695] border border-black/[0.04] hover:text-[#111315]'
-          }`}
-        >
-          All
-        </button>
-
         {availableLists.map((listName) => {
           const count = spaceItems.filter((i) => i.list_name === listName && !i.is_checked).length;
           return (
@@ -193,6 +454,18 @@ export function QuickShoppingList() {
 
         <button
           type="button"
+          onClick={() => setSelectedList('All')}
+          className={`px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap shrink-0 transition-all ${
+            selectedList === 'All'
+              ? 'bg-[#181A1D] text-white shadow-sm'
+              : 'bg-white text-[#7E8695] border border-black/[0.04] hover:text-[#111315]'
+          }`}
+        >
+          All
+        </button>
+
+        <button
+          type="button"
           onClick={() => setShowNewListInput((prev) => !prev)}
           className="px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap shrink-0 bg-[#E6F8F3] text-[#00BA88] hover:bg-[#d6f6e1] flex items-center gap-1 active:scale-95 transition-all"
         >
@@ -212,7 +485,7 @@ export function QuickShoppingList() {
             type="text"
             value={newListName}
             onChange={(e) => setNewListName(e.target.value)}
-            placeholder="e.g. Friend's Birthday Gifts or Weekend Errands"
+            placeholder="e.g. Friend's Birthday Gifts or Town Run"
             maxLength={60}
             className="flex-1 min-w-0 bg-transparent text-xs text-[#111315] placeholder-[#A3AAB8] focus:outline-none"
             autoFocus
@@ -238,155 +511,244 @@ export function QuickShoppingList() {
         </form>
       )}
 
-      {/* Fast Inline Add Bar (Zero modal friction) */}
-      <form
-        onSubmit={handleQuickAdd}
-        className="bg-white rounded-[24px] p-2.5 shadow-card border border-black/[0.03] space-y-2"
-      >
-        <div className="flex items-center gap-2">
-          <input
-            type="text"
-            value={itemTitle}
-            onChange={(e) => setItemTitle(e.target.value)}
-            placeholder={`Add to ${targetListForNewItem} (e.g. Gift wrap, Milk, Charger)...`}
-            maxLength={160}
-            className="flex-1 min-w-0 bg-[#F4F6F8] rounded-2xl px-3.5 py-2.5 text-xs text-[#111315] placeholder-[#A3AAB8] focus:outline-none"
-          />
-          <input
-            type="text"
-            value={itemQty}
-            onChange={(e) => setItemQty(e.target.value)}
-            placeholder="Qty"
-            maxLength={20}
-            className="w-14 bg-[#F4F6F8] rounded-2xl px-2.5 py-2.5 text-xs text-center text-[#111315] placeholder-[#A3AAB8] focus:outline-none shrink-0"
-          />
-          <button
-            type="submit"
-            disabled={!itemTitle.trim() || spaces.length === 0}
-            className="w-9 h-9 rounded-full bg-[#181A1D] text-white flex items-center justify-center shrink-0 active:scale-95 transition-transform disabled:opacity-40"
-            aria-label="Add item"
-            title="Add item"
-          >
-            <Plus className="w-4 h-4 stroke-[2.8]" />
-          </button>
+      {statusToast && (
+        <div className="px-3.5 py-2 rounded-2xl bg-[#E6F8F3] text-[#00BA88] text-xs font-bold">
+          {statusToast}
+        </div>
+      )}
+
+      {/* ====================================================== */}
+      {/* CONTINUOUS CHECKLIST PAD (Write all items in one space)*/}
+      {/* ====================================================== */}
+      <div className="bg-white rounded-[28px] shadow-card border border-black/[0.03] overflow-hidden">
+        {/* Pad Header: List Title + WhatsApp Text / Image Share */}
+        <div className="px-4 py-3 border-b border-[#F4F6F8] bg-[#FAFAFB] flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <h3 className="text-sm font-extrabold text-[#111315] truncate">
+              {selectedList === 'All' ? 'All Quick Lists' : selectedList}
+            </h3>
+            <p className="text-[11px] text-[#7E8695]">
+              {pendingItems.length} {pendingItems.length === 1 ? 'item' : 'items'} left
+            </p>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowBulkDraft((prev) => !prev)}
+              className={`px-2.5 py-1.5 rounded-full text-[11px] font-bold flex items-center gap-1 whitespace-nowrap transition-colors active:scale-95 ${
+                showBulkDraft
+                  ? 'bg-[#181A1D] text-white'
+                  : 'bg-[#F4F6F8] text-[#555A64] hover:text-[#111315]'
+              }`}
+              title="Paste or write multiple lines at once"
+            >
+              <ListPlus className="w-3.5 h-3.5" />
+              <span>Multi-line</span>
+            </button>
+
+            {filteredItems.length > 0 && (
+              <>
+                <button
+                  type="button"
+                  onClick={handleShareWhatsAppText}
+                  className="px-2.5 py-1.5 rounded-full bg-[#E6F8F3] text-[#111315] text-[11px] font-bold flex items-center gap-1 whitespace-nowrap hover:bg-[#d6f6e1] active:scale-95 transition-all"
+                  title="Send list as WhatsApp text"
+                >
+                  <WhatsAppIcon className="w-3.5 h-3.5 text-[#25D366]" />
+                  <span>Text</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void handleShareOrSaveImage()}
+                  disabled={exportingImage}
+                  className="px-2.5 py-1.5 rounded-full bg-[#F4F6F8] text-[#111315] text-[11px] font-bold flex items-center gap-1 whitespace-nowrap hover:bg-[#EAECEF] active:scale-95 transition-all disabled:opacity-50"
+                  title="Share or save list as image"
+                >
+                  <ImageDown className="w-3.5 h-3.5 text-[#00BA88]" />
+                  <span>Image</span>
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Optional Multi-line Bulk Textarea Mode */}
+        {showBulkDraft && (
+          <form onSubmit={handleBulkDraftSubmit} className="p-3.5 bg-[#F9FAFB] border-b border-[#F4F6F8] space-y-2">
+            <textarea
+              rows={4}
+              value={bulkDraftText}
+              onChange={(e) => setBulkDraftText(e.target.value)}
+              placeholder={`Write or paste one item per line for ${targetListForNewItem}:\nMilk\nBread\nGift wrap\nBirthday card`}
+              className="w-full bg-white border border-black/[0.05] rounded-2xl px-3.5 py-2.5 text-xs text-[#111315] placeholder-[#A3AAB8] focus:outline-none leading-relaxed"
+              autoFocus
+            />
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] font-semibold text-[#7E8695]">
+                Each line becomes a checkable item
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowBulkDraft(false);
+                    setBulkDraftText('');
+                  }}
+                  className="px-3 py-1.5 rounded-full text-[11px] font-bold text-[#7E8695] hover:bg-[#EAECEF]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={!bulkDraftText.trim()}
+                  className="px-3.5 py-1.5 rounded-full bg-[#00BA88] text-white text-[11px] font-bold active:scale-95 disabled:opacity-40"
+                >
+                  Add All Lines
+                </button>
+              </div>
+            </div>
+          </form>
+        )}
+
+        {/* Interactive Checklist Lines */}
+        <div className="divide-y divide-[#F4F6F8]">
+          {pendingItems.map((item) => {
+            const currentVal = editingValues[item.id] ?? item.title;
+            return (
+              <div key={item.id} className="px-4 py-2.5 flex items-center gap-3 group">
+                <button
+                  type="button"
+                  onClick={() => toggleQuickShoppingItem(item.id)}
+                  className="w-5 h-5 rounded-md border-2 border-[#C5CCD6] hover:border-[#00BA88] flex items-center justify-center shrink-0 transition-colors active:scale-90"
+                  aria-label={`Check off ${item.title}`}
+                />
+
+                <input
+                  type="text"
+                  value={currentVal}
+                  onChange={(e) =>
+                    setEditingValues((prev) => ({ ...prev, [item.id]: e.target.value }))
+                  }
+                  onBlur={() => handleInlineEditBlur(item.id, item.title)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      e.currentTarget.blur();
+                      newLineInputRef.current?.focus();
+                    }
+                  }}
+                  maxLength={160}
+                  className="flex-1 min-w-0 bg-transparent text-xs font-semibold text-[#111315] focus:outline-none py-0.5"
+                />
+
+                {selectedList === 'All' && (
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#F4F6F8] text-[#7E8695] shrink-0">
+                    {item.list_name}
+                  </span>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => deleteQuickShoppingItem(item.id)}
+                  className="p-1 text-[#C5CCD6] hover:text-[#FF3B69] shrink-0 active:scale-90 transition-transform"
+                  aria-label="Delete item"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            );
+          })}
+
+          {/* Always-Ready Next Checkbox Line (Press Enter to keep typing items seamlessly!) */}
+          <div className="px-4 py-3 flex items-center gap-3 bg-[#FAFAFB]/70">
+            <span className="w-5 h-5 rounded-md border-2 border-dashed border-[#C5CCD6] flex items-center justify-center shrink-0 text-[#A3AAB8]">
+              <Plus className="w-3 h-3 stroke-[2.6]" />
+            </span>
+
+            <input
+              ref={newLineInputRef}
+              type="text"
+              value={draftLine}
+              onChange={(e) => setDraftLine(e.target.value)}
+              onKeyDown={handleDraftKeyDown}
+              onPaste={handleDraftPaste}
+              placeholder={
+                pendingItems.length === 0
+                  ? `Type an item for ${targetListForNewItem} and press Enter...`
+                  : 'Add next item (press Enter)...'
+              }
+              maxLength={160}
+              disabled={spaces.length === 0}
+              className="flex-1 min-w-0 bg-transparent text-xs font-semibold text-[#111315] placeholder-[#A3AAB8] focus:outline-none py-0.5"
+            />
+
+            {draftLine.trim() && (
+              <button
+                type="button"
+                onClick={commitDraftLine}
+                className="px-3 py-1 rounded-full bg-[#181A1D] text-white text-[11px] font-bold whitespace-nowrap active:scale-95 transition-transform shrink-0"
+              >
+                Add
+              </button>
+            )}
+          </div>
         </div>
 
         {itemError && (
-          <p className="text-[11px] font-bold text-[#FF3B69] px-1">{itemError}</p>
+          <div className="px-4 py-2 bg-[#FFF0F4] text-[#FF3B69] text-[11px] font-bold">
+            {itemError}
+          </div>
         )}
-      </form>
+      </div>
 
-      {/* Items List */}
-      {filteredItems.length === 0 ? (
-        <div className="text-center py-10 px-5 rounded-[28px] bg-white shadow-card border border-black/[0.02] text-[#7E8695] space-y-3">
-          <div className="w-11 h-11 rounded-2xl bg-[#E6F8F3] flex items-center justify-center text-[#00BA88] mx-auto">
-            <ShoppingCart className="w-5 h-5 stroke-[2]" />
+      {/* Checked / Picked Up Items */}
+      {checkedItems.length > 0 && (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between px-1">
+            <span className="text-[11px] font-extrabold text-[#7E8695] uppercase tracking-wider">
+              Done ({checkedItems.length})
+            </span>
+            <button
+              type="button"
+              onClick={() => clearCheckedQuickItems(activeSpaceId, selectedList)}
+              className="text-[11px] font-bold text-[#FF3B69] hover:underline"
+            >
+              Clear Done
+            </button>
           </div>
-          <div>
-            <p className="text-sm font-extrabold text-[#111315]">
-              {selectedList === 'All' ? 'Your quick list is empty' : `No items in ${selectedList}`}
-            </p>
-            <p className="text-xs mt-1 text-[#7E8695] max-w-xs mx-auto leading-relaxed">
-              Jot down anything you need to grab on a supermarket trip, town run, or gift shopping without cluttering your home restock tracker.
-            </p>
-          </div>
-        </div>
-      ) : (
-        <div className="space-y-3">
-          {/* Pending Items */}
-          {pendingItems.length > 0 && (
-            <div className="bg-white rounded-[26px] divide-y divide-[#F4F6F8] shadow-card border border-black/[0.02] overflow-hidden">
-              {pendingItems.map((item) => (
-                <div
-                  key={item.id}
-                  onClick={() => toggleQuickShoppingItem(item.id)}
-                  className="px-4 py-3 flex items-center justify-between gap-3 cursor-pointer hover:bg-[#FAFAFB] active:bg-[#F4F6F8] transition-colors"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span className="w-5 h-5 rounded-full border-2 border-[#D6DBE3] flex items-center justify-center shrink-0" />
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold text-[#111315] truncate">{item.title}</p>
-                      <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                        {selectedList === 'All' && (
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#F4F6F8] text-[#7E8695]">
-                            {item.list_name}
-                          </span>
-                        )}
-                        {item.quantity && (
-                          <span className="text-[10px] font-bold text-[#00BA88]">
-                            Qty: {item.quantity}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
 
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      deleteQuickShoppingItem(item.id);
-                    }}
-                    className="p-1.5 text-[#A3AAB8] hover:text-[#FF3B69] shrink-0 active:scale-90 transition-transform"
-                    aria-label="Delete item"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+          <div className="bg-white/80 rounded-[24px] divide-y divide-[#F4F6F8] border border-black/[0.02] overflow-hidden">
+            {checkedItems.map((item) => (
+              <div
+                key={item.id}
+                onClick={() => toggleQuickShoppingItem(item.id)}
+                className="px-4 py-2.5 flex items-center justify-between gap-3 cursor-pointer hover:bg-white transition-colors"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="w-5 h-5 rounded-md bg-[#00BA88] text-white flex items-center justify-center shrink-0">
+                    <Check className="w-3 h-3 stroke-[3]" />
+                  </span>
+                  <p className="text-xs font-semibold text-[#A3AAB8] line-through truncate">
+                    {item.title}
+                  </p>
                 </div>
-              ))}
-            </div>
-          )}
 
-          {/* Checked / Bought Items */}
-          {checkedItems.length > 0 && (
-            <div className="space-y-2">
-              <div className="flex items-center justify-between px-1">
-                <span className="text-[11px] font-extrabold text-[#7E8695] uppercase tracking-wider">
-                  Picked Up ({checkedItems.length})
-                </span>
                 <button
                   type="button"
-                  onClick={() => clearCheckedQuickItems(activeSpaceId, selectedList)}
-                  className="text-[11px] font-bold text-[#FF3B69] hover:underline"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    deleteQuickShoppingItem(item.id);
+                  }}
+                  className="p-1 text-[#A3AAB8] hover:text-[#FF3B69] shrink-0"
+                  aria-label="Delete item"
                 >
-                  Clear Done
+                  <Trash2 className="w-3.5 h-3.5" />
                 </button>
               </div>
-
-              <div className="bg-white/80 rounded-[24px] divide-y divide-[#F4F6F8] border border-black/[0.02] overflow-hidden">
-                {checkedItems.map((item) => (
-                  <div
-                    key={item.id}
-                    onClick={() => toggleQuickShoppingItem(item.id)}
-                    className="px-4 py-2.5 flex items-center justify-between gap-3 cursor-pointer hover:bg-white transition-colors"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <span className="w-5 h-5 rounded-full bg-[#00BA88] text-white flex items-center justify-center shrink-0">
-                        <Check className="w-3 h-3 stroke-[3]" />
-                      </span>
-                      <div className="min-w-0">
-                        <p className="text-xs font-semibold text-[#A3AAB8] line-through truncate">
-                          {item.title}
-                        </p>
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        deleteQuickShoppingItem(item.id);
-                      }}
-                      className="p-1.5 text-[#A3AAB8] hover:text-[#FF3B69] shrink-0"
-                      aria-label="Delete item"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+            ))}
+          </div>
         </div>
       )}
     </div>
