@@ -9,6 +9,7 @@ import {
   ChevronLeft,
   Copy,
   Edit3,
+  Home,
   KeyRound,
   LogOut,
   Plus,
@@ -43,6 +44,8 @@ export function SpacesManagerModal({
     spaceMembers,
     activeSpaceId,
     setActiveSpaceId,
+    defaultSpaceId,
+    setDefaultSpaceId,
     currentUser,
     getSpacePartnerName,
     createSpace,
@@ -103,6 +106,7 @@ export function SpacesManagerModal({
   >([]);
   const [inviteStatus, setInviteStatus] = useState<{ text: string; isError?: boolean } | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [defaultNotice, setDefaultNotice] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
@@ -118,6 +122,13 @@ export function SpacesManagerModal({
     setNewSpaceName('');
     setNewPartnerName('');
     setCopiedCode(false);
+    setDefaultNotice(null);
+  };
+
+  const handleSetDefault = (spaceId: string, label: string) => {
+    setDefaultSpaceId(spaceId);
+    setDefaultNotice(`"${label}" will now open by default.`);
+    setTimeout(() => setDefaultNotice(null), 2600);
   };
 
   const handleClose = () => {
@@ -463,7 +474,7 @@ export function SpacesManagerModal({
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-base font-extrabold text-[#111315]">Switch Space</h3>
-                <p className="text-xs text-[#7E8695]">Tap a space to switch, or tap the gear to manage it</p>
+                <p className="text-xs text-[#7E8695]">Tap a space to switch, or set your startup default</p>
               </div>
               <button
                 type="button"
@@ -475,66 +486,124 @@ export function SpacesManagerModal({
               </button>
             </div>
 
+            {defaultNotice && (
+              <div className="p-2.5 rounded-2xl bg-[#E6F8F3] text-[#00BA88] text-xs font-bold flex items-center gap-2">
+                <Home className="w-3.5 h-3.5 shrink-0" />
+                <span>{defaultNotice}</span>
+              </div>
+            )}
+
             <div className="space-y-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveSpaceId('all');
-                  handleClose();
-                }}
+              <div
                 className={`w-full flex items-center justify-between p-3.5 rounded-2xl border transition-all ${
                   activeSpaceId === 'all'
                     ? 'bg-[#E6F8F3] border-[#00BA88]/40 shadow-sm'
                     : 'bg-[#F9FAFB] border-transparent hover:bg-[#F4F6F8]'
                 }`}
               >
-                <div className="text-left">
-                  <div className="text-sm font-bold text-[#111315]">All Spaces</div>
-                  <div className="text-xs text-[#7E8695]">View everything across all your spaces</div>
-                </div>
-                {activeSpaceId === 'all' && <Check className="w-5 h-5 text-[#00BA88] stroke-[2.5]" />}
-              </button>
-
-              {spaces.map((s) => (
-                <div
-                  key={s.id}
-                  className={`w-full flex items-center justify-between p-3.5 rounded-2xl border transition-all ${
-                    activeSpaceId === s.id
-                      ? 'bg-[#E6F8F3] border-[#00BA88]/40 shadow-sm'
-                      : 'bg-[#F9FAFB] border-transparent hover:bg-[#F4F6F8]'
-                  }`}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveSpaceId('all');
+                    handleClose();
+                  }}
+                  className="text-left flex-1 min-w-0 pr-2"
                 >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveSpaceId(s.id);
-                      handleClose();
-                    }}
-                    className="text-left flex-1 min-w-0 pr-2"
-                  >
-                    <div className="text-sm font-bold text-[#111315] truncate">{s.name}</div>
-                    <div className="text-xs text-[#7E8695] truncate">{getSpaceSubtitle(s)}</div>
-                  </button>
-
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {activeSpaceId === s.id && (
-                      <Check className="w-4 h-4 text-[#00BA88] stroke-[2.8]" />
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-sm font-bold text-[#111315]">All Spaces</span>
+                    {defaultSpaceId === 'all' && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white text-[#00BA88] text-[10px] font-extrabold border border-[#00BA88]/25">
+                        <Home className="w-2.5 h-2.5" />
+                        <span>Default</span>
+                      </span>
                     )}
+                  </div>
+                  <div className="text-xs text-[#7E8695]">View everything across all your spaces</div>
+                </button>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {activeSpaceId === 'all' && <Check className="w-4 h-4 text-[#00BA88] stroke-[2.8]" />}
+                  {defaultSpaceId !== 'all' && (
                     <button
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        openManageFor(s.id);
+                        handleSetDefault('all', 'All Spaces');
                       }}
-                      className="p-2 rounded-full bg-white text-[#555A64] hover:text-[#111315] border border-black/[0.05] shadow-xs active:scale-90 transition-transform"
-                      title={`Manage ${s.name}`}
-                      aria-label={`Manage ${s.name}`}
+                      className="px-2.5 py-1.5 rounded-full bg-white text-[#555A64] hover:text-[#00BA88] text-[10px] font-bold border border-black/[0.05] shadow-xs active:scale-95 transition-all whitespace-nowrap"
+                      title="Open All Spaces by default"
                     >
-                      <Settings className="w-4 h-4" />
+                      Set default
                     </button>
-                  </div>
+                  )}
                 </div>
-              ))}
+              </div>
+
+              {spaces.map((s) => {
+                const isDefault = defaultSpaceId === s.id;
+                return (
+                  <div
+                    key={s.id}
+                    className={`w-full flex items-center justify-between p-3.5 rounded-2xl border transition-all ${
+                      activeSpaceId === s.id
+                        ? 'bg-[#E6F8F3] border-[#00BA88]/40 shadow-sm'
+                        : 'bg-[#F9FAFB] border-transparent hover:bg-[#F4F6F8]'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveSpaceId(s.id);
+                        handleClose();
+                      }}
+                      className="text-left flex-1 min-w-0 pr-2"
+                    >
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="text-sm font-bold text-[#111315] truncate">{s.name}</span>
+                        {isDefault && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white text-[#00BA88] text-[10px] font-extrabold border border-[#00BA88]/25 shrink-0">
+                            <Home className="w-2.5 h-2.5" />
+                            <span>Default</span>
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs text-[#7E8695] truncate">{getSpaceSubtitle(s)}</div>
+                    </button>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {activeSpaceId === s.id && (
+                        <Check className="w-4 h-4 text-[#00BA88] stroke-[2.8]" />
+                      )}
+                      {!isDefault && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleSetDefault(s.id, s.name);
+                          }}
+                          className="p-2 rounded-full bg-white text-[#7E8695] hover:text-[#00BA88] border border-black/[0.05] shadow-xs active:scale-90 transition-all"
+                          title={`Set "${s.name}" as default space`}
+                          aria-label={`Set ${s.name} as default space`}
+                        >
+                          <Home className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openManageFor(s.id);
+                        }}
+                        className="p-2 rounded-full bg-white text-[#555A64] hover:text-[#111315] border border-black/[0.05] shadow-xs active:scale-90 transition-transform"
+                        title={`Manage ${s.name}`}
+                        aria-label={`Manage ${s.name}`}
+                      >
+                        <Settings className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
 
             <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#F4F6F8]">
@@ -815,6 +884,41 @@ export function SpacesManagerModal({
                 <span>{actionError}</span>
               </div>
             )}
+
+            {defaultNotice && (
+              <div className="p-2.5 rounded-2xl bg-[#E6F8F3] text-[#00BA88] text-xs font-bold flex items-center gap-2">
+                <Home className="w-3.5 h-3.5 shrink-0" />
+                <span>{defaultNotice}</span>
+              </div>
+            )}
+
+            {/* Startup Default Space Preference */}
+            <div className="p-3.5 rounded-2xl bg-[#F9FAFB] border border-[#EAECEF] flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-xs font-extrabold text-[#111315] flex items-center gap-1.5">
+                  <Home className="w-3.5 h-3.5 text-[#00BA88] shrink-0" />
+                  <span>Default on App Open</span>
+                </div>
+                <p className="text-[11px] text-[#7E8695] mt-0.5">
+                  {defaultSpaceId === managedSpace.id
+                    ? 'Synk opens directly into this space.'
+                    : 'Make this your startup space when opening Synk.'}
+                </p>
+              </div>
+              {defaultSpaceId === managedSpace.id ? (
+                <span className="px-2.5 py-1 rounded-full bg-[#E6F8F3] text-[#00BA88] text-[10px] font-extrabold shrink-0">
+                  Default
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => handleSetDefault(managedSpace.id, managedSpace.name)}
+                  className="px-3 py-1.5 rounded-full bg-[#181A1D] text-white text-[11px] font-bold active:scale-95 transition-transform shrink-0 whitespace-nowrap"
+                >
+                  Set Default
+                </button>
+              )}
+            </div>
 
             {/* 1. Space Name & Rename */}
             <div className="p-3.5 rounded-2xl bg-[#F9FAFB] border border-[#EAECEF] space-y-2.5">

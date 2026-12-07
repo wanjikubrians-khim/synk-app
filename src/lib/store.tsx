@@ -27,6 +27,7 @@ import { rpcErrorMessage } from './rpc-errors';
 import { initSoundUnlock, isSoundEnabled, setSoundEnabled, playMessageSound, playNotificationSound } from './sound';
 import { sendLocalNotification } from './notifications';
 import { PendingWriteTracker } from './pending-writes';
+import { resolveDefaultSpaceId } from './default-space';
 
 /**
  * AUTH MODEL
@@ -62,6 +63,8 @@ interface SynkContextType {
   activePartnerName: string;
   activeSpaceId: string;
   setActiveSpaceId: (id: string) => void;
+  defaultSpaceId: string;
+  setDefaultSpaceId: (id: string) => void;
   activeSpace: Space | undefined;
   commitments: Commitment[];
   restockItems: RestockItem[];
@@ -168,6 +171,7 @@ const STORAGE_KEYS = {
   NOTIFICATIONS: 'synk_notifications_v1',
   LAST_SEEN_CHAT: 'synk_last_seen_chat_v1',
   ACTIVE_SPACE: 'synk_active_space_v3',
+  DEFAULT_SPACE: 'synk_default_space_v1',
   DEMO_SESSION: 'synk_demo_session_v3',
   HAS_ACCOUNT: 'synk_has_account_v2',
 };
@@ -186,7 +190,7 @@ const MEAL_COLS = ['plan_date', 'meal_type', 'title', 'notes', 'space_id', 'is_l
 const WISHLIST_COLS = ['title', 'url', 'target_amount', 'current_amount', 'frequency', 'target_date', 'cooling_hours', 'cooling_until', 'is_purchased', 'space_id'] as const;
 const BUDGET_PLAN_COLS = ['space_id', 'title', 'budget_limit', 'start_date', 'end_date', 'commitment_id'] as const;
 const BUDGET_ITEM_COLS = ['budget_id', 'space_id', 'title', 'unit_cost', 'quantity', 'is_paid'] as const;
-const PROFILE_COLS = ['full_name', 'username', 'avatar_url', 'tagline'] as const;
+const PROFILE_COLS = ['full_name', 'username', 'avatar_url', 'tagline', 'default_space_id'] as const;
 const SPACE_COLS = ['name', 'partner_name'] as const;
 const NOTE_COLS = ['title', 'content', 'is_pinned', 'updated_at'] as const;
 
@@ -225,6 +229,7 @@ const EMPTY_USER: Profile = {
   full_name: null,
   avatar_url: null,
   tagline: null,
+  default_space_id: null,
   created_at: new Date(0).toISOString(),
 };
 
@@ -244,7 +249,10 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
   const [lastSyncError, setLastSyncError] = useState<string | null>(null);
   const [spaces, setSpaces] = useState<Space[]>(isDemoMode ? INITIAL_SPACES : []);
   const [spaceMembers, setSpaceMembers] = useState<SpaceMember[]>([]);
-  const [activeSpaceId, setActiveSpaceId] = useState<string>(isDemoMode ? 'space-couple' : '');
+  const [activeSpaceId, setActiveSpaceId] = useState<string>(
+    isDemoMode ? resolveDefaultSpaceId(INITIAL_SPACES, null) : ''
+  );
+  const [preferredDefaultSpaceId, setPreferredDefaultSpaceId] = useState<string | null>(null);
   const [commitments, setCommitments] = useState<Commitment[]>(INITIAL_COMMITMENTS);
   const [restockItems, setRestockItems] = useState<RestockItem[]>(INITIAL_RESTOCK);
   const [quickShoppingItems, setQuickShoppingItems] = useState<QuickShoppingItem[]>([]);
@@ -264,6 +272,8 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
   const userIdRef = useRef<string | null>(null);
   const spacesRef = useRef<Space[]>(spaces);
   const spaceMembersRef = useRef<SpaceMember[]>(spaceMembers);
+  const preferredDefaultSpaceIdRef = useRef<string | null>(null);
+  const userSwitchedSpaceRef = useRef<boolean>(false);
   const seenMessageIdsRef = useRef<Set<string>>(new Set());
   const messagesHydratedRef = useRef<boolean>(false);
   const seenNotificationIdsRef = useRef<Set<string>>(new Set());
@@ -403,6 +413,9 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     setSpaces([]);
     setSpaceMembers([]);
     setActiveSpaceId('');
+    setPreferredDefaultSpaceId(null);
+    preferredDefaultSpaceIdRef.current = null;
+    userSwitchedSpaceRef.current = false;
     setCommitments([]);
     setRestockItems([]);
     setQuickShoppingItems([]);
@@ -449,7 +462,7 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     const nt = readCache<PersonalNote[]>(STORAGE_KEYS.NOTES, uid);
     const nf = readCache<AppNotification[]>(STORAGE_KEYS.NOTIFICATIONS, uid);
     const seen = readCache<string>(STORAGE_KEYS.LAST_SEEN_CHAT, uid);
-    const as = readCache<string>(STORAGE_KEYS.ACTIVE_SPACE, uid);
+    const savedDefault = readCache<string>(STORAGE_KEYS.DEFAULT_SPACE, uid) || u?.default_space_id || null;
     if (u) setCurrentUser(u);
     if (sp) setSpaces(sp);
     if (cm) setCommitments(cm);
@@ -469,7 +482,11 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
       nf.forEach((n) => seenNotificationIdsRef.current.add(n.id));
     }
     if (seen) setLastSeenChatAt(seen);
-    if (as) setActiveSpaceId(as);
+    preferredDefaultSpaceIdRef.current = savedDefault;
+    setPreferredDefaultSpaceId(savedDefault);
+    if (sp && sp.length > 0) {
+      setActiveSpaceId(resolveDefaultSpaceId(sp, savedDefault));
+    }
   };
 
   const markHasAccount = () => {
@@ -648,11 +665,13 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
       .sort((a, b) => (a.space_type === 'personal' ? -1 : b.space_type === 'personal' ? 1 : a.name.localeCompare(b.name)));
     setSpaces(rows);
     saveState(STORAGE_KEYS.SPACES, rows);
+    const startupDefault = resolveDefaultSpaceId(rows, preferredDefaultSpaceIdRef.current);
     setActiveSpaceId((prev) => {
-      if (prev === 'all' || rows.some((s) => s.id === prev)) return prev;
-      const next = rows[0]?.id ?? '';
-      saveState(STORAGE_KEYS.ACTIVE_SPACE, next);
-      return next;
+      if (userSwitchedSpaceRef.current && (prev === 'all' || rows.some((s) => s.id === prev))) {
+        return prev;
+      }
+      saveState(STORAGE_KEYS.ACTIVE_SPACE, startupDefault);
+      return startupDefault;
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -680,8 +699,20 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     const { data, error } = await client.from('profiles').select('*').eq('id', uid).maybeSingle();
     if (error) return reportError('load profile', error.message);
     if (data) {
-      setCurrentUser(data as Profile);
-      saveState(STORAGE_KEYS.USER, data);
+      const profile = data as Profile;
+      setCurrentUser(profile);
+      saveState(STORAGE_KEYS.USER, profile);
+      const cloudDefault = profile.default_space_id ?? null;
+      if (cloudDefault !== undefined) {
+        preferredDefaultSpaceIdRef.current = cloudDefault;
+        setPreferredDefaultSpaceId(cloudDefault);
+        saveState(STORAGE_KEYS.DEFAULT_SPACE, cloudDefault);
+        if (!userSwitchedSpaceRef.current && spacesRef.current.length > 0) {
+          const next = resolveDefaultSpaceId(spacesRef.current, cloudDefault);
+          setActiveSpaceId(next);
+          saveState(STORAGE_KEYS.ACTIVE_SPACE, next);
+        }
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -988,8 +1019,34 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
   // Spaces
   // ------------------------------------------------------------------
   const handleSetActiveSpaceId = (id: string) => {
+    userSwitchedSpaceRef.current = true;
     setActiveSpaceId(id);
     saveState(STORAGE_KEYS.ACTIVE_SPACE, id);
+  };
+
+  const handleSetDefaultSpaceId = (id: string) => {
+    if (id !== 'all' && !spaces.some((s) => s.id === id)) return;
+    preferredDefaultSpaceIdRef.current = id;
+    setPreferredDefaultSpaceId(id);
+    saveState(STORAGE_KEYS.DEFAULT_SPACE, id);
+
+    setCurrentUser((prev) => {
+      const next = { ...prev, default_space_id: id };
+      saveState(STORAGE_KEYS.USER, next);
+      return next;
+    });
+
+    if (cloud && authUserId) {
+      cloud
+        .from('profiles')
+        .update({ default_space_id: id })
+        .eq('id', authUserId)
+        .then(({ error }) => {
+          if (error && !error.message.includes('default_space_id')) {
+            reportError('save default space', error.message);
+          }
+        });
+    }
   };
 
   const resolveSpaceId = (preferredId?: string): string | null => {
@@ -2506,6 +2563,8 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
       .map((c) => ({ start: c.start_time, end: c.end_time, status: 'BUSY' as const }));
   };
 
+  const defaultSpaceId = resolveDefaultSpaceId(spaces, preferredDefaultSpaceId);
+
   return (
     <SynkContext.Provider
       value={{
@@ -2525,6 +2584,8 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
         activePartnerName,
         activeSpaceId,
         setActiveSpaceId: handleSetActiveSpaceId,
+        defaultSpaceId,
+        setDefaultSpaceId: handleSetDefaultSpaceId,
         activeSpace,
         commitments,
         restockItems,

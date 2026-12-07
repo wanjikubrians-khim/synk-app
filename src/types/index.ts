@@ -6,6 +6,7 @@ export interface Profile {
   full_name: string | null;
   avatar_url: string | null;
   tagline: string | null;
+  default_space_id?: string | null;
   created_at: string;
 }
 
