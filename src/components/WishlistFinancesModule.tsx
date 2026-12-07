@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { useSynk } from '@/lib/store';
 import { WishlistItem, GoalFrequency } from '@/types';
 import { PiggyBank, Plus, CheckCircle2, ExternalLink, Calendar, Edit3, Trash2, X } from 'lucide-react';
+import { BudgetPlannerModule } from './BudgetPlannerModule';
 
 const FREQUENCY_OPTIONS: { key: GoalFrequency; label: string; desc: string }[] = [
   { key: 'monthly', label: 'Monthly Goal', desc: 'Saved or spent each month' },
@@ -32,7 +33,8 @@ function getEndOfMonthDate(yearMonth: string): string {
 }
 
 export function WishlistFinancesModule() {
-  const { wishlistItems, activeSpaceId, spaces, addWishlistItem, updateWishlistItem, deleteWishlistItem, contributeToWishlist } = useSynk();
+  const { wishlistItems, budgetPlans, activeSpaceId, spaces, addWishlistItem, updateWishlistItem, deleteWishlistItem, contributeToWishlist } = useSynk();
+  const [financeMode, setFinanceMode] = useState<'goals' | 'budget'>('goals');
   
   const [currency, setCurrency] = useState<string>(() => {
     if (typeof window !== 'undefined') {
@@ -252,20 +254,61 @@ export function WishlistFinancesModule() {
     return 'General Savings';
   };
 
+  const budgetCount = budgetPlans.filter(
+    (b) => activeSpaceId === 'all' || b.space_id === activeSpaceId
+  ).length;
+
   return (
     <div className="space-y-4">
-      {/* Top Header & Actions */}
-      <div className="flex items-center justify-between">
-        <div>
+      {/* Top Mode Switcher: Savings Goals vs Budget Plan */}
+      <div className="bg-[#EAECEF]/80 p-1 rounded-full grid grid-cols-2 gap-1">
+        <button
+          type="button"
+          onClick={() => setFinanceMode('goals')}
+          className={`py-2 px-3 rounded-full text-xs font-bold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap ${
+            financeMode === 'goals'
+              ? 'bg-white text-[#111315] shadow-xs'
+              : 'text-[#7E8695] hover:text-[#111315]'
+          }`}
+        >
+          <span>Savings Goals</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setFinanceMode('budget')}
+          className={`py-2 px-3 rounded-full text-xs font-bold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap ${
+            financeMode === 'budget'
+              ? 'bg-white text-[#111315] shadow-xs'
+              : 'text-[#7E8695] hover:text-[#111315]'
+          }`}
+        >
+          <span>Budget Plan</span>
+          {budgetCount > 0 && (
+            <span
+              className={`text-[10px] px-1.5 py-0.2 rounded-full ${
+                financeMode === 'budget' ? 'bg-[#E6F8F3] text-[#00BA88]' : 'bg-white/70 text-[#7E8695]'
+              }`}
+            >
+              {budgetCount}
+            </span>
+          )}
+        </button>
+      </div>
+
+      {/* Top Header & Shared Currency Selector */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0">
           <h2 className="text-base font-extrabold text-[#111315] tracking-tight">
-            Goals & Savings
+            {financeMode === 'budget' ? 'Budget Planner' : 'Goals & Savings'}
           </h2>
           <p className="text-xs text-[#7E8695] mt-0.5">
-            {filteredItems.length} active {filteredItems.length === 1 ? 'goal' : 'goals'}
+            {financeMode === 'budget'
+              ? 'Auto-calculates item costs as you add them'
+              : `${filteredItems.length} active ${filteredItems.length === 1 ? 'goal' : 'goals'}`}
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           {/* Currency Selector */}
           <select
             value={currency}
@@ -279,16 +322,23 @@ export function WishlistFinancesModule() {
             <option value="£">£</option>
           </select>
 
-          <button
-            onClick={handleOpenAddSheet}
-            disabled={spaces.length === 0}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#181A1D] text-white text-xs font-bold shadow-soft active:scale-95 transition-transform disabled:opacity-50 disabled:pointer-events-none"
-          >
-            <Plus className="w-3.5 h-3.5 stroke-[3]" />
-            <span>New Goal</span>
-          </button>
+          {financeMode === 'goals' && (
+            <button
+              onClick={handleOpenAddSheet}
+              disabled={spaces.length === 0}
+              className="flex items-center gap-1 px-3.5 py-2 rounded-full bg-[#181A1D] text-white text-xs font-bold whitespace-nowrap shadow-soft active:scale-95 transition-transform disabled:opacity-50 disabled:pointer-events-none"
+            >
+              <Plus className="w-3.5 h-3.5 stroke-[3] shrink-0" />
+              <span>New Goal</span>
+            </button>
+          )}
         </div>
       </div>
+
+      {financeMode === 'budget' ? (
+        <BudgetPlannerModule currency={currency} formatMoney={formatMoney} />
+      ) : (
+        <>
 
       {/* Frequency Filter Pills */}
       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1">
@@ -892,6 +942,8 @@ export function WishlistFinancesModule() {
             </form>
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   );
