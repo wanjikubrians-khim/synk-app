@@ -4,6 +4,7 @@ import React, { useMemo, useState } from 'react';
 import { useSynk } from '@/lib/store';
 import { BudgetItem, Commitment } from '@/types';
 import {
+  AlertCircle,
   Calculator,
   Calendar,
   Check,
@@ -178,11 +179,21 @@ export function BudgetPlannerModule({
     setShowNewBudgetSheet(true);
   };
 
+  const isNewBudgetDateInvalid = Boolean(
+    newBudgetStartDate && newBudgetEndDate && newBudgetEndDate < newBudgetStartDate
+  );
+  const isEditBudgetDateInvalid = Boolean(
+    editBudgetStartDate && editBudgetEndDate && editBudgetEndDate < editBudgetStartDate
+  );
+
   const handleCreateBudget = (e: React.FormEvent) => {
     e.preventDefault();
     setBudgetFormError(null);
     if (!newBudgetTitle.trim()) {
       setBudgetFormError('Give your budget a name.');
+      return;
+    }
+    if (isNewBudgetDateInvalid) {
       return;
     }
 
@@ -229,7 +240,7 @@ export function BudgetPlannerModule({
 
   const handleSaveEditBudget = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeBudget || !editBudgetTitle.trim()) return;
+    if (!activeBudget || !editBudgetTitle.trim() || isEditBudgetDateInvalid) return;
     updateBudgetPlan(activeBudget.id, {
       title: editBudgetTitle.trim(),
       budget_limit: Math.max(0, parseFloat(editBudgetLimit) || 0),
@@ -677,30 +688,47 @@ export function BudgetPlannerModule({
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block text-[11px] font-bold text-[#7E8695] mb-1">
-                    Date / Start (optional)
-                  </label>
-                  <input
-                    type="date"
-                    value={newBudgetStartDate}
-                    onChange={(e) => setNewBudgetStartDate(e.target.value)}
-                    className="w-full bg-[#F4F6F8] rounded-2xl px-3 py-2.5 text-xs text-[#111315] focus:outline-none"
-                  />
+              <div className="space-y-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#7E8695] mb-1">
+                      Date / Start (optional)
+                    </label>
+                    <input
+                      type="date"
+                      value={newBudgetStartDate}
+                      onChange={(e) => setNewBudgetStartDate(e.target.value)}
+                      className="w-full bg-[#F4F6F8] rounded-2xl px-3 py-2.5 text-xs text-[#111315] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      className={`block text-[11px] font-bold mb-1 ${
+                        isNewBudgetDateInvalid ? 'text-[#FF3B69]' : 'text-[#7E8695]'
+                      }`}
+                    >
+                      End Date (optional)
+                    </label>
+                    <input
+                      type="date"
+                      value={newBudgetEndDate}
+                      min={newBudgetStartDate || undefined}
+                      onChange={(e) => setNewBudgetEndDate(e.target.value)}
+                      aria-invalid={isNewBudgetDateInvalid}
+                      className={`w-full rounded-2xl px-3 py-2.5 text-xs focus:outline-none transition-all ${
+                        isNewBudgetDateInvalid
+                          ? 'bg-[#FFF0F4] text-[#B91C1C] ring-2 ring-[#FF3B69] border border-[#FF3B69]/40'
+                          : 'bg-[#F4F6F8] text-[#111315]'
+                      }`}
+                    />
+                  </div>
                 </div>
-                <div>
-                  <label className="block text-[11px] font-bold text-[#7E8695] mb-1">
-                    End Date (optional)
-                  </label>
-                  <input
-                    type="date"
-                    value={newBudgetEndDate}
-                    min={newBudgetStartDate || undefined}
-                    onChange={(e) => setNewBudgetEndDate(e.target.value)}
-                    className="w-full bg-[#F4F6F8] rounded-2xl px-3 py-2.5 text-xs text-[#111315] focus:outline-none"
-                  />
-                </div>
+                {isNewBudgetDateInvalid && (
+                  <div className="p-2.5 rounded-2xl bg-[#FFF0F4] border border-[#FF3B69]/30 text-[#D32F2F] text-[11px] font-bold flex items-center gap-1.5">
+                    <AlertCircle className="w-3.5 h-3.5 text-[#FF3B69] shrink-0" />
+                    <span>End date cannot be earlier than start date.</span>
+                  </div>
+                )}
               </div>
 
               {spacePlans.length > 0 && (
@@ -734,7 +762,8 @@ export function BudgetPlannerModule({
 
               <button
                 type="submit"
-                className="w-full py-3.5 rounded-full bg-[#181A1D] text-white text-xs font-bold active:scale-[0.98] shadow-lg"
+                disabled={isNewBudgetDateInvalid}
+                className="w-full py-3.5 rounded-full bg-[#181A1D] text-white text-xs font-bold active:scale-[0.98] shadow-lg disabled:opacity-45 disabled:pointer-events-none"
               >
                 Create Budget
               </button>
@@ -789,30 +818,47 @@ export function BudgetPlannerModule({
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block text-[11px] font-bold text-[#7E8695] mb-1">
-                    Date / Start (optional)
-                  </label>
-                  <input
-                    type="date"
-                    value={editBudgetStartDate}
-                    onChange={(e) => setEditBudgetStartDate(e.target.value)}
-                    className="w-full bg-[#F4F6F8] rounded-2xl px-3 py-2.5 text-xs text-[#111315] focus:outline-none"
-                  />
+              <div className="space-y-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#7E8695] mb-1">
+                      Date / Start (optional)
+                    </label>
+                    <input
+                      type="date"
+                      value={editBudgetStartDate}
+                      onChange={(e) => setEditBudgetStartDate(e.target.value)}
+                      className="w-full bg-[#F4F6F8] rounded-2xl px-3 py-2.5 text-xs text-[#111315] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      className={`block text-[11px] font-bold mb-1 ${
+                        isEditBudgetDateInvalid ? 'text-[#FF3B69]' : 'text-[#7E8695]'
+                      }`}
+                    >
+                      End Date (optional)
+                    </label>
+                    <input
+                      type="date"
+                      value={editBudgetEndDate}
+                      min={editBudgetStartDate || undefined}
+                      onChange={(e) => setEditBudgetEndDate(e.target.value)}
+                      aria-invalid={isEditBudgetDateInvalid}
+                      className={`w-full rounded-2xl px-3 py-2.5 text-xs focus:outline-none transition-all ${
+                        isEditBudgetDateInvalid
+                          ? 'bg-[#FFF0F4] text-[#B91C1C] ring-2 ring-[#FF3B69] border border-[#FF3B69]/40'
+                          : 'bg-[#F4F6F8] text-[#111315]'
+                      }`}
+                    />
+                  </div>
                 </div>
-                <div>
-                  <label className="block text-[11px] font-bold text-[#7E8695] mb-1">
-                    End Date (optional)
-                  </label>
-                  <input
-                    type="date"
-                    value={editBudgetEndDate}
-                    min={editBudgetStartDate || undefined}
-                    onChange={(e) => setEditBudgetEndDate(e.target.value)}
-                    className="w-full bg-[#F4F6F8] rounded-2xl px-3 py-2.5 text-xs text-[#111315] focus:outline-none"
-                  />
-                </div>
+                {isEditBudgetDateInvalid && (
+                  <div className="p-2.5 rounded-2xl bg-[#FFF0F4] border border-[#FF3B69]/30 text-[#D32F2F] text-[11px] font-bold flex items-center gap-1.5">
+                    <AlertCircle className="w-3.5 h-3.5 text-[#FF3B69] shrink-0" />
+                    <span>End date cannot be earlier than start date.</span>
+                  </div>
+                )}
               </div>
 
               {spacePlans.length > 0 && (
@@ -838,7 +884,8 @@ export function BudgetPlannerModule({
               <div className="flex gap-2 pt-1">
                 <button
                   type="submit"
-                  className="flex-1 py-3.5 rounded-full bg-[#181A1D] text-white text-xs font-bold active:scale-[0.98] shadow-md"
+                  disabled={isEditBudgetDateInvalid}
+                  className="flex-1 py-3.5 rounded-full bg-[#181A1D] text-white text-xs font-bold active:scale-[0.98] shadow-md disabled:opacity-45 disabled:pointer-events-none"
                 >
                   Save Changes
                 </button>
