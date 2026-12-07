@@ -375,6 +375,7 @@ export function MessagesModule({
     initialTaggedCommitmentId || null
   );
 
+  const feedRef = useRef<HTMLDivElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const messageRefs = useRef<Record<string, HTMLDivElement | null>>({});
@@ -404,9 +405,11 @@ export function MessagesModule({
     }
   }, [markChatSeen, markSpaceMessagesSeen, chatMessages.length, effectiveSpaceId]);
 
-  // Auto-scroll to newest message
+  // Auto-scroll only the internal messages feed (never the outer document viewport)
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const feed = feedRef.current;
+    if (!feed) return;
+    feed.scrollTo({ top: feed.scrollHeight, behavior: 'smooth' });
   }, [chatMessages.length, effectiveSpaceId]);
 
   // Clean up microphone stream & recorder if user leaves chat
@@ -457,8 +460,12 @@ export function MessagesModule({
 
   const scrollToMessage = (messageId: string) => {
     const el = messageRefs.current[messageId];
-    if (!el) return;
-    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const feed = feedRef.current;
+    if (!el || !feed) return;
+    const feedRect = feed.getBoundingClientRect();
+    const elRect = el.getBoundingClientRect();
+    const targetTop = feed.scrollTop + (elRect.top - feedRect.top) - feed.clientHeight / 2 + elRect.height / 2;
+    feed.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
     setHighlightedMessageId(messageId);
     setTimeout(() => {
       setHighlightedMessageId((prev) => (prev === messageId ? null : prev));
@@ -745,7 +752,7 @@ export function MessagesModule({
   }
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col gap-2">
+    <div className="flex-1 min-h-0 h-full flex flex-col gap-2 overflow-hidden">
       {/* Space Switcher Pills (when user belongs to multiple shared spaces) */}
       {sharedSpaces.length > 1 && (
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5 shrink-0">
@@ -840,6 +847,7 @@ export function MessagesModule({
 
         {/* Messages Feed */}
         <div
+          ref={feedRef}
           onClick={() => {
             if (selectedMessageId) setSelectedMessageId(null);
           }}

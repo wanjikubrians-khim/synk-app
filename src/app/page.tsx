@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useSynk } from '@/lib/store';
 import { TopBar } from '@/components/TopBar';
 import { BottomTabBar, MobileTab } from '@/components/BottomTabBar';
@@ -14,6 +14,17 @@ import { NotificationsModule } from '@/components/NotificationsModule';
 import { AuthScreen } from '@/components/AuthScreen';
 import { Commitment } from '@/types';
 import { Calendar, AlertCircle, Bell, MessageCircle, X } from 'lucide-react';
+
+function isTextEntryElement(el: EventTarget | null): boolean {
+  if (!(el instanceof HTMLElement)) return false;
+  if (el.isContentEditable) return true;
+  if (el.tagName === 'TEXTAREA') return true;
+  if (el.tagName === 'INPUT') {
+    const type = (el as HTMLInputElement).type.toLowerCase();
+    return !['checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'range', 'color', 'hidden'].includes(type);
+  }
+  return false;
+}
 
 export default function Home() {
   const {
@@ -35,6 +46,66 @@ export default function Home() {
   const [focusedCommitmentId, setFocusedCommitmentId] = useState<string | null>(null);
   const [chatTaggedCommitmentId, setChatTaggedCommitmentId] = useState<string | null>(null);
   const [managingSpaceId, setManagingSpaceId] = useState<string | null>(null);
+  const [isTyping, setIsTyping] = useState(false);
+  const [chatViewportHeight, setChatViewportHeight] = useState<number | null>(null);
+
+  // Detect focused text inputs & mobile soft keyboard to hide bottom navbar and keep chat sized cleanly
+  useEffect(() => {
+    let blurTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const handleFocusIn = (e: FocusEvent) => {
+      if (isTextEntryElement(e.target)) {
+        if (blurTimer) {
+          clearTimeout(blurTimer);
+          blurTimer = null;
+        }
+        setIsTyping(true);
+      }
+    };
+
+    const handleFocusOut = () => {
+      if (blurTimer) clearTimeout(blurTimer);
+      blurTimer = setTimeout(() => {
+        setIsTyping(isTextEntryElement(document.activeElement));
+      }, 120);
+    };
+
+    const handleViewportResize = () => {
+      const vv = window.visualViewport;
+      if (!vv) return;
+      setChatViewportHeight(Math.round(vv.height));
+      if (vv.height < window.innerHeight * 0.78) {
+        setIsTyping(true);
+      } else if (!isTextEntryElement(document.activeElement)) {
+        setIsTyping(false);
+      }
+    };
+
+    document.addEventListener('focusin', handleFocusIn);
+    document.addEventListener('focusout', handleFocusOut);
+    window.visualViewport?.addEventListener('resize', handleViewportResize);
+
+    return () => {
+      if (blurTimer) clearTimeout(blurTimer);
+      document.removeEventListener('focusin', handleFocusIn);
+      document.removeEventListener('focusout', handleFocusOut);
+      window.visualViewport?.removeEventListener('resize', handleViewportResize);
+    };
+  }, []);
+
+  // Prevent outer document scroll when Chat view is open so header and composer stay pinned
+  useEffect(() => {
+    if (activeTab !== 'chat') return;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    const prevBodyOverflow = document.body.style.overflow;
+    document.documentElement.style.overflow = 'hidden';
+    document.body.style.overflow = 'hidden';
+    window.scrollTo(0, 0);
+    return () => {
+      document.documentElement.style.overflow = prevHtmlOverflow;
+      document.body.style.overflow = prevBodyOverflow;
+    };
+  }, [activeTab]);
 
   // Loading / hydration screen
   if (!isAuthReady) {
@@ -48,9 +119,6 @@ export default function Home() {
   }
 
   // Not signed in: gate with AuthScreen
-  // If first time visiting -> Sign Up
-  // If returning user who signed out or was inactive -> Sign In
-  // Signed out, or signed in but profile not set up yet
   if (!isAuthenticated || needsOnboarding) {
     return (
       <AuthScreen
@@ -102,8 +170,9 @@ export default function Home() {
 
   return (
     <div
+      style={isChatView && chatViewportHeight ? { height: `${chatViewportHeight}px` } : undefined}
       className={`${
-        isChatView ? 'h-[100dvh] overflow-hidden' : 'min-h-screen'
+        isChatView ? 'fixed inset-0 h-[100dvh] overflow-hidden' : 'min-h-screen'
       } bg-[#F4F6F8] text-[#111315] flex flex-col font-sans selection:bg-[#00BA88]/20`}
     >
       {/* Floating Incoming Message / App Notification Popup Banner */}
@@ -177,8 +246,10 @@ export default function Home() {
       <main
         className={
           isChatView
-            ? 'flex-1 min-h-0 max-w-md w-full mx-auto px-4 pt-1 pb-24 flex flex-col overflow-hidden'
-            : 'flex-1 max-w-md w-full mx-auto px-5 pt-2 pb-28'
+            ? `flex-1 min-h-0 max-w-md w-full mx-auto px-4 pt-1 flex flex-col overflow-hidden ${
+                isTyping ? 'pb-2' : 'pb-[84px]'
+              }`
+            : `flex-1 max-w-md w-full mx-auto px-5 pt-2 ${isTyping ? 'pb-6' : 'pb-28'}`
         }
       >
         {activeTab === 'dates' && (
@@ -205,12 +276,13 @@ export default function Home() {
         )}
       </main>
 
-      {/* Floating Dark Island Dock Navigation */}
+      {/* Floating Dark Island Dock Navigation (hidden while typing) */}
       <BottomTabBar
         activeTab={activeTab}
         onTabChange={setActiveTab}
         restockBadgeCount={lowStockCount}
         chatBadgeCount={unreadMessageCount}
+        hidden={isTyping}
       />
     </div>
   );
