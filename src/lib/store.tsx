@@ -90,6 +90,7 @@ interface SynkContextType {
   updateRestockItem: (id: string, updates: Partial<RestockItem>) => void;
   deleteRestockItem: (id: string) => void;
   addMealPlan: (meal: Omit<MealPlan, 'id'>) => Result;
+  addMealPlans: (meals: Omit<MealPlan, 'id'>[]) => Result;
   updateMealPlan: (id: string, updates: Partial<MealPlan>) => void;
   deleteMealPlan: (id: string) => void;
   addWishlistItem: (item: Omit<WishlistItem, 'id'>) => Result;
@@ -157,7 +158,7 @@ const LEGACY_KEYS = [
 // Columns the client is allowed to write, per table (prevents sending UI-only fields or ids)
 const COMMITMENT_COLS = ['title', 'notes', 'location', 'start_time', 'end_time', 'status', 'visibility', 'category', 'space_id', 'reminder', 'partner_approved'] as const;
 const RESTOCK_COLS = ['name', 'category', 'quantity', 'is_low', 'is_completed', 'space_id'] as const;
-const MEAL_COLS = ['plan_date', 'meal_type', 'title', 'notes', 'space_id'] as const;
+const MEAL_COLS = ['plan_date', 'meal_type', 'title', 'notes', 'space_id', 'is_leftover', 'is_eating_out', 'batch_id'] as const;
 const WISHLIST_COLS = ['title', 'url', 'target_amount', 'current_amount', 'frequency', 'target_date', 'cooling_hours', 'cooling_until', 'is_purchased', 'space_id'] as const;
 const PROFILE_COLS = ['full_name', 'username', 'avatar_url', 'tagline'] as const;
 const SPACE_COLS = ['name', 'partner_name'] as const;
@@ -1290,6 +1291,30 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     return { success: true };
   };
 
+  const addMealPlans = (mealsData: Omit<MealPlan, 'id'>[]): Result => {
+    if (mealsData.length === 0) return { success: false, message: 'No meals to add.' };
+    const newMeals: MealPlan[] = [];
+    for (const mealData of mealsData) {
+      const targetSpaceId = resolveSpaceId(mealData.space_id);
+      if (!targetSpaceId) {
+        return { success: false, message: 'Pick a space first' };
+      }
+      newMeals.push({ ...mealData, id: generateUUID(), space_id: targetSpaceId });
+    }
+    setMealPlans((prev) => {
+      const updated = [...newMeals, ...prev];
+      saveState(STORAGE_KEYS.MEALS, updated);
+      return updated;
+    });
+    const cloudRows = newMeals
+      .filter((m) => isValidUUID(m.space_id))
+      .map((m) => ({ id: m.id, ...pick<MealPlan>(m, MEAL_COLS) }));
+    if (cloud && cloudRows.length > 0) {
+      persist('add meal', 'meal_plans', cloud.from('meal_plans').insert(cloudRows));
+    }
+    return { success: true };
+  };
+
   const updateMealPlan = (id: string, updates: Partial<MealPlan>) => {
     const updated = mealPlans.map((meal) => (meal.id === id ? { ...meal, ...updates } : meal));
     setMealPlans(updated);
@@ -1978,6 +2003,7 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
         updateRestockItem,
         deleteRestockItem,
         addMealPlan,
+        addMealPlans,
         updateMealPlan,
         deleteMealPlan,
         addWishlistItem,

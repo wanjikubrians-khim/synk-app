@@ -77,9 +77,12 @@ export interface MealPlan {
   id: string;
   space_id: string;
   plan_date: string; // YYYY-MM-DD
-  meal_type: 'breakfast' | 'lunch' | 'dinner' | 'prep' | 'snack';
+  meal_type: string;
   title: string;
   notes?: string;
+  is_leftover?: boolean;
+  is_eating_out?: boolean;
+  batch_id?: string | null;
 }
 
 export type GoalFrequency = 'weekly' | 'monthly' | 'date' | 'general';
