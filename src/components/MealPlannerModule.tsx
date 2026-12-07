@@ -5,6 +5,7 @@ import { useSynk } from '@/lib/store';
 import { MealPlan } from '@/types';
 import {
   Calendar,
+  Check,
   ChefHat,
   ChevronLeft,
   ChevronRight,
@@ -19,6 +20,14 @@ import {
 } from 'lucide-react';
 import { createWhatsAppShareUrl } from '@/lib/whatsapp';
 import { WhatsAppIcon } from './icons/WhatsAppIcon';
+import {
+  LEFTOVER_SLOT_OPTIONS,
+  buildLeftoverMealRows,
+  getRestOfDayLeftoverKeys,
+  makeLeftoverKey,
+  normalizeLeftoverSelections,
+  toggleLeftoverKey,
+} from '@/lib/meal-leftovers';
 
 type ViewMode = 'timetable' | 'list';
 type DurationFilter = 'week' | 'weekend' | 'two-weeks' | 'month' | 'all';
@@ -101,6 +110,220 @@ function makeBatchUuid(): string {
   });
 }
 
+interface LeftoverSchedulePickerProps {
+  baseDate: string;
+  mainSlot: string;
+  selectedKeys: string[];
+  onChangeKeys: (next: string[]) => void;
+  visibleDays: number;
+  onAddDay: () => void;
+  existingKeys?: Set<string>;
+  heading: string;
+  icon: 'repeat' | 'copy';
+}
+
+function LeftoverSchedulePicker({
+  baseDate,
+  mainSlot,
+  selectedKeys,
+  onChangeKeys,
+  visibleDays,
+  onAddDay,
+  existingKeys,
+  heading,
+  icon,
+}: LeftoverSchedulePickerProps) {
+  const cleanMain = mainSlot.trim().toLowerCase();
+  const normalized = normalizeLeftoverSelections(selectedKeys, cleanMain).filter(
+    ({ dayOffset, slot }) => !existingKeys?.has(makeLeftoverKey(dayOffset, slot))
+  );
+  const selectedSet = new Set(normalized.map((s) => makeLeftoverKey(s.dayOffset, s.slot)));
+
+  const restOfDayKeys = getRestOfDayLeftoverKeys(cleanMain).filter((k) => !existingKeys?.has(k));
+  const nextDayLunchSupperKeys = [makeLeftoverKey(1, 'lunch'), makeLeftoverKey(1, 'supper')].filter(
+    (k) => !existingKeys?.has(k)
+  );
+
+  const toggleGroup = (groupKeys: string[]) => {
+    if (groupKeys.length === 0) return;
+    const allSelected = groupKeys.every((k) => selectedSet.has(k));
+    if (allSelected) {
+      const removeSet = new Set(groupKeys);
+      onChangeKeys(selectedKeys.filter((k) => !removeSet.has(k)));
+    } else {
+      const merged = new Set(selectedKeys);
+      groupKeys.forEach((k) => merged.add(k));
+      onChangeKeys(Array.from(merged));
+    }
+  };
+
+  // Group selected leftover slots by day for a clean summary preview
+  const previewGroups = new Map<number, string[]>();
+  for (const item of normalized) {
+    const list = previewGroups.get(item.dayOffset) || [];
+    list.push(formatMealSlotLabel(item.slot));
+    previewGroups.set(item.dayOffset, list);
+  }
+  const previewByDay = Array.from(previewGroups.entries()).map(([offset, slots]) => {
+    const iso = addDaysIso(baseDate, offset);
+    const dayLabel = parseLocalDate(iso).toLocaleDateString('en-US', {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+    });
+    return `${dayLabel}: ${slots.join(', ')}`;
+  });
+
+  return (
+    <div className="bg-[#F9FAFB] rounded-2xl p-3.5 space-y-3 border border-black/[0.03]">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 min-w-0">
+          {icon === 'repeat' ? (
+            <Repeat className="w-3.5 h-3.5 text-[#00BA88] shrink-0" />
+          ) : (
+            <Copy className="w-3.5 h-3.5 text-[#00BA88] shrink-0" />
+          )}
+          <span className="text-xs font-extrabold text-[#111315] truncate">{heading}</span>
+        </div>
+        {normalized.length > 0 && (
+          <button
+            type="button"
+            onClick={() => onChangeKeys([])}
+            className="text-[10px] font-bold text-[#7E8695] hover:text-[#FF3B69] shrink-0"
+          >
+            Clear ({normalized.length})
+          </button>
+        )}
+      </div>
+
+      {/* Quick 1-tap helpers (still fully editable pill-by-pill below) */}
+      <div className="flex flex-wrap gap-1.5">
+        {restOfDayKeys.length > 0 && (
+          <button
+            type="button"
+            onClick={() => toggleGroup(restOfDayKeys)}
+            className={`px-2.5 py-1 rounded-full text-[10px] font-bold transition-all ${
+              restOfDayKeys.every((k) => selectedSet.has(k))
+                ? 'bg-[#181A1D] text-white'
+                : 'bg-white text-[#555A64] border border-black/[0.06] hover:border-black/15'
+            }`}
+          >
+            + Rest of same day
+          </button>
+        )}
+        {nextDayLunchSupperKeys.length > 0 && (
+          <button
+            type="button"
+            onClick={() => toggleGroup(nextDayLunchSupperKeys)}
+            className={`px-2.5 py-1 rounded-full text-[10px] font-bold transition-all ${
+              nextDayLunchSupperKeys.every((k) => selectedSet.has(k))
+                ? 'bg-[#181A1D] text-white'
+                : 'bg-white text-[#555A64] border border-black/[0.06] hover:border-black/15'
+            }`}
+          >
+            + Next day Lunch & Supper
+          </button>
+        )}
+      </div>
+
+      {/* Day x Slot tap matrix */}
+      <div className="space-y-2.5">
+        {Array.from({ length: visibleDays }, (_, offset) => {
+          const iso = addDaysIso(baseDate, offset);
+          const shortDate = parseLocalDate(iso).toLocaleDateString('en-US', {
+            weekday: 'short',
+            month: 'short',
+            day: 'numeric',
+          });
+          const dayPrefix = offset === 0 ? 'Same day' : offset === 1 ? 'Next day' : `+${offset} days`;
+
+          return (
+            <div key={offset} className="space-y-1">
+              <div className="flex items-center gap-1.5 text-[10px] font-bold text-[#7E8695]">
+                <span className="text-[#111315]">{dayPrefix}</span>
+                <span>·</span>
+                <span>{shortDate}</span>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {LEFTOVER_SLOT_OPTIONS.map((slotOpt) => {
+                  const key = makeLeftoverKey(offset, slotOpt.value);
+                  const isPrimary = offset === 0 && slotOpt.value === cleanMain;
+                  const isAlreadyOnPlan = Boolean(existingKeys?.has(key));
+                  const isSelected = selectedSet.has(key);
+
+                  if (isPrimary) {
+                    return (
+                      <span
+                        key={key}
+                        className="px-2.5 py-1 rounded-xl text-[11px] font-bold bg-[#181A1D] text-white inline-flex items-center gap-1"
+                      >
+                        <span>{slotOpt.label}</span>
+                        <span className="text-[9px] font-extrabold opacity-75">Main</span>
+                      </span>
+                    );
+                  }
+
+                  if (isAlreadyOnPlan) {
+                    return (
+                      <span
+                        key={key}
+                        className="px-2.5 py-1 rounded-xl text-[11px] font-bold bg-[#EAECEF] text-[#7E8695] inline-flex items-center gap-1"
+                      >
+                        <Check className="w-3 h-3" />
+                        <span>{slotOpt.label}</span>
+                      </span>
+                    );
+                  }
+
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => onChangeKeys(toggleLeftoverKey(selectedKeys, offset, slotOpt.value, cleanMain))}
+                      className={`px-2.5 py-1 rounded-xl text-[11px] font-bold transition-all active:scale-95 inline-flex items-center gap-1 ${
+                        isSelected
+                          ? 'bg-[#E6F8F3] text-[#00BA88] border border-[#00BA88]/40'
+                          : 'bg-white text-[#555A64] border border-black/[0.06] hover:border-black/15'
+                      }`}
+                      aria-pressed={isSelected}
+                    >
+                      {isSelected && <Check className="w-3 h-3 stroke-[2.5]" />}
+                      <span>{slotOpt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {visibleDays < 7 && (
+        <button
+          type="button"
+          onClick={onAddDay}
+          className="text-[11px] font-bold text-[#00BA88] hover:underline inline-flex items-center gap-1"
+        >
+          <Plus className="w-3 h-3 stroke-[2.5]" />
+          <span>Add another day</span>
+        </button>
+      )}
+
+      {previewByDay.length > 0 && (
+        <div className="text-[10px] text-[#555A64] space-y-0.5 bg-white rounded-xl p-2.5 border border-black/[0.03]">
+          <div className="font-bold text-[#00BA88]">
+            Adds {normalized.length} leftover {normalized.length === 1 ? 'serving' : 'servings'}:
+          </div>
+          {previewByDay.map((line) => (
+            <div key={line}>• {line}</div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function MealPlannerModule() {
   const {
     mealPlans,
@@ -133,8 +356,8 @@ export function MealPlannerModule() {
   const [notes, setNotes] = useState('');
   const [isEatingOut, setIsEatingOut] = useState(false);
   const [isLeftoverNew, setIsLeftoverNew] = useState(false);
-  const [carryOverDays, setCarryOverDays] = useState<0 | 1 | 2>(0);
-  const [carryOverSlot, setCarryOverSlot] = useState<string>('same');
+  const [leftoverKeys, setLeftoverKeys] = useState<string[]>([]);
+  const [leftoverVisibleDays, setLeftoverVisibleDays] = useState<number>(3);
 
   // Edit meal state
   const [editingMeal, setEditingMeal] = useState<MealPlan | null>(null);
@@ -144,7 +367,8 @@ export function MealPlannerModule() {
   const [editNotes, setEditNotes] = useState('');
   const [editIsLeftover, setEditIsLeftover] = useState(false);
   const [editIsEatingOut, setEditIsEatingOut] = useState(false);
-  const [quickCarrySlot, setQuickCarrySlot] = useState('lunch');
+  const [editLeftoverKeys, setEditLeftoverKeys] = useState<string[]>([]);
+  const [editLeftoverVisibleDays, setEditLeftoverVisibleDays] = useState<number>(3);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -246,6 +470,47 @@ export function MealPlannerModule() {
       });
   }, [filteredMealsBySpace, durationFilter, todayIso]);
 
+  const activeNewMainSlot =
+    mealTypeChoice === 'Custom' && customMealType.trim()
+      ? customMealType.trim().toLowerCase()
+      : mealTypeChoice.trim().toLowerCase();
+
+  const normalizedNewLeftovers = useMemo(
+    () => (isEatingOut ? [] : normalizeLeftoverSelections(leftoverKeys, activeNewMainSlot)),
+    [isEatingOut, leftoverKeys, activeNewMainSlot]
+  );
+
+  const editExistingLeftoverKeys = useMemo(() => {
+    const existing = new Set<string>();
+    if (!editingMeal || !editPlanDate) return existing;
+    const baseMs = parseLocalDate(editPlanDate).getTime();
+    const dayMs = 86400000;
+    const targetTitle = editTitle.trim().toLowerCase();
+
+    for (const m of mealPlans) {
+      if (m.id === editingMeal.id || m.space_id !== editingMeal.space_id) continue;
+      const sameBatch = Boolean(editingMeal.batch_id && m.batch_id === editingMeal.batch_id);
+      const sameDish = Boolean(targetTitle && m.title.trim().toLowerCase() === targetTitle);
+      if (!sameBatch && !sameDish) continue;
+
+      const diffDays = Math.round((parseLocalDate(m.plan_date).getTime() - baseMs) / dayMs);
+      if (diffDays >= 0 && diffDays < 7) {
+        existing.add(makeLeftoverKey(diffDays, m.meal_type));
+      }
+    }
+    return existing;
+  }, [editingMeal, editPlanDate, editTitle, mealPlans]);
+
+  const normalizedEditLeftovers = useMemo(
+    () =>
+      editIsEatingOut
+        ? []
+        : normalizeLeftoverSelections(editLeftoverKeys, editMealType).filter(
+            ({ dayOffset, slot }) => !editExistingLeftoverKeys.has(makeLeftoverKey(dayOffset, slot))
+          ),
+    [editIsEatingOut, editLeftoverKeys, editMealType, editExistingLeftoverKeys]
+  );
+
   const handleOpenAddSheet = (prefillDate?: string, prefillSlot?: string) => {
     setPlanDate(prefillDate || todayIso);
     setMealTypeChoice(prefillSlot || 'Supper');
@@ -254,8 +519,8 @@ export function MealPlannerModule() {
     setNotes('');
     setIsEatingOut(false);
     setIsLeftoverNew(false);
-    setCarryOverDays(0);
-    setCarryOverSlot('same');
+    setLeftoverKeys([]);
+    setLeftoverVisibleDays(3);
     setPickerSpaceId('');
     setAddError(null);
     setShowAddSheet(true);
@@ -269,12 +534,16 @@ export function MealPlannerModule() {
     setEditNotes(m.notes || '');
     setEditIsLeftover(Boolean(m.is_leftover));
     setEditIsEatingOut(Boolean(m.is_eating_out));
-    setQuickCarrySlot(m.meal_type.toLowerCase() === 'supper' || m.meal_type.toLowerCase() === 'dinner' ? 'lunch' : m.meal_type.toLowerCase());
+    setEditLeftoverKeys([]);
+    setEditLeftoverVisibleDays(3);
   };
 
   const handleSaveEditMeal = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingMeal || !editTitle.trim()) return;
+    const shouldAddLeftovers = !editIsEatingOut && normalizedEditLeftovers.length > 0;
+    const batchId = shouldAddLeftovers ? editingMeal.batch_id || makeBatchUuid() : editingMeal.batch_id ?? null;
+
     updateMealPlan(editingMeal.id, {
       title: editTitle.trim(),
       plan_date: editPlanDate,
@@ -282,30 +551,59 @@ export function MealPlannerModule() {
       notes: editNotes.trim() || undefined,
       is_leftover: editIsEatingOut ? false : editIsLeftover,
       is_eating_out: editIsEatingOut,
+      batch_id: batchId,
     });
+
+    if (shouldAddLeftovers && batchId) {
+      const leftoverRows = buildLeftoverMealRows({
+        spaceId: editingMeal.space_id,
+        baseDate: editPlanDate || editingMeal.plan_date,
+        mainSlot: editMealType,
+        title: editTitle.trim(),
+        notes: editNotes.trim() || undefined,
+        batchId,
+        selectedKeys: normalizedEditLeftovers.map((s) => makeLeftoverKey(s.dayOffset, s.slot)),
+        addDays: addDaysIso,
+      });
+      const res = leftoverRows.length > 1 ? addMealPlans(leftoverRows) : addMealPlan(leftoverRows[0]);
+      if (res.success) {
+        showToast(
+          `Saved + added ${leftoverRows.length} leftover ${leftoverRows.length === 1 ? 'serving' : 'servings'}`
+        );
+      }
+    }
+
+    setEditLeftoverKeys([]);
     setEditingMeal(null);
   };
 
   const handleQuickCarryOver = () => {
-    if (!editingMeal) return;
-    const nextDate = addDaysIso(editingMeal.plan_date, 1);
+    if (!editingMeal || normalizedEditLeftovers.length === 0) return;
+    const baseDate = editPlanDate || editingMeal.plan_date;
+    const baseTitle = editTitle.trim() || editingMeal.title;
+    const baseNotes = editNotes.trim() || undefined;
     const batchId = editingMeal.batch_id || makeBatchUuid();
     if (!editingMeal.batch_id) {
       updateMealPlan(editingMeal.id, { batch_id: batchId });
     }
-    const res = addMealPlan({
-      space_id: editingMeal.space_id,
-      plan_date: nextDate,
-      meal_type: quickCarrySlot,
-      title: editingMeal.title,
-      notes: editingMeal.notes,
-      is_leftover: true,
-      is_eating_out: false,
-      batch_id: batchId,
+
+    const leftoverRows = buildLeftoverMealRows({
+      spaceId: editingMeal.space_id,
+      baseDate,
+      mainSlot: editMealType,
+      title: baseTitle,
+      notes: baseNotes,
+      batchId,
+      selectedKeys: normalizedEditLeftovers.map((s) => makeLeftoverKey(s.dayOffset, s.slot)),
+      addDays: addDaysIso,
     });
+
+    const res = leftoverRows.length > 1 ? addMealPlans(leftoverRows) : addMealPlan(leftoverRows[0]);
     if (res.success) {
-      const nextLabel = parseLocalDate(nextDate).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
-      showToast(`Leftover added for ${nextLabel} (${formatMealSlotLabel(quickCarrySlot)})`);
+      showToast(
+        `Added ${leftoverRows.length} leftover ${leftoverRows.length === 1 ? 'serving' : 'servings'}`
+      );
+      setEditLeftoverKeys([]);
       setEditingMeal(null);
     }
   };
@@ -324,17 +622,13 @@ export function MealPlannerModule() {
       return;
     }
 
-    const rawMealType =
-      mealTypeChoice === 'Custom' && customMealType.trim()
-        ? customMealType.trim().toLowerCase()
-        : mealTypeChoice.trim().toLowerCase();
-
+    const rawMealType = activeNewMainSlot;
     if (!rawMealType) {
       setAddError('Choose a meal slot.');
       return;
     }
 
-    const batchId = !isEatingOut && carryOverDays > 0 ? makeBatchUuid() : null;
+    const batchId = !isEatingOut && normalizedNewLeftovers.length > 0 ? makeBatchUuid() : null;
     const rows: Omit<MealPlan, 'id'>[] = [
       {
         space_id: effectiveSpaceId,
@@ -348,20 +642,19 @@ export function MealPlannerModule() {
       },
     ];
 
-    if (!isEatingOut && carryOverDays > 0) {
-      const leftoverMealType = carryOverSlot === 'same' ? rawMealType : carryOverSlot;
-      for (let i = 1; i <= carryOverDays; i++) {
-        rows.push({
-          space_id: effectiveSpaceId,
-          plan_date: addDaysIso(planDate, i),
-          meal_type: leftoverMealType,
+    if (!isEatingOut && normalizedNewLeftovers.length > 0 && batchId) {
+      rows.push(
+        ...buildLeftoverMealRows({
+          spaceId: effectiveSpaceId,
+          baseDate: planDate,
+          mainSlot: rawMealType,
           title: resolvedTitle,
           notes: notes.trim() || undefined,
-          is_leftover: true,
-          is_eating_out: false,
-          batch_id: batchId,
-        });
-      }
+          batchId,
+          selectedKeys: normalizedNewLeftovers.map((s) => makeLeftoverKey(s.dayOffset, s.slot)),
+          addDays: addDaysIso,
+        })
+      );
     }
 
     const res = rows.length > 1 ? addMealPlans(rows) : addMealPlan(rows[0]);
@@ -371,7 +664,8 @@ export function MealPlannerModule() {
     }
 
     if (rows.length > 1) {
-      showToast(`Planned for ${rows.length} days with leftovers`);
+      const extraCount = rows.length - 1;
+      showToast(`Saved meal + ${extraCount} leftover ${extraCount === 1 ? 'serving' : 'servings'}`);
     }
     setShowAddSheet(false);
   };
@@ -420,23 +714,6 @@ export function MealPlannerModule() {
 
     window.open(createWhatsAppShareUrl(text), '_blank');
   };
-
-  const previewCarryDates = useMemo(() => {
-    if (isEatingOut || carryOverDays === 0) return [];
-    const slotLabel =
-      carryOverSlot === 'same'
-        ? formatMealSlotLabel(mealTypeChoice === 'Custom' ? customMealType || 'Meal' : mealTypeChoice)
-        : formatMealSlotLabel(carryOverSlot);
-    return Array.from({ length: carryOverDays }, (_, idx) => {
-      const nextIso = addDaysIso(planDate, idx + 1);
-      const label = parseLocalDate(nextIso).toLocaleDateString('en-US', {
-        weekday: 'short',
-        month: 'short',
-        day: 'numeric',
-      });
-      return `${label} (${slotLabel} · Leftover)`;
-    });
-  }, [isEatingOut, carryOverDays, carryOverSlot, mealTypeChoice, customMealType, planDate]);
 
   return (
     <div className="space-y-4">
@@ -842,7 +1119,7 @@ export function MealPlannerModule() {
                     setIsEatingOut((prev) => {
                       const next = !prev;
                       if (next) {
-                        setCarryOverDays(0);
+                        setLeftoverKeys([]);
                         setIsLeftoverNew(false);
                         if (!title.trim()) setTitle('Going out');
                       } else if (title.trim() === 'Going out') {
@@ -941,79 +1218,22 @@ export function MealPlannerModule() {
                 </div>
               )}
 
-              {/* Cook Once, Eat for 2-3 Days (Leftovers Carryover) */}
+              {/* Flexible Same-day & Multi-day Leftover Picker */}
               {!isEatingOut && (
-                <div className="bg-[#F9FAFB] rounded-2xl p-3.5 space-y-2.5 border border-black/[0.03]">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-1.5">
-                      <Repeat className="w-3.5 h-3.5 text-[#00BA88]" />
-                      <span className="text-xs font-extrabold text-[#111315]">
-                        Eat leftovers on next days?
-                      </span>
-                    </div>
-                  </div>
+                <div className="space-y-2">
+                  <LeftoverSchedulePicker
+                    baseDate={planDate}
+                    mainSlot={activeNewMainSlot}
+                    selectedKeys={leftoverKeys}
+                    onChangeKeys={setLeftoverKeys}
+                    visibleDays={leftoverVisibleDays}
+                    onAddDay={() => setLeftoverVisibleDays((d) => Math.min(7, d + 1))}
+                    heading="Also eat leftovers at..."
+                    icon="repeat"
+                  />
 
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {[
-                      { days: 0 as const, label: 'Just once' },
-                      { days: 1 as const, label: '+1 day (2d)' },
-                      { days: 2 as const, label: '+2 days (3d)' },
-                    ].map((opt) => (
-                      <button
-                        key={opt.days}
-                        type="button"
-                        onClick={() => setCarryOverDays(opt.days)}
-                        className={`py-2 px-2 rounded-xl text-[11px] font-bold transition-all ${
-                          carryOverDays === opt.days
-                            ? 'bg-[#181A1D] text-white shadow-xs'
-                            : 'bg-white text-[#555A64] border border-black/[0.04]'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-
-                  {carryOverDays > 0 && (
-                    <div className="space-y-2 pt-1">
-                      <div>
-                        <label className="block text-[10px] font-bold text-[#7E8695] mb-1">
-                          Eat leftovers at:
-                        </label>
-                        <div className="flex flex-wrap gap-1.5">
-                          {[
-                            { value: 'same', label: 'Same slot' },
-                            { value: 'lunch', label: 'Lunch' },
-                            { value: 'supper', label: 'Supper' },
-                            { value: 'brunch', label: 'Brunch' },
-                          ].map((s) => (
-                            <button
-                              key={s.value}
-                              type="button"
-                              onClick={() => setCarryOverSlot(s.value)}
-                              className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-all ${
-                                carryOverSlot === s.value
-                                  ? 'bg-[#E6F8F3] text-[#00BA88] border border-[#00BA88]/30'
-                                  : 'bg-white text-[#7E8695] border border-black/[0.04]'
-                              }`}
-                            >
-                              {s.label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-
-                      <div className="text-[10px] text-[#555A64] space-y-0.5 bg-white rounded-xl p-2 border border-black/[0.03]">
-                        <div className="font-bold text-[#00BA88]">Also adds:</div>
-                        {previewCarryDates.map((line) => (
-                          <div key={line}>• {line}</div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {carryOverDays === 0 && (
-                    <label className="flex items-center gap-2 text-[11px] font-semibold text-[#7E8695] cursor-pointer pt-0.5">
+                  {normalizedNewLeftovers.length === 0 && (
+                    <label className="flex items-center gap-2 text-[11px] font-semibold text-[#7E8695] cursor-pointer px-1">
                       <input
                         type="checkbox"
                         checked={isLeftoverNew}
@@ -1043,7 +1263,9 @@ export function MealPlannerModule() {
                 type="submit"
                 className="w-full py-3.5 rounded-full bg-[#181A1D] text-white text-xs font-bold active:scale-[0.98] transition-transform shadow-lg"
               >
-                {carryOverDays > 0 ? `Save Meal + ${carryOverDays} Leftover ${carryOverDays === 1 ? 'Day' : 'Days'}` : 'Save Meal'}
+                {normalizedNewLeftovers.length > 0
+                  ? `Save Meal + ${normalizedNewLeftovers.length} ${normalizedNewLeftovers.length === 1 ? 'Leftover' : 'Leftovers'}`
+                  : 'Save Meal'}
               </button>
             </form>
           </div>
@@ -1150,34 +1372,30 @@ export function MealPlannerModule() {
                 />
               </div>
 
-              {/* 1-Tap Carry Over to Next Day */}
+              {/* Flexible Carry Over Leftovers Picker */}
               {!editIsEatingOut && (
-                <div className="bg-[#F9FAFB] rounded-2xl p-3 space-y-2 border border-black/[0.03]">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-extrabold text-[#111315] flex items-center gap-1.5">
-                      <Copy className="w-3.5 h-3.5 text-[#00BA88]" />
-                      <span>Carry over to next day as leftover</span>
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <select
-                      value={quickCarrySlot}
-                      onChange={(e) => setQuickCarrySlot(e.target.value)}
-                      className="flex-1 bg-white border border-black/[0.05] rounded-xl px-3 py-2 text-xs font-semibold text-[#111315] focus:outline-none"
-                    >
-                      <option value="lunch">Next day Lunch</option>
-                      <option value="supper">Next day Supper</option>
-                      <option value="brunch">Next day Brunch</option>
-                      <option value="breakfast">Next day Breakfast</option>
-                    </select>
+                <div className="space-y-2">
+                  <LeftoverSchedulePicker
+                    baseDate={editPlanDate || editingMeal.plan_date}
+                    mainSlot={editMealType}
+                    selectedKeys={editLeftoverKeys}
+                    onChangeKeys={setEditLeftoverKeys}
+                    visibleDays={editLeftoverVisibleDays}
+                    onAddDay={() => setEditLeftoverVisibleDays((d) => Math.min(7, d + 1))}
+                    existingKeys={editExistingLeftoverKeys}
+                    heading="Add leftovers to other slots"
+                    icon="copy"
+                  />
+
+                  {normalizedEditLeftovers.length > 0 && (
                     <button
                       type="button"
                       onClick={handleQuickCarryOver}
-                      className="px-3.5 py-2 rounded-xl bg-[#E6F8F3] text-[#00BA88] text-xs font-bold whitespace-nowrap active:scale-95 transition-transform"
+                      className="w-full py-2.5 rounded-2xl bg-[#E6F8F3] text-[#00BA88] text-xs font-extrabold active:scale-[0.98] transition-transform"
                     >
-                      + Carry Over
+                      + Add {normalizedEditLeftovers.length} {normalizedEditLeftovers.length === 1 ? 'Leftover' : 'Leftovers'} Now
                     </button>
-                  </div>
+                  )}
                 </div>
               )}
 
@@ -1186,7 +1404,9 @@ export function MealPlannerModule() {
                   type="submit"
                   className="flex-1 py-3.5 rounded-full bg-[#181A1D] text-white text-xs font-bold active:scale-[0.98] shadow-md"
                 >
-                  Save Changes
+                  {normalizedEditLeftovers.length > 0
+                    ? `Save + ${normalizedEditLeftovers.length} ${normalizedEditLeftovers.length === 1 ? 'Leftover' : 'Leftovers'}`
+                    : 'Save Changes'}
                 </button>
                 <button
                   type="button"
