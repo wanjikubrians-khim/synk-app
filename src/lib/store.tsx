@@ -6,6 +6,7 @@ import {
   Space,
   Commitment,
   RestockItem,
+  QuickShoppingItem,
   MealPlan,
   WishlistItem,
   Profile,
@@ -61,6 +62,7 @@ interface SynkContextType {
   activeSpace: Space | undefined;
   commitments: Commitment[];
   restockItems: RestockItem[];
+  quickShoppingItems: QuickShoppingItem[];
   mealPlans: MealPlan[];
   wishlistItems: WishlistItem[];
   spaceMessages: SpaceMessage[];
@@ -89,6 +91,11 @@ interface SynkContextType {
   toggleRestockComplete: (id: string) => void;
   updateRestockItem: (id: string, updates: Partial<RestockItem>) => void;
   deleteRestockItem: (id: string) => void;
+  addQuickShoppingItem: (item: Omit<QuickShoppingItem, 'id' | 'created_at'>) => Result;
+  toggleQuickShoppingItem: (id: string) => void;
+  updateQuickShoppingItem: (id: string, updates: Partial<QuickShoppingItem>) => void;
+  deleteQuickShoppingItem: (id: string) => void;
+  clearCheckedQuickItems: (spaceId?: string, listName?: string) => void;
   addMealPlan: (meal: Omit<MealPlan, 'id'>) => Result;
   addMealPlans: (meals: Omit<MealPlan, 'id'>[]) => Result;
   updateMealPlan: (id: string, updates: Partial<MealPlan>) => void;
@@ -138,6 +145,7 @@ const STORAGE_KEYS = {
   SPACES: 'synk_spaces_v3',
   COMMITMENTS: 'synk_commitments_v3',
   RESTOCK: 'synk_restock_v3',
+  QUICK_SHOPPING: 'synk_quick_shopping_v1',
   MEALS: 'synk_meals_v3',
   WISHLIST: 'synk_wishlist_v3',
   MESSAGES: 'synk_messages_v1',
@@ -158,6 +166,7 @@ const LEGACY_KEYS = [
 // Columns the client is allowed to write, per table (prevents sending UI-only fields or ids)
 const COMMITMENT_COLS = ['title', 'notes', 'location', 'start_time', 'end_time', 'status', 'visibility', 'category', 'space_id', 'reminder', 'partner_approved'] as const;
 const RESTOCK_COLS = ['name', 'category', 'quantity', 'is_low', 'is_completed', 'space_id'] as const;
+const QUICK_SHOPPING_COLS = ['space_id', 'list_name', 'title', 'quantity', 'note', 'is_checked'] as const;
 const MEAL_COLS = ['plan_date', 'meal_type', 'title', 'notes', 'space_id', 'is_leftover', 'is_eating_out', 'batch_id'] as const;
 const WISHLIST_COLS = ['title', 'url', 'target_amount', 'current_amount', 'frequency', 'target_date', 'cooling_hours', 'cooling_until', 'is_purchased', 'space_id'] as const;
 const PROFILE_COLS = ['full_name', 'username', 'avatar_url', 'tagline'] as const;
@@ -221,6 +230,7 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
   const [activeSpaceId, setActiveSpaceId] = useState<string>(isDemoMode ? 'space-couple' : '');
   const [commitments, setCommitments] = useState<Commitment[]>(INITIAL_COMMITMENTS);
   const [restockItems, setRestockItems] = useState<RestockItem[]>(INITIAL_RESTOCK);
+  const [quickShoppingItems, setQuickShoppingItems] = useState<QuickShoppingItem[]>([]);
   const [mealPlans, setMealPlans] = useState<MealPlan[]>(INITIAL_MEALS);
   const [wishlistItems, setWishlistItems] = useState<WishlistItem[]>(INITIAL_WISHLIST);
   const [spaceMessages, setSpaceMessages] = useState<SpaceMessage[]>([]);
@@ -375,6 +385,7 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     setActiveSpaceId('');
     setCommitments([]);
     setRestockItems([]);
+    setQuickShoppingItems([]);
     setMealPlans([]);
     setWishlistItems([]);
     setSpaceMessages([]);
@@ -406,6 +417,7 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     const sp = readCache<Space[]>(STORAGE_KEYS.SPACES, uid);
     const cm = readCache<Commitment[]>(STORAGE_KEYS.COMMITMENTS, uid);
     const rs = readCache<RestockItem[]>(STORAGE_KEYS.RESTOCK, uid);
+    const qs = readCache<QuickShoppingItem[]>(STORAGE_KEYS.QUICK_SHOPPING, uid);
     const ml = readCache<MealPlan[]>(STORAGE_KEYS.MEALS, uid);
     const wl = readCache<WishlistItem[]>(STORAGE_KEYS.WISHLIST, uid);
     const msg = readCache<SpaceMessage[]>(STORAGE_KEYS.MESSAGES, uid);
@@ -417,6 +429,7 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     if (sp) setSpaces(sp);
     if (cm) setCommitments(cm);
     if (rs) setRestockItems(rs);
+    if (qs) setQuickShoppingItems(qs);
     if (ml) setMealPlans(ml);
     if (wl) setWishlistItems(wl);
     if (msg) {
@@ -452,6 +465,7 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
   type SyncTable =
     | 'commitments'
     | 'restock_items'
+    | 'quick_shopping_items'
     | 'meal_plans'
     | 'wishlist_items'
     | 'space_messages'
@@ -464,6 +478,7 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     const order: Record<SyncTable, [string, boolean]> = {
       commitments: ['start_time', true],
       restock_items: ['created_at', false],
+      quick_shopping_items: ['created_at', false],
       meal_plans: ['plan_date', true],
       wishlist_items: ['created_at', false],
       space_messages: ['created_at', true],
@@ -476,7 +491,10 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     if (error) {
       // Graceful fallback for newly added tables if schema cache hasn't refreshed yet
       if (
-        (table === 'space_messages' || table === 'personal_notes' || table === 'notifications') &&
+        (table === 'space_messages' ||
+          table === 'personal_notes' ||
+          table === 'notifications' ||
+          table === 'quick_shopping_items') &&
         (error.code === '42P01' || error.message.includes('schema cache') || error.message.includes('does not exist'))
       ) {
         return;
@@ -486,6 +504,7 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     const rows = data ?? [];
     if (table === 'commitments') { setCommitments(rows as Commitment[]); saveState(STORAGE_KEYS.COMMITMENTS, rows); }
     if (table === 'restock_items') { setRestockItems(rows as RestockItem[]); saveState(STORAGE_KEYS.RESTOCK, rows); }
+    if (table === 'quick_shopping_items') { setQuickShoppingItems(rows as QuickShoppingItem[]); saveState(STORAGE_KEYS.QUICK_SHOPPING, rows); }
     if (table === 'meal_plans') { setMealPlans(rows as MealPlan[]); saveState(STORAGE_KEYS.MEALS, rows); }
     if (table === 'wishlist_items') { setWishlistItems(rows as WishlistItem[]); saveState(STORAGE_KEYS.WISHLIST, rows); }
     if (table === 'space_messages') {
@@ -627,6 +646,7 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
       loadInvites(),
       loadTable('commitments'),
       loadTable('restock_items'),
+      loadTable('quick_shopping_items'),
       loadTable('meal_plans'),
       loadTable('wishlist_items'),
       loadTable('space_messages'),
@@ -705,6 +725,7 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
       .channel(`synk-db-sync:${authUserId}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'commitments' }, () => void loadTable('commitments'))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'restock_items' }, () => void loadTable('restock_items'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'quick_shopping_items' }, () => void loadTable('quick_shopping_items'))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'meal_plans' }, () => void loadTable('meal_plans'))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'wishlist_items' }, () => void loadTable('wishlist_items'))
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'space_messages' }, (payload) => {
@@ -1270,6 +1291,132 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     saveState(STORAGE_KEYS.RESTOCK, updated);
     if (cloud && isValidUUID(id)) {
       persist('delete restock item', 'restock_items', cloud.from('restock_items').delete().eq('id', id));
+    }
+  };
+
+  // ------------------------------------------------------------------
+  // Quick Shopping Lists (Supermarket / Town Run / Gift Errands)
+  // ------------------------------------------------------------------
+  const addQuickShoppingItem = (itemData: Omit<QuickShoppingItem, 'id' | 'created_at'>): Result => {
+    const cleanTitle = itemData.title.trim();
+    if (!cleanTitle) return { success: false, message: 'Enter an item name first.' };
+    const cleanListName = itemData.list_name.trim() || 'Supermarket';
+
+    const targetSpaceId =
+      resolveSpaceId(itemData.space_id) ||
+      spaces.find((s) => s.space_type === 'personal')?.id ||
+      spaces[0]?.id ||
+      null;
+    if (!targetSpaceId) {
+      return { success: false, message: 'Pick a space first.' };
+    }
+
+    const newItem: QuickShoppingItem = {
+      id: generateUUID(),
+      space_id: targetSpaceId,
+      added_by: authUserId || currentUser.id,
+      list_name: cleanListName,
+      title: cleanTitle,
+      quantity: itemData.quantity?.trim() || null,
+      note: itemData.note?.trim() || null,
+      is_checked: Boolean(itemData.is_checked),
+      created_at: new Date().toISOString(),
+    };
+
+    setQuickShoppingItems((prev) => {
+      const updated = [newItem, ...prev];
+      saveState(STORAGE_KEYS.QUICK_SHOPPING, updated);
+      return updated;
+    });
+
+    if (cloud && isValidUUID(newItem.space_id)) {
+      persist(
+        'add quick shopping item',
+        'quick_shopping_items',
+        cloud.from('quick_shopping_items').insert({
+          id: newItem.id,
+          added_by: authUserId,
+          ...pick<QuickShoppingItem>(newItem, QUICK_SHOPPING_COLS),
+        })
+      );
+    }
+    return { success: true };
+  };
+
+  const toggleQuickShoppingItem = (id: string) => {
+    const target = quickShoppingItems.find((i) => i.id === id);
+    if (!target) return;
+    const nextChecked = !target.is_checked;
+    setQuickShoppingItems((prev) => {
+      const updated = prev.map((i) => (i.id === id ? { ...i, is_checked: nextChecked } : i));
+      saveState(STORAGE_KEYS.QUICK_SHOPPING, updated);
+      return updated;
+    });
+    if (cloud && isValidUUID(id)) {
+      persist(
+        'update quick shopping item',
+        'quick_shopping_items',
+        cloud.from('quick_shopping_items').update({ is_checked: nextChecked }).eq('id', id)
+      );
+    }
+  };
+
+  const updateQuickShoppingItem = (id: string, updates: Partial<QuickShoppingItem>) => {
+    setQuickShoppingItems((prev) => {
+      const updated = prev.map((i) => (i.id === id ? { ...i, ...updates } : i));
+      saveState(STORAGE_KEYS.QUICK_SHOPPING, updated);
+      return updated;
+    });
+    if (cloud && isValidUUID(id)) {
+      persist(
+        'update quick shopping item',
+        'quick_shopping_items',
+        cloud.from('quick_shopping_items').update(pick<QuickShoppingItem>(updates, QUICK_SHOPPING_COLS)).eq('id', id)
+      );
+    }
+  };
+
+  const deleteQuickShoppingItem = (id: string) => {
+    setQuickShoppingItems((prev) => {
+      const updated = prev.filter((i) => i.id !== id);
+      saveState(STORAGE_KEYS.QUICK_SHOPPING, updated);
+      return updated;
+    });
+    if (cloud && isValidUUID(id)) {
+      persist(
+        'delete quick shopping item',
+        'quick_shopping_items',
+        cloud.from('quick_shopping_items').delete().eq('id', id)
+      );
+    }
+  };
+
+  const clearCheckedQuickItems = (spaceId?: string, listName?: string) => {
+    const idsToDelete = quickShoppingItems
+      .filter((i) => {
+        if (!i.is_checked) return false;
+        if (spaceId && spaceId !== 'all' && i.space_id !== spaceId) return false;
+        if (listName && listName !== 'All' && i.list_name !== listName) return false;
+        return true;
+      })
+      .map((i) => i.id);
+
+    if (idsToDelete.length === 0) return;
+
+    const deleteSet = new Set(idsToDelete);
+    setQuickShoppingItems((prev) => {
+      const updated = prev.filter((i) => !deleteSet.has(i.id));
+      saveState(STORAGE_KEYS.QUICK_SHOPPING, updated);
+      return updated;
+    });
+
+    const cloudIds = idsToDelete.filter((id) => isValidUUID(id));
+    if (cloud && cloudIds.length > 0) {
+      persist(
+        'clear checked quick shopping items',
+        'quick_shopping_items',
+        cloud.from('quick_shopping_items').delete().in('id', cloudIds)
+      );
     }
   };
 
@@ -1977,6 +2124,7 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
         activeSpace,
         commitments,
         restockItems,
+        quickShoppingItems,
         mealPlans,
         wishlistItems,
         spaceMessages,
@@ -2002,6 +2150,11 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
         toggleRestockComplete,
         updateRestockItem,
         deleteRestockItem,
+        addQuickShoppingItem,
+        toggleQuickShoppingItem,
+        updateQuickShoppingItem,
+        deleteQuickShoppingItem,
+        clearCheckedQuickItems,
         addMealPlan,
         addMealPlans,
         updateMealPlan,

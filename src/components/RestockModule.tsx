@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { createWhatsAppShareUrl, formatRestockWhatsAppMessage } from '@/lib/whatsapp';
 import { RestockReceiptModal } from './RestockReceiptModal';
+import { QuickShoppingList } from './QuickShoppingList';
 import { WhatsAppIcon } from './icons/WhatsAppIcon';
 
 const CATEGORIES: { key: RestockCategory; label: string }[] = [
@@ -35,6 +36,7 @@ const CATEGORIES: { key: RestockCategory; label: string }[] = [
 export function RestockModule() {
   const { 
     restockItems, 
+    quickShoppingItems,
     activeSpaceId, 
     activeSpace,
     spaces, 
@@ -45,6 +47,7 @@ export function RestockModule() {
     addRestockItem 
   } = useSynk();
 
+  const [shoppingMode, setShoppingMode] = useState<'restock' | 'quick'>('restock');
   const [supermarketMode, setSupermarketMode] = useState(false);
   const [showReceiptModal, setShowReceiptModal] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
@@ -241,20 +244,73 @@ export function RestockModule() {
     setShowAddSheet(false);
   };
 
+  const quickPendingCount = quickShoppingItems.filter(
+    (item) => !item.is_checked && (activeSpaceId === 'all' || item.space_id === activeSpaceId)
+  ).length;
+
   return (
     <div className="space-y-4">
+      {/* Top Mode Switcher: Home Restock vs Quick Shopping List */}
+      <div className="bg-[#EAECEF]/80 p-1 rounded-full grid grid-cols-2 gap-1">
+        <button
+          type="button"
+          onClick={() => setShoppingMode('restock')}
+          className={`py-2 px-3 rounded-full text-xs font-bold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap ${
+            shoppingMode === 'restock'
+              ? 'bg-white text-[#111315] shadow-xs'
+              : 'text-[#7E8695] hover:text-[#111315]'
+          }`}
+        >
+          <span>Home Restock</span>
+          {lowItemsCount > 0 && (
+            <span
+              className={`text-[10px] px-1.5 py-0.2 rounded-full ${
+                shoppingMode === 'restock' ? 'bg-[#FFF0F4] text-[#FF3B69]' : 'bg-white/70 text-[#7E8695]'
+              }`}
+            >
+              {lowItemsCount}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setShoppingMode('quick')}
+          className={`py-2 px-3 rounded-full text-xs font-bold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap ${
+            shoppingMode === 'quick'
+              ? 'bg-white text-[#111315] shadow-xs'
+              : 'text-[#7E8695] hover:text-[#111315]'
+          }`}
+        >
+          <span>Quick List</span>
+          {quickPendingCount > 0 && (
+            <span
+              className={`text-[10px] px-1.5 py-0.2 rounded-full ${
+                shoppingMode === 'quick' ? 'bg-[#E6F8F3] text-[#00BA88]' : 'bg-white/70 text-[#7E8695]'
+              }`}
+            >
+              {quickPendingCount}
+            </span>
+          )}
+        </button>
+      </div>
+
+      {shoppingMode === 'quick' ? (
+        <QuickShoppingList />
+      ) : (
+        <>
       {/* Top Header & Serene Actions */}
-      <div className="flex items-center justify-between">
-        <div>
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0">
           <h2 className="text-base font-extrabold text-[#111315] tracking-tight">
-            Shopping & Pantry
+            Home Restock
           </h2>
           <p className="text-xs text-[#7E8695] mt-0.5">
             {lowStockItems.length > 0 ? `${lowStockItems.length} items needed` : 'All stocked up'}
           </p>
         </div>
 
-        <div className="flex items-center gap-1.5 sm:gap-2">
+        <div className="flex items-center gap-1.5 shrink-0">
           {/* Print Receipt / Download PNG */}
           <button
             onClick={() => setShowReceiptModal(true)}
@@ -290,9 +346,9 @@ export function RestockModule() {
           <button
             onClick={handleOpenAddSheet}
             disabled={spaces.length === 0}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#181A1D] text-white text-xs font-bold shadow-soft active:scale-95 transition-transform disabled:opacity-50 disabled:pointer-events-none"
+            className="flex items-center gap-1 px-3 py-2 rounded-full bg-[#181A1D] text-white text-xs font-bold whitespace-nowrap shadow-soft active:scale-95 transition-transform disabled:opacity-50 disabled:pointer-events-none"
           >
-            <Plus className="w-3.5 h-3.5 stroke-[3]" />
+            <Plus className="w-3.5 h-3.5 stroke-[3] shrink-0" />
             <span>Add {activeAddLabel}</span>
           </button>
         </div>
@@ -759,6 +815,8 @@ export function RestockModule() {
         selectedSpaceId={activeSpaceId === 'all' ? receiptSpaceId || spaces[0]?.id : undefined}
         onSelectSpace={activeSpaceId === 'all' ? (id) => setReceiptSpaceId(id) : undefined}
       />
+        </>
+      )}
     </div>
   );
 }

@@ -73,6 +73,18 @@ export interface RestockItem {
   is_completed: boolean;
 }
 
+export interface QuickShoppingItem {
+  id: string;
+  space_id: string;
+  added_by?: string | null;
+  list_name: string;
+  title: string;
+  quantity?: string | null;
+  note?: string | null;
+  is_checked: boolean;
+  created_at?: string;
+}
+
 export interface MealPlan {
   id: string;
   space_id: string;
