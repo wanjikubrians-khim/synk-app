@@ -5,6 +5,7 @@ import dynamic from 'next/dynamic';
 import { useSynk } from '@/lib/store';
 import { Commitment, SpaceMessage } from '@/types';
 import {
+  ArrowLeft,
   Calendar,
   Check,
   CheckCheck,
@@ -18,6 +19,7 @@ import {
   Plus,
   RefreshCw,
   Reply,
+  Search,
   Send,
   Smile,
   Trash2,
@@ -57,10 +59,13 @@ function isEmojiOnlyMessage(text: string): boolean {
 }
 
 interface MessagesModuleProps {
+  initialChatSpaceId?: string | null;
+  onClearInitialChatSpace?: () => void;
   initialTaggedCommitmentId?: string | null;
   onClearInitialTagged?: () => void;
   onOpenCommitment?: (commitment: Commitment) => void;
   onManageSpace?: (spaceId: string) => void;
+  onThreadOpenChange?: (isOpen: boolean) => void;
 }
 
 function formatMessageTime(iso: string): string {
@@ -82,6 +87,39 @@ function formatDayLabel(iso: string): string {
   if (sameDay(d, today)) return 'Today';
   if (sameDay(d, yesterday)) return 'Yesterday';
   return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
+
+function formatChatListTime(iso: string): string {
+  const d = new Date(iso);
+  const today = new Date();
+  const yesterday = new Date();
+  yesterday.setDate(today.getDate() - 1);
+
+  const sameDay = (a: Date, b: Date) =>
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate();
+
+  if (sameDay(d, today)) {
+    return d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  }
+  if (sameDay(d, yesterday)) return 'Yesterday';
+  const diffDays = Math.floor((today.getTime() - d.getTime()) / 86400000);
+  if (diffDays >= 0 && diffDays < 7) {
+    return d.toLocaleDateString('en-US', { weekday: 'short' });
+  }
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
+
+function getSpaceInitials(name: string): string {
+  const parts = name
+    .replace(/[^a-zA-Z0-9\s]/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return 'S';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
 }
 
 function formatEventSnippet(iso: string): string {
@@ -289,15 +327,16 @@ const SWIPE_REPLY_THRESHOLD = 40;
 const SWIPE_MAX_OFFSET = 60;
 
 export function MessagesModule({
+  initialChatSpaceId,
+  onClearInitialChatSpace,
   initialTaggedCommitmentId,
   onClearInitialTagged,
   onOpenCommitment,
   onManageSpace,
+  onThreadOpenChange,
 }: MessagesModuleProps = {}) {
   const {
     spaces,
-    activeSpaceId,
-    setActiveSpaceId,
     spaceMembers,
     spaceMessages,
     sendingMessageIds,
@@ -317,25 +356,31 @@ export function MessagesModule({
 
   const sharedSpaces = spaces.filter((s) => s.space_type === 'couple' || s.space_type === 'circle');
 
-  // Keep selected chat aligned with activeSpaceId when user switches to a shared space
-  const activeIsShared = sharedSpaces.some((s) => s.id === activeSpaceId);
-  const [selectedSpaceId, setSelectedSpaceId] = useState<string>(
-    activeIsShared ? activeSpaceId : (sharedSpaces[0]?.id || '')
+  // Chat navigation is strictly local to Chat (never mutates global activeSpaceId).
+  // null = WhatsApp-style Chats list; string = open full-screen conversation thread.
+  const [openChatSpaceId, setOpenChatSpaceId] = useState<string | null>(
+    initialChatSpaceId && sharedSpaces.some((s) => s.id === initialChatSpaceId)
+      ? initialChatSpaceId
+      : null
   );
-  const [prevActiveSpaceId, setPrevActiveSpaceId] = useState(activeSpaceId);
+  const [prevInitialChatSpaceId, setPrevInitialChatSpaceId] = useState<string | null>(
+    initialChatSpaceId || null
+  );
+  const [chatSearch, setChatSearch] = useState('');
 
-  if (prevActiveSpaceId !== activeSpaceId) {
-    setPrevActiveSpaceId(activeSpaceId);
-    if (sharedSpaces.some((s) => s.id === activeSpaceId)) {
-      setSelectedSpaceId(activeSpaceId);
+  if ((initialChatSpaceId || null) !== prevInitialChatSpaceId) {
+    setPrevInitialChatSpaceId(initialChatSpaceId || null);
+    if (initialChatSpaceId && sharedSpaces.some((s) => s.id === initialChatSpaceId)) {
+      setOpenChatSpaceId(initialChatSpaceId);
     }
   }
 
-  const effectiveSpaceId = sharedSpaces.some((s) => s.id === selectedSpaceId)
-    ? selectedSpaceId
-    : (sharedSpaces[0]?.id || '');
+  const effectiveSpaceId =
+    openChatSpaceId && sharedSpaces.some((s) => s.id === openChatSpaceId) ? openChatSpaceId : '';
 
-  const currentChatSpace = sharedSpaces.find((s) => s.id === effectiveSpaceId);
+  const currentChatSpace = effectiveSpaceId
+    ? sharedSpaces.find((s) => s.id === effectiveSpaceId) || null
+    : null;
 
   const [draft, setDraft] = useState('');
   const [sendError, setSendError] = useState<string | null>(null);
@@ -387,6 +432,23 @@ export function MessagesModule({
     }
   }
 
+  // Inform parent layout when a full-screen conversation thread is open
+  useEffect(() => {
+    onThreadOpenChange?.(Boolean(currentChatSpace));
+  }, [currentChatSpace, onThreadOpenChange]);
+
+  useEffect(() => {
+    return () => {
+      onThreadOpenChange?.(false);
+    };
+  }, [onThreadOpenChange]);
+
+  useEffect(() => {
+    if (initialChatSpaceId) {
+      onClearInitialChatSpace?.();
+    }
+  }, [initialChatSpaceId, onClearInitialChatSpace]);
+
   const spaceEvents = [...commitments]
     .filter((c) => c.space_id === effectiveSpaceId && c.visibility !== 'private')
     .sort((a, b) => new Date(a.start_time).getTime() - new Date(b.start_time).getTime());
@@ -395,20 +457,21 @@ export function MessagesModule({
     ? spaceEvents.find((c) => c.id === taggedCommitmentId) || null
     : null;
 
-  const chatMessages = spaceMessages.filter((m) => m.space_id === effectiveSpaceId);
+  const chatMessages = effectiveSpaceId
+    ? spaceMessages.filter((m) => m.space_id === effectiveSpaceId)
+    : [];
 
-  // Mark messages as seen (both local chat badge and server seen_at receipts)
+  // Mark messages as seen only when the user opens that specific chat thread
   useEffect(() => {
+    if (!effectiveSpaceId) return;
     markChatSeen();
-    if (effectiveSpaceId) {
-      markSpaceMessagesSeen(effectiveSpaceId);
-    }
+    markSpaceMessagesSeen(effectiveSpaceId);
   }, [markChatSeen, markSpaceMessagesSeen, chatMessages.length, effectiveSpaceId]);
 
   // Auto-scroll only the internal messages feed (never the outer document viewport)
   useEffect(() => {
     const feed = feedRef.current;
-    if (!feed) return;
+    if (!feed || !effectiveSpaceId) return;
     feed.scrollTo({ top: feed.scrollHeight, behavior: 'smooth' });
   }, [chatMessages.length, effectiveSpaceId]);
 
@@ -728,11 +791,34 @@ export function MessagesModule({
     setReactingToMessageId(null);
   };
 
+  const openChatThread = (spaceId: string) => {
+    if (isRecording) cancelRecording();
+    setOpenChatSpaceId(spaceId);
+    setSelectedMessageId(null);
+    setReplyingToMessage(null);
+    setShowEventPicker(false);
+    setShowEmojiPicker(false);
+    setReactingToMessageId(null);
+    setSendError(null);
+  };
+
+  const closeChatThread = () => {
+    if (isRecording) cancelRecording();
+    setOpenChatSpaceId(null);
+    setSelectedMessageId(null);
+    setReplyingToMessage(null);
+    clearTaggedEvent();
+    setShowEventPicker(false);
+    setShowEmojiPicker(false);
+    setReactingToMessageId(null);
+    setSendError(null);
+  };
+
   if (sharedSpaces.length === 0) {
     return (
       <div className="space-y-4 pt-1">
         <div>
-          <h2 className="text-base font-extrabold text-[#111315] tracking-tight">Messages</h2>
+          <h2 className="text-base font-extrabold text-[#111315] tracking-tight">Chats</h2>
           <p className="text-xs text-[#7E8695] mt-0.5">Private chat for your couple and friend spaces</p>
         </div>
 
@@ -751,72 +837,298 @@ export function MessagesModule({
     );
   }
 
-  return (
-    <div className="flex-1 min-h-0 h-full flex flex-col gap-2 overflow-hidden">
-      {/* Space Switcher Pills (when user belongs to multiple shared spaces) */}
-      {sharedSpaces.length > 1 && (
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5 shrink-0">
-          {sharedSpaces.map((s) => {
-            const isSelected = s.id === effectiveSpaceId;
-            return (
+  // ==================================================================
+  // VIEW 1: WhatsApp-style Chats List (no global space switching)
+  // ==================================================================
+  if (!currentChatSpace) {
+    const query = chatSearch.trim().toLowerCase();
+
+    const chatThreads = sharedSpaces
+      .map((space) => {
+        const msgs = spaceMessages.filter((m) => m.space_id === space.id);
+        const lastMsg = msgs.length > 0 ? msgs[msgs.length - 1] : null;
+        const unreadCount = msgs.filter(
+          (m) => m.sender_id !== currentUser.id && !m.seen_at
+        ).length;
+        const members = spaceMembers.filter((m) => m.space_id === space.id);
+        const others = members.filter((m) => m.user_id !== currentUser.id);
+        const memberNames = others.map((m) => m.full_name?.split(' ')[0] || `@${m.username}`);
+
+        let lastSenderName = '';
+        if (lastMsg && lastMsg.sender_id !== currentUser.id) {
+          const sender = members.find((m) => m.user_id === lastMsg.sender_id);
+          lastSenderName =
+            sender?.full_name?.split(' ')[0] ||
+            (sender?.username ? `@${sender.username}` : space.partner_name || 'Member');
+        }
+
+        return {
+          space,
+          lastMsg,
+          unreadCount,
+          memberNames,
+          lastSenderName,
+          sortTime: lastMsg ? new Date(lastMsg.created_at).getTime() : 0,
+        };
+      })
+      .sort((a, b) => {
+        if (b.sortTime !== a.sortTime) return b.sortTime - a.sortTime;
+        return a.space.name.localeCompare(b.space.name);
+      });
+
+    const filteredThreads = query
+      ? chatThreads.filter((t) => {
+          const haystack = [
+            t.space.name,
+            t.space.partner_name || '',
+            ...t.memberNames,
+            t.lastMsg?.content || '',
+          ]
+            .join(' ')
+            .toLowerCase();
+          return haystack.includes(query);
+        })
+      : chatThreads;
+
+    const totalUnreadThreads = chatThreads.reduce((acc, t) => acc + t.unreadCount, 0);
+
+    return (
+      <div className="space-y-3 pt-1">
+        {/* Chats List Header */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <h2 className="text-base font-extrabold text-[#111315] tracking-tight">Chats</h2>
+            <p className="text-xs text-[#7E8695] mt-0.5">
+              {totalUnreadThreads > 0
+                ? `${totalUnreadThreads} unread ${totalUnreadThreads === 1 ? 'message' : 'messages'} · ${sharedSpaces.length} ${sharedSpaces.length === 1 ? 'chat' : 'chats'}`
+                : `${sharedSpaces.length} private ${sharedSpaces.length === 1 ? 'chat' : 'chats'}`}
+            </p>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={toggleSoundEnabled}
+              className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors active:scale-90 shadow-xs ${
+                soundEnabled
+                  ? 'bg-[#E6F8F3] text-[#00BA88]'
+                  : 'bg-white text-[#A3AAB8] border border-black/[0.04]'
+              }`}
+              title={soundEnabled ? 'Notification sound on' : 'Notification sound muted'}
+              aria-label={soundEnabled ? 'Mute notification sound' : 'Unmute notification sound'}
+            >
+              {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void handleManualRefresh()}
+              className="w-9 h-9 rounded-full bg-white border border-black/[0.04] text-[#555A64] hover:text-[#111315] flex items-center justify-center transition-colors active:scale-90 shadow-xs"
+              title="Refresh chats"
+              aria-label="Refresh chats"
+            >
+              <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin text-[#00BA88]' : ''}`} />
+            </button>
+          </div>
+        </div>
+
+        {/* Search Chats (shown when user has 2+ shared spaces) */}
+        {sharedSpaces.length >= 2 && (
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-[#A3AAB8] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={chatSearch}
+              onChange={(e) => setChatSearch(e.target.value)}
+              placeholder="Search chats..."
+              className="w-full bg-white rounded-full pl-9 pr-9 py-2.5 text-xs text-[#111315] placeholder-[#A3AAB8] shadow-xs border border-black/[0.03] focus:outline-none focus:ring-2 focus:ring-[#00BA88]/20"
+            />
+            {chatSearch && (
               <button
-                key={s.id}
                 type="button"
-                onClick={() => {
-                  if (isRecording) cancelRecording();
-                  setSelectedSpaceId(s.id);
-                  setActiveSpaceId(s.id);
-                  setSelectedMessageId(null);
-                  setReplyingToMessage(null);
-                  clearTaggedEvent();
-                  setShowEventPicker(false);
-                  setShowEmojiPicker(false);
-                  setReactingToMessageId(null);
-                }}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-bold shrink-0 transition-all ${
-                  isSelected
-                    ? 'bg-[#181A1D] text-white shadow-sm'
-                    : 'bg-white text-[#7E8695] hover:text-[#111315] border border-black/[0.04]'
+                onClick={() => setChatSearch('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-[#A3AAB8] hover:text-[#111315]"
+                aria-label="Clear search"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* WhatsApp-style Vertical Chat List */}
+        <div className="bg-white rounded-[28px] shadow-card border border-black/[0.03] overflow-hidden divide-y divide-[#F4F6F8]">
+          {filteredThreads.length === 0 ? (
+            <div className="py-10 px-5 text-center text-xs text-[#7E8695]">
+              No chats match &ldquo;{chatSearch}&rdquo;.
+            </div>
+          ) : (
+            filteredThreads.map(({ space, lastMsg, unreadCount, memberNames, lastSenderName }) => {
+              const isCouple = space.space_type === 'couple';
+              const isLastMine = lastMsg?.sender_id === currentUser.id;
+              const isLastVoice = Boolean(lastMsg?.audio_path);
+              const isLastPlanOnly = Boolean(lastMsg?.commitment_id && !lastMsg?.content?.trim() && !isLastVoice);
+
+              return (
+                <button
+                  key={space.id}
+                  type="button"
+                  onClick={() => openChatThread(space.id)}
+                  className="w-full px-4 py-3.5 flex items-center gap-3 text-left hover:bg-[#FAFAFB] active:bg-[#F4F6F8] transition-colors"
+                >
+                  {/* Circular Avatar */}
+                  <div
+                    className={`w-12 h-12 rounded-full flex items-center justify-center shrink-0 font-extrabold text-sm ${
+                      isCouple
+                        ? 'bg-[#E6F8F3] text-[#00BA88]'
+                        : 'bg-[#EEF2FF] text-[#4F46E5]'
+                    }`}
+                  >
+                    {isCouple ? getSpaceInitials(space.name) : <Users className="w-5 h-5 stroke-[2.2]" />}
+                  </div>
+
+                  {/* Name, Preview, Timestamp & Unread Badge */}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="text-sm font-extrabold text-[#111315] truncate">
+                          {space.name}
+                        </span>
+                        <Lock className="w-3 h-3 text-[#00BA88] shrink-0" />
+                      </div>
+                      {lastMsg && (
+                        <span
+                          className={`text-[11px] font-semibold shrink-0 ${
+                            unreadCount > 0 ? 'text-[#00BA88] font-bold' : 'text-[#A3AAB8]'
+                          }`}
+                        >
+                          {formatChatListTime(lastMsg.created_at)}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 mt-0.5">
+                      <div
+                        className={`text-xs truncate flex items-center gap-1 min-w-0 ${
+                          unreadCount > 0 ? 'text-[#111315] font-semibold' : 'text-[#7E8695]'
+                        }`}
+                      >
+                        {lastMsg ? (
+                          <>
+                            {isLastMine && (
+                              <span className="inline-flex items-center shrink-0">
+                                {lastMsg.seen_at ? (
+                                  <CheckCheck className="w-3.5 h-3.5 text-[#00BA88]" />
+                                ) : (
+                                  <Check className="w-3.5 h-3.5 text-[#A3AAB8]" />
+                                )}
+                              </span>
+                            )}
+                            {!isLastMine && !isCouple && lastSenderName && (
+                              <span className="font-bold text-[#555A64] shrink-0">
+                                {lastSenderName}:
+                              </span>
+                            )}
+                            {isLastVoice ? (
+                              <span className="inline-flex items-center gap-1 truncate">
+                                <Mic className="w-3 h-3 text-[#00BA88] shrink-0" />
+                                <span className="truncate">
+                                  Voice note ({formatAudioTime(lastMsg.audio_duration || 0)})
+                                </span>
+                              </span>
+                            ) : isLastPlanOnly ? (
+                              <span className="inline-flex items-center gap-1 truncate">
+                                <Calendar className="w-3 h-3 text-[#00BA88] shrink-0" />
+                                <span className="truncate">Shared a plan</span>
+                              </span>
+                            ) : (
+                              <span className="truncate">{lastMsg.content}</span>
+                            )}
+                          </>
+                        ) : (
+                          <span className="truncate text-[#A3AAB8]">
+                            {memberNames.length > 0
+                              ? `With ${memberNames.join(', ')} · Tap to start chatting`
+                              : isCouple
+                                ? 'Tap to start chatting with your partner'
+                                : 'Tap to start chatting with friends'}
+                          </span>
+                        )}
+                      </div>
+
+                      {unreadCount > 0 ? (
+                        <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#00BA88] text-white text-[11px] font-extrabold flex items-center justify-center shrink-0">
+                          {unreadCount > 99 ? '99+' : unreadCount}
+                        </span>
+                      ) : (
+                        <ChevronRight className="w-4 h-4 text-[#D0D5DD] shrink-0" />
+                      )}
+                    </div>
+                  </div>
+                </button>
+              );
+            })
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // ==================================================================
+  // VIEW 2: Full-Screen Conversation View (WhatsApp-style thread)
+  // ==================================================================
+  return (
+    <div className="flex-1 min-h-0 h-full flex flex-col overflow-hidden">
+      <div className="flex-1 min-h-0 bg-white sm:rounded-[28px] sm:shadow-card sm:border sm:border-black/[0.03] flex flex-col overflow-hidden">
+        {/* Conversation Header with Back Button */}
+        <div className="pt-safe px-3 py-2.5 border-b border-[#F4F6F8] flex items-center justify-between gap-2 bg-[#FAFAFB] shrink-0">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <button
+              type="button"
+              onClick={closeChatThread}
+              className="w-9 h-9 rounded-full bg-[#F4F6F8] text-[#111315] hover:bg-[#EAECEF] flex items-center justify-center shrink-0 active:scale-90 transition-transform"
+              title="Back to chats"
+              aria-label="Back to chats"
+            >
+              <ArrowLeft className="w-4 h-4 stroke-[2.4]" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onManageSpace?.(currentChatSpace.id)}
+              className="flex items-center gap-2.5 min-w-0 flex-1 text-left group active:opacity-80 transition-opacity"
+              title="Manage space & members"
+            >
+              <div
+                className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 font-extrabold text-xs ${
+                  currentChatSpace.space_type === 'couple'
+                    ? 'bg-[#E6F8F3] text-[#00BA88]'
+                    : 'bg-[#EEF2FF] text-[#4F46E5]'
                 }`}
               >
-                {s.name}
-              </button>
-            );
-          })}
-        </div>
-      )}
-
-      {/* Main Full-View Chat Container */}
-      <div className="flex-1 min-h-0 bg-white rounded-[28px] shadow-card border border-black/[0.03] flex flex-col overflow-hidden">
-        {/* Chat Room Header */}
-        <div className="px-3.5 py-2.5 border-b border-[#F4F6F8] flex items-center justify-between gap-2 bg-[#FAFAFB] shrink-0">
-          <button
-            type="button"
-            onClick={() => {
-              if (currentChatSpace) onManageSpace?.(currentChatSpace.id);
-            }}
-            className="flex items-center gap-2.5 min-w-0 text-left group active:opacity-80 transition-opacity"
-            title="Manage space & members"
-          >
-            <div className="w-8 h-8 rounded-2xl bg-[#E6F8F3] text-[#00BA88] flex items-center justify-center shrink-0">
-              <Users className="w-4 h-4 stroke-[2.2]" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <h3 className="text-sm font-extrabold text-[#111315] truncate group-hover:text-[#00BA88] transition-colors">
-                  {currentChatSpace?.name}
-                </h3>
-                <Lock className="w-3 h-3 text-[#00BA88] shrink-0" />
+                {currentChatSpace.space_type === 'couple' ? (
+                  getSpaceInitials(currentChatSpace.name)
+                ) : (
+                  <Users className="w-4 h-4 stroke-[2.2]" />
+                )}
               </div>
-              <p className="text-[11px] text-[#7E8695] truncate">
-                {otherMembers.length > 0
-                  ? `With ${otherMembers.map((m) => m.full_name?.split(' ')[0] || `@${m.username}`).join(', ')} · Tap to manage`
-                  : currentChatSpace?.space_type === 'couple'
-                    ? 'Tap to invite your partner'
-                    : 'Tap to invite friends'}
-              </p>
-            </div>
-          </button>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <h3 className="text-sm font-extrabold text-[#111315] truncate group-hover:text-[#00BA88] transition-colors">
+                    {currentChatSpace.name}
+                  </h3>
+                  <Lock className="w-3 h-3 text-[#00BA88] shrink-0" />
+                </div>
+                <p className="text-[11px] text-[#7E8695] truncate">
+                  {otherMembers.length > 0
+                    ? `${otherMembers.map((m) => m.full_name?.split(' ')[0] || `@${m.username}`).join(', ')} · Tap to manage`
+                    : currentChatSpace.space_type === 'couple'
+                      ? 'Tap to invite your partner'
+                      : 'Tap to invite friends'}
+                </p>
+              </div>
+            </button>
+          </div>
 
           <div className="flex items-center gap-1 shrink-0">
             <button
@@ -1327,7 +1639,7 @@ export function MessagesModule({
 
         {/* Message Composer */}
         {isRecording ? (
-          <div className="p-2.5 bg-white border-t border-[#F4F6F8] flex items-center gap-2 shrink-0">
+          <div className="px-2.5 pt-2.5 pb-[max(0.65rem,env(safe-area-inset-bottom))] bg-white border-t border-[#F4F6F8] flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={cancelRecording}
@@ -1361,7 +1673,7 @@ export function MessagesModule({
         ) : (
           <form
             onSubmit={handleSend}
-            className="p-2.5 bg-white border-t border-[#F4F6F8] flex items-center gap-2 shrink-0"
+            className="px-2.5 pt-2.5 pb-[max(0.65rem,env(safe-area-inset-bottom))] bg-white border-t border-[#F4F6F8] flex items-center gap-2 shrink-0"
           >
             <button
               type="button"
