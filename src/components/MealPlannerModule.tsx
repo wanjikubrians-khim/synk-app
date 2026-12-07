@@ -418,6 +418,16 @@ export function MealPlannerModule() {
   }, [todayIso, weekOffset]);
 
   const weekRangeLabel = `${weekDays[0].shortDate} - ${weekDays[6].shortDate}`;
+  const weekContextLabel =
+    weekOffset === 0
+      ? 'This week'
+      : weekOffset === 1
+        ? 'Next week'
+        : weekOffset === -1
+          ? 'Last week'
+          : weekOffset > 1
+            ? `In ${weekOffset} weeks`
+            : `${Math.abs(weekOffset)} weeks ago`;
 
   const mealsByDate = useMemo(() => {
     const map = new Map<string, MealPlan[]>();
@@ -725,7 +735,13 @@ export function MealPlannerModule() {
           </h2>
           <p className="text-xs text-[#7E8695] mt-0.5">
             {viewMode === 'timetable'
-              ? `${weekMealCount} ${weekMealCount === 1 ? 'meal' : 'meals'} this week`
+              ? weekOffset === 0
+                ? `${weekMealCount} ${weekMealCount === 1 ? 'meal' : 'meals'} this week`
+                : weekOffset === 1
+                  ? `${weekMealCount} ${weekMealCount === 1 ? 'meal' : 'meals'} next week`
+                  : weekOffset === -1
+                    ? `${weekMealCount} ${weekMealCount === 1 ? 'meal' : 'meals'} last week`
+                    : `${weekMealCount} ${weekMealCount === 1 ? 'meal' : 'meals'} · ${weekRangeLabel}`
               : `${listSortedMeals.length} planned ${listSortedMeals.length === 1 ? 'meal' : 'meals'}`}
           </p>
         </div>
@@ -797,31 +813,40 @@ export function MealPlannerModule() {
             <button
               type="button"
               onClick={() => setWeekOffset((w) => w - 1)}
-              className="w-8 h-8 rounded-full bg-[#F4F6F8] text-[#555A64] hover:text-[#111315] flex items-center justify-center active:scale-90 transition-transform"
+              className="w-8 h-8 rounded-full bg-[#F4F6F8] text-[#555A64] hover:text-[#111315] flex items-center justify-center active:scale-90 transition-transform shrink-0"
               aria-label="Previous week"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
 
-            <div className="flex items-center gap-2 min-w-0">
+            <div className="flex flex-col items-center min-w-0">
               <span className="text-xs font-extrabold text-[#111315] whitespace-nowrap">
                 {weekRangeLabel}
               </span>
-              {weekOffset !== 0 && (
-                <button
-                  type="button"
-                  onClick={() => setWeekOffset(0)}
-                  className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#E6F8F3] text-[#00BA88] active:scale-95"
+              <div className="flex items-center gap-1.5 mt-0.5">
+                <span
+                  className={`text-[10px] font-bold whitespace-nowrap ${
+                    weekOffset === 0 ? 'text-[#00BA88]' : 'text-[#7E8695]'
+                  }`}
                 >
-                  This week
-                </button>
-              )}
+                  {weekContextLabel}
+                </span>
+                {weekOffset !== 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setWeekOffset(0)}
+                    className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#E6F8F3] text-[#00BA88] active:scale-95 whitespace-nowrap"
+                  >
+                    Back to today
+                  </button>
+                )}
+              </div>
             </div>
 
             <button
               type="button"
               onClick={() => setWeekOffset((w) => w + 1)}
-              className="w-8 h-8 rounded-full bg-[#F4F6F8] text-[#555A64] hover:text-[#111315] flex items-center justify-center active:scale-90 transition-transform"
+              className="w-8 h-8 rounded-full bg-[#F4F6F8] text-[#555A64] hover:text-[#111315] flex items-center justify-center active:scale-90 transition-transform shrink-0"
               aria-label="Next week"
             >
               <ChevronRight className="w-4 h-4" />
