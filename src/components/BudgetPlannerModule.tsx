@@ -2,11 +2,13 @@
 
 import React, { useMemo, useState } from 'react';
 import { useSynk } from '@/lib/store';
-import { BudgetItem } from '@/types';
+import { BudgetItem, Commitment } from '@/types';
 import {
   Calculator,
+  Calendar,
   Check,
   Edit3,
+  Link2,
   Plus,
   Trash2,
   X,
@@ -17,6 +19,9 @@ import { WhatsAppIcon } from './icons/WhatsAppIcon';
 interface BudgetPlannerModuleProps {
   currency: string;
   formatMoney: (amount: number, curr?: string) => string;
+  initialBudgetId?: string | null;
+  onClearInitialBudget?: () => void;
+  onOpenCommitment?: (commitment: Commitment) => void;
 }
 
 const STARTER_BUDGETS = [
@@ -26,10 +31,30 @@ const STARTER_BUDGETS = [
   'Weekend Trip',
 ];
 
-export function BudgetPlannerModule({ currency, formatMoney }: BudgetPlannerModuleProps) {
+function formatBudgetDateRange(start?: string | null, end?: string | null): string | null {
+  if (!start && !end) return null;
+  const fmt = (iso: string) => {
+    const [y, m, d] = iso.split('-').map((n) => parseInt(n, 10));
+    if (!y || !m || !d) return iso;
+    return new Date(y, m - 1, d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  };
+  if (start && end && end !== start) {
+    return `${fmt(start)} - ${fmt(end)}`;
+  }
+  return fmt(start || end || '');
+}
+
+export function BudgetPlannerModule({
+  currency,
+  formatMoney,
+  initialBudgetId,
+  onClearInitialBudget,
+  onOpenCommitment,
+}: BudgetPlannerModuleProps) {
   const {
     budgetPlans,
     budgetItems,
+    commitments,
     activeSpaceId,
     spaces,
     addBudgetPlan,
@@ -49,7 +74,23 @@ export function BudgetPlannerModule({ currency, formatMoney }: BudgetPlannerModu
     [budgetPlans, activeSpaceId]
   );
 
-  const [selectedBudgetId, setSelectedBudgetId] = useState<string>('');
+  const spacePlans = useMemo(
+    () =>
+      commitments
+        .filter((c) => activeSpaceId === 'all' || c.space_id === activeSpaceId)
+        .sort((a, b) => new Date(a.start_time).getTime() - new Date(b.start_time).getTime()),
+    [commitments, activeSpaceId]
+  );
+
+  const [selectedBudgetId, setSelectedBudgetId] = useState<string>(initialBudgetId || '');
+  const [prevInitialBudgetId, setPrevInitialBudgetId] = useState<string | null>(initialBudgetId || null);
+
+  if ((initialBudgetId || null) !== prevInitialBudgetId) {
+    setPrevInitialBudgetId(initialBudgetId || null);
+    if (initialBudgetId) {
+      setSelectedBudgetId(initialBudgetId);
+    }
+  }
 
   const activeBudget = useMemo(() => {
     if (spaceBudgets.length === 0) return null;
@@ -62,16 +103,27 @@ export function BudgetPlannerModule({ currency, formatMoney }: BudgetPlannerModu
     return budgetItems.filter((item) => item.budget_id === activeBudget.id);
   }, [budgetItems, activeBudget]);
 
+  const linkedCommitment = useMemo(() => {
+    if (!activeBudget?.commitment_id) return null;
+    return commitments.find((c) => c.id === activeBudget.commitment_id) || null;
+  }, [activeBudget, commitments]);
+
   // Create budget modal state
   const [showNewBudgetSheet, setShowNewBudgetSheet] = useState(false);
   const [newBudgetTitle, setNewBudgetTitle] = useState('');
   const [newBudgetLimit, setNewBudgetLimit] = useState('');
+  const [newBudgetStartDate, setNewBudgetStartDate] = useState('');
+  const [newBudgetEndDate, setNewBudgetEndDate] = useState('');
+  const [newBudgetCommitmentId, setNewBudgetCommitmentId] = useState('');
   const [budgetFormError, setBudgetFormError] = useState<string | null>(null);
 
   // Edit active budget modal state
   const [showEditBudgetSheet, setShowEditBudgetSheet] = useState(false);
   const [editBudgetTitle, setEditBudgetTitle] = useState('');
   const [editBudgetLimit, setEditBudgetLimit] = useState('');
+  const [editBudgetStartDate, setEditBudgetStartDate] = useState('');
+  const [editBudgetEndDate, setEditBudgetEndDate] = useState('');
+  const [editBudgetCommitmentId, setEditBudgetCommitmentId] = useState('');
 
   // Fast inline add item state
   const [itemTitle, setItemTitle] = useState('');
@@ -119,6 +171,9 @@ export function BudgetPlannerModule({ currency, formatMoney }: BudgetPlannerModu
   const openNewBudgetModal = (prefillTitle = '') => {
     setNewBudgetTitle(prefillTitle);
     setNewBudgetLimit('');
+    setNewBudgetStartDate('');
+    setNewBudgetEndDate('');
+    setNewBudgetCommitmentId('');
     setBudgetFormError(null);
     setShowNewBudgetSheet(true);
   };
@@ -131,15 +186,23 @@ export function BudgetPlannerModule({ currency, formatMoney }: BudgetPlannerModu
       return;
     }
 
+    const linkedPlan = newBudgetCommitmentId
+      ? commitments.find((c) => c.id === newBudgetCommitmentId)
+      : null;
+
     const effectiveSpaceId =
-      activeSpaceId !== 'all'
+      linkedPlan?.space_id ||
+      (activeSpaceId !== 'all'
         ? activeSpaceId
-        : spaces.find((s) => s.space_type === 'personal')?.id || spaces[0]?.id || '';
+        : spaces.find((s) => s.space_type === 'personal')?.id || spaces[0]?.id || '');
 
     const res = addBudgetPlan({
       space_id: effectiveSpaceId,
       title: newBudgetTitle.trim(),
       budget_limit: Math.max(0, parseFloat(newBudgetLimit) || 0),
+      start_date: newBudgetStartDate || null,
+      end_date: newBudgetEndDate || null,
+      commitment_id: newBudgetCommitmentId || null,
     });
 
     if (!res.success) {
@@ -149,6 +212,7 @@ export function BudgetPlannerModule({ currency, formatMoney }: BudgetPlannerModu
 
     if (res.budget?.id) {
       setSelectedBudgetId(res.budget.id);
+      onClearInitialBudget?.();
     }
     setShowNewBudgetSheet(false);
   };
@@ -157,6 +221,9 @@ export function BudgetPlannerModule({ currency, formatMoney }: BudgetPlannerModu
     if (!activeBudget) return;
     setEditBudgetTitle(activeBudget.title);
     setEditBudgetLimit(activeBudget.budget_limit > 0 ? String(activeBudget.budget_limit) : '');
+    setEditBudgetStartDate(activeBudget.start_date || '');
+    setEditBudgetEndDate(activeBudget.end_date || '');
+    setEditBudgetCommitmentId(activeBudget.commitment_id || '');
     setShowEditBudgetSheet(true);
   };
 
@@ -166,6 +233,9 @@ export function BudgetPlannerModule({ currency, formatMoney }: BudgetPlannerModu
     updateBudgetPlan(activeBudget.id, {
       title: editBudgetTitle.trim(),
       budget_limit: Math.max(0, parseFloat(editBudgetLimit) || 0),
+      start_date: editBudgetStartDate || null,
+      end_date: editBudgetEndDate || null,
+      commitment_id: editBudgetCommitmentId || null,
     });
     setShowEditBudgetSheet(false);
   };
@@ -309,6 +379,27 @@ export function BudgetPlannerModule({ currency, formatMoney }: BudgetPlannerModu
                   <span>Live Budget Total</span>
                 </div>
                 <h3 className="text-sm font-extrabold truncate mt-0.5">{activeBudget.title}</h3>
+                {(formatBudgetDateRange(activeBudget.start_date, activeBudget.end_date) || linkedCommitment) && (
+                  <div className="flex items-center gap-1.5 flex-wrap mt-1.5">
+                    {formatBudgetDateRange(activeBudget.start_date, activeBudget.end_date) && (
+                      <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/10 text-white/85">
+                        <Calendar className="w-2.5 h-2.5 text-[#00BA88]" />
+                        <span>{formatBudgetDateRange(activeBudget.start_date, activeBudget.end_date)}</span>
+                      </span>
+                    )}
+                    {linkedCommitment && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenCommitment?.(linkedCommitment)}
+                        className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#00BA88]/20 text-[#00BA88] hover:bg-[#00BA88]/30 transition-colors"
+                        title="Open linked plan"
+                      >
+                        <Link2 className="w-2.5 h-2.5" />
+                        <span className="truncate max-w-[160px]">{linkedCommitment.title}</span>
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
 
               <div className="flex items-center gap-1 shrink-0">
@@ -586,6 +677,61 @@ export function BudgetPlannerModule({ currency, formatMoney }: BudgetPlannerModu
                 />
               </div>
 
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[11px] font-bold text-[#7E8695] mb-1">
+                    Date / Start (optional)
+                  </label>
+                  <input
+                    type="date"
+                    value={newBudgetStartDate}
+                    onChange={(e) => setNewBudgetStartDate(e.target.value)}
+                    className="w-full bg-[#F4F6F8] rounded-2xl px-3 py-2.5 text-xs text-[#111315] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-[#7E8695] mb-1">
+                    End Date (optional)
+                  </label>
+                  <input
+                    type="date"
+                    value={newBudgetEndDate}
+                    min={newBudgetStartDate || undefined}
+                    onChange={(e) => setNewBudgetEndDate(e.target.value)}
+                    className="w-full bg-[#F4F6F8] rounded-2xl px-3 py-2.5 text-xs text-[#111315] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {spacePlans.length > 0 && (
+                <div>
+                  <label className="block text-[11px] font-bold text-[#7E8695] mb-1">
+                    Link to a Planned Event (optional)
+                  </label>
+                  <select
+                    value={newBudgetCommitmentId}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setNewBudgetCommitmentId(val);
+                      if (val) {
+                        const plan = spacePlans.find((p) => p.id === val);
+                        if (plan && !newBudgetStartDate) {
+                          setNewBudgetStartDate(plan.start_time.split('T')[0]);
+                        }
+                      }
+                    }}
+                    className="w-full bg-[#F4F6F8] rounded-2xl px-3.5 py-2.5 text-xs text-[#111315] focus:outline-none"
+                  >
+                    <option value="">No linked plan</option>
+                    {spacePlans.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.title} ({new Date(p.start_time).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               <button
                 type="submit"
                 className="w-full py-3.5 rounded-full bg-[#181A1D] text-white text-xs font-bold active:scale-[0.98] shadow-lg"
@@ -642,6 +788,52 @@ export function BudgetPlannerModule({ currency, formatMoney }: BudgetPlannerModu
                   className="w-full bg-[#F4F6F8] rounded-2xl px-4 py-3 text-xs text-[#111315] focus:outline-none"
                 />
               </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[11px] font-bold text-[#7E8695] mb-1">
+                    Date / Start (optional)
+                  </label>
+                  <input
+                    type="date"
+                    value={editBudgetStartDate}
+                    onChange={(e) => setEditBudgetStartDate(e.target.value)}
+                    className="w-full bg-[#F4F6F8] rounded-2xl px-3 py-2.5 text-xs text-[#111315] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-[#7E8695] mb-1">
+                    End Date (optional)
+                  </label>
+                  <input
+                    type="date"
+                    value={editBudgetEndDate}
+                    min={editBudgetStartDate || undefined}
+                    onChange={(e) => setEditBudgetEndDate(e.target.value)}
+                    className="w-full bg-[#F4F6F8] rounded-2xl px-3 py-2.5 text-xs text-[#111315] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {spacePlans.length > 0 && (
+                <div>
+                  <label className="block text-[11px] font-bold text-[#7E8695] mb-1">
+                    Linked Planned Event (optional)
+                  </label>
+                  <select
+                    value={editBudgetCommitmentId}
+                    onChange={(e) => setEditBudgetCommitmentId(e.target.value)}
+                    className="w-full bg-[#F4F6F8] rounded-2xl px-3.5 py-2.5 text-xs text-[#111315] focus:outline-none"
+                  >
+                    <option value="">No linked plan</option>
+                    {spacePlans.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.title} ({new Date(p.start_time).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               <div className="flex gap-2 pt-1">
                 <button

@@ -2,9 +2,15 @@
 
 import React, { useState } from 'react';
 import { useSynk } from '@/lib/store';
-import { WishlistItem, GoalFrequency } from '@/types';
+import { WishlistItem, GoalFrequency, Commitment } from '@/types';
 import { PiggyBank, Plus, CheckCircle2, ExternalLink, Calendar, Edit3, Trash2, X } from 'lucide-react';
 import { BudgetPlannerModule } from './BudgetPlannerModule';
+
+interface WishlistFinancesModuleProps {
+  initialBudgetId?: string | null;
+  onClearInitialBudget?: () => void;
+  onOpenCommitment?: (commitment: Commitment) => void;
+}
 
 const FREQUENCY_OPTIONS: { key: GoalFrequency; label: string; desc: string }[] = [
   { key: 'monthly', label: 'Monthly Goal', desc: 'Saved or spent each month' },
@@ -32,9 +38,21 @@ function getEndOfMonthDate(yearMonth: string): string {
   return `${parts[0]}-${String(m).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
 }
 
-export function WishlistFinancesModule() {
+export function WishlistFinancesModule({
+  initialBudgetId,
+  onClearInitialBudget,
+  onOpenCommitment,
+}: WishlistFinancesModuleProps = {}) {
   const { wishlistItems, budgetPlans, activeSpaceId, spaces, addWishlistItem, updateWishlistItem, deleteWishlistItem, contributeToWishlist } = useSynk();
-  const [financeMode, setFinanceMode] = useState<'goals' | 'budget'>('goals');
+  const [financeMode, setFinanceMode] = useState<'goals' | 'budget'>(initialBudgetId ? 'budget' : 'goals');
+  const [prevInitialBudgetId, setPrevInitialBudgetId] = useState<string | null>(initialBudgetId || null);
+
+  if ((initialBudgetId || null) !== prevInitialBudgetId) {
+    setPrevInitialBudgetId(initialBudgetId || null);
+    if (initialBudgetId) {
+      setFinanceMode('budget');
+    }
+  }
   
   const [currency, setCurrency] = useState<string>(() => {
     if (typeof window !== 'undefined') {
@@ -336,7 +354,13 @@ export function WishlistFinancesModule() {
       </div>
 
       {financeMode === 'budget' ? (
-        <BudgetPlannerModule currency={currency} formatMoney={formatMoney} />
+        <BudgetPlannerModule
+          currency={currency}
+          formatMoney={formatMoney}
+          initialBudgetId={initialBudgetId}
+          onClearInitialBudget={onClearInitialBudget}
+          onOpenCommitment={onOpenCommitment}
+        />
       ) : (
         <>
 
