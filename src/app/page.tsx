@@ -88,6 +88,67 @@ export default function Home() {
     setActiveTab(preGuideTabRef.current || 'dates');
   }, [currentUser.id, isDemoMode, guideUserKey]);
 
+  const navigateToTab = useCallback((nextTab: MobileTab) => {
+    setActiveTab(nextTab);
+    if (typeof window === 'undefined') return;
+    const baseUrl = `${window.location.pathname}${window.location.search}`;
+    const currentState = (window.history.state || {}) as Record<string, unknown>;
+
+    if (nextTab === 'dates') {
+      if (currentState.synkLayer === 'tab') {
+        window.history.back();
+      } else if (window.location.hash) {
+        const cleanState = { ...currentState };
+        delete cleanState.synkLayer;
+        delete cleanState.tab;
+        delete cleanState.spaceId;
+        window.history.replaceState(cleanState, '', baseUrl);
+      }
+      return;
+    }
+
+    const nextState: Record<string, unknown> = {
+      ...currentState,
+      synkLayer: 'tab',
+      tab: nextTab,
+    };
+    delete nextState.spaceId;
+
+    if (currentState.synkLayer === 'tab' || currentState.synkLayer === 'chat-thread') {
+      window.history.replaceState(nextState, '', `${baseUrl}#${nextTab}`);
+    } else {
+      window.history.pushState(nextState, '', `${baseUrl}#${nextTab}`);
+    }
+  }, []);
+
+  // Keep activeTab in sync with phone/browser Back navigation
+  useEffect(() => {
+    const validTabs: MobileTab[] = [
+      'dates',
+      'restock',
+      'meals',
+      'wishlist',
+      'chat',
+      'notes',
+      'notifications',
+    ];
+    const handlePopState = (event: PopStateEvent) => {
+      const state = event.state as { synkLayer?: string; tab?: MobileTab } | null;
+      if (state?.synkLayer === 'chat-thread') {
+        setActiveTab('chat');
+        return;
+      }
+      if (state?.synkLayer === 'tab' && state.tab && validTabs.includes(state.tab)) {
+        setActiveTab(state.tab);
+        return;
+      }
+      setActiveTab('dates');
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
   // Detect focused text inputs & mobile soft keyboard to hide bottom navbar and keep chat sized cleanly
   useEffect(() => {
     let blurTimer: ReturnType<typeof setTimeout> | null = null;
@@ -177,13 +238,13 @@ export default function Home() {
       if (spaceId && spaces.some((s) => s.id === spaceId)) {
         setPendingChatSpaceId(spaceId);
       }
-      setActiveTab('chat');
+      navigateToTab('chat');
       return;
     }
     if (spaceId && spaces.some((s) => s.id === spaceId)) {
       setActiveSpaceId(spaceId);
     }
-    setActiveTab(tab);
+    navigateToTab(tab);
   };
 
   const handleOpenCommitmentFromChat = (commitment: Commitment) => {
@@ -191,7 +252,7 @@ export default function Home() {
       setActiveSpaceId(commitment.space_id);
     }
     setFocusedCommitmentId(commitment.id);
-    setActiveTab('dates');
+    navigateToTab('dates');
   };
 
   const handleDiscussCommitmentInChat = (commitment: Commitment) => {
@@ -200,7 +261,7 @@ export default function Home() {
       setPendingChatSpaceId(commitment.space_id);
     }
     setChatTaggedCommitmentId(commitment.id);
-    setActiveTab('chat');
+    navigateToTab('chat');
   };
 
   const handleOpenBudgetFromPlan = (budgetId: string, spaceId?: string) => {
@@ -208,7 +269,7 @@ export default function Home() {
       setActiveSpaceId(spaceId);
     }
     setFocusedBudgetId(budgetId);
-    setActiveTab('wishlist');
+    navigateToTab('wishlist');
   };
 
   const handlePopupClick = () => {
@@ -275,7 +336,7 @@ export default function Home() {
       {/* Top Header (kept mounted so Space Manager modal works inside open chats) */}
       <TopBar
         activeTab={activeTab}
-        onOpenNotifications={() => setActiveTab('notifications')}
+        onOpenNotifications={() => navigateToTab('notifications')}
         onOpenAppGuide={handleOpenAppGuideFromSettings}
         externalManageSpaceId={managingSpaceId}
         onCloseExternalManageSpace={() => setManagingSpaceId(null)}
@@ -347,7 +408,7 @@ export default function Home() {
       {/* Floating Dark Island Dock Navigation (hidden while typing or inside an open chat conversation) */}
       <BottomTabBar
         activeTab={activeTab}
-        onTabChange={setActiveTab}
+        onTabChange={navigateToTab}
         restockBadgeCount={lowStockCount}
         chatBadgeCount={unreadMessageCount}
         hidden={isTyping || isFullScreenChat}

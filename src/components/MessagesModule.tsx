@@ -424,6 +424,9 @@ export function MessagesModule({
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const messageRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const pushedChatHistoryRef = useRef(false);
+  const isThreadOpenRef = useRef(false);
+  const closeFromPopStateRef = useRef<() => void>(() => {});
 
   if ((initialTaggedCommitmentId || null) !== prevInitialTaggedId) {
     setPrevInitialTaggedId(initialTaggedCommitmentId || null);
@@ -434,11 +437,41 @@ export function MessagesModule({
 
   // Inform parent layout when a full-screen conversation thread is open
   useEffect(() => {
-    onThreadOpenChange?.(Boolean(currentChatSpace));
+    const isOpen = Boolean(currentChatSpace);
+    isThreadOpenRef.current = isOpen;
+    onThreadOpenChange?.(isOpen);
+
+    if (isOpen && currentChatSpace && !pushedChatHistoryRef.current && typeof window !== 'undefined') {
+      const baseUrl = `${window.location.pathname}${window.location.search}`;
+      window.history.pushState(
+        { ...(window.history.state || {}), synkLayer: 'chat-thread', spaceId: currentChatSpace.id },
+        '',
+        `${baseUrl}#chat-thread`
+      );
+      pushedChatHistoryRef.current = true;
+    }
   }, [currentChatSpace, onThreadOpenChange]);
+
+  // Handle phone/browser Back button while inside an open chat conversation
+  useEffect(() => {
+    const handlePopState = (event: PopStateEvent) => {
+      if (!isThreadOpenRef.current) return;
+      const state = event.state as { synkLayer?: string } | null;
+      if (state?.synkLayer === 'chat-thread') return;
+      pushedChatHistoryRef.current = false;
+      closeFromPopStateRef.current();
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+    };
+  }, []);
 
   useEffect(() => {
     return () => {
+      pushedChatHistoryRef.current = false;
+      isThreadOpenRef.current = false;
       onThreadOpenChange?.(false);
     };
   }, [onThreadOpenChange]);
@@ -802,7 +835,7 @@ export function MessagesModule({
     setSendError(null);
   };
 
-  const closeChatThread = () => {
+  const resetChatThreadState = () => {
     if (isRecording) cancelRecording();
     setOpenChatSpaceId(null);
     setSelectedMessageId(null);
@@ -812,6 +845,25 @@ export function MessagesModule({
     setShowEmojiPicker(false);
     setReactingToMessageId(null);
     setSendError(null);
+  };
+
+  useEffect(() => {
+    closeFromPopStateRef.current = resetChatThreadState;
+  });
+
+  const closeChatThread = () => {
+    const shouldPop =
+      pushedChatHistoryRef.current &&
+      typeof window !== 'undefined' &&
+      (window.history.state as { synkLayer?: string } | null)?.synkLayer === 'chat-thread';
+
+    pushedChatHistoryRef.current = false;
+    isThreadOpenRef.current = false;
+    resetChatThreadState();
+
+    if (shouldPop) {
+      window.history.back();
+    }
   };
 
   if (sharedSpaces.length === 0) {
