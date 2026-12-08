@@ -30,6 +30,14 @@ import {
   scheduleBrowserReminder, 
   getReminderLabel 
 } from '@/lib/notifications';
+import {
+  PLAN_CATEGORY_OPTIONS,
+  getDefaultCategoryForSpace,
+  getPlanBadgeMeta,
+  inferCategoryFromText,
+  resolvePlanCategory,
+  type PlanFilterKey,
+} from '@/lib/plan-categories';
 
 const COUPLE_DATE_IDEAS = [
   { id: 'picnic', title: 'Picnic in the Park', category: 'date' as const, location: 'Park / Green Gardens' },
@@ -40,23 +48,6 @@ const COUPLE_DATE_IDEAS = [
   { id: 'coffee', title: 'Coffee Walk', category: 'date' as const, location: 'Local Cafe' },
   { id: 'getaway', title: 'Weekend Getaway', category: 'date' as const, location: 'Resort / Staycation' },
 ];
-
-function getPlanTag(c: Commitment): { label: string; type: 'date' | 'movie' | 'picnic' | 'getaway' | 'general' } {
-  const text = `${c.title} ${c.notes || ''} ${c.location || ''}`.toLowerCase();
-  if (text.includes('movie') || text.includes('cinema') || text.includes('film') || text.includes('netflix')) {
-    return { label: 'Movie Night', type: 'movie' };
-  }
-  if (text.includes('picnic') || text.includes('park')) {
-    return { label: 'Picnic', type: 'picnic' };
-  }
-  if (text.includes('getaway') || text.includes('trip') || text.includes('vacation') || text.includes('resort')) {
-    return { label: 'Getaway', type: 'getaway' };
-  }
-  if (c.category === 'date' || text.includes('date') || text.includes('dinner') || text.includes('lunch') || text.includes('stargazing')) {
-    return { label: 'Date Night', type: 'date' };
-  }
-  return { label: 'Plan', type: 'general' };
-}
 
 function toLocalDateTimeInput(isoString: string): string {
   const d = new Date(isoString);
@@ -122,12 +113,13 @@ export function CommitmentTimeline({
   const [editNotes, setEditNotes] = useState('');
   const [editStartTime, setEditStartTime] = useState('');
   const [editEndTime, setEditEndTime] = useState('');
+  const [editCategory, setEditCategory] = useState<Commitment['category']>('solo');
   const [editStatus, setEditStatus] = useState<Commitment['status']>('locked');
   const [editError, setEditError] = useState<string | null>(null);
 
   const [conflictWarning, setConflictWarning] = useState<ConflictAlert | null>(null);
   const [pendingCommitment, setPendingCommitment] = useState<Omit<Commitment, 'id' | 'user_id'> | null>(null);
-  const [planFilter, setPlanFilter] = useState<'all' | 'date' | 'movie' | 'picnic' | 'getaway'>('all');
+  const [planFilter, setPlanFilter] = useState<PlanFilterKey>('all');
 
   // Form fields
   const [title, setTitle] = useState('');
@@ -135,7 +127,10 @@ export function CommitmentTimeline({
   const [notes, setNotes] = useState('');
   const [startTime, setStartTime] = useState(() => `${getTodayLocal()}T19:00`);
   const [endTime, setEndTime] = useState(() => `${getTodayLocal()}T21:00`);
-  const [category, setCategory] = useState<Commitment['category']>('date');
+  const [category, setCategory] = useState<Commitment['category']>(() =>
+    getDefaultCategoryForSpace(activeSpace?.space_type)
+  );
+  const [categoryManuallyPicked, setCategoryManuallyPicked] = useState(false);
   const [status, setStatus] = useState<Commitment['status']>('locked');
   const [reminder, setReminder] = useState<ReminderOption>('1h');
 
@@ -152,6 +147,16 @@ export function CommitmentTimeline({
     setPrevActiveSpaceId(activeSpaceId);
     setTargetSpaceId(activeSpaceId !== 'all' ? activeSpaceId : '');
   }
+
+  const getSpaceTypeForId = (spaceId: string) =>
+    spaces.find((s) => s.id === spaceId)?.space_type;
+
+  const openAddSheet = () => {
+    const effectiveId = activeSpaceId !== 'all' ? activeSpaceId : targetSpaceId;
+    setCategory(getDefaultCategoryForSpace(getSpaceTypeForId(effectiveId) || activeSpace?.space_type));
+    setCategoryManuallyPicked(false);
+    setShowAddSheet(true);
+  };
 
   // Open a specific commitment when navigated from a chat reference
   const [prevFocusedId, setPrevFocusedId] = useState<string | null>(null);
@@ -186,6 +191,7 @@ export function CommitmentTimeline({
     setEditNotes(c.notes || '');
     setEditStartTime(toLocalDateTimeInput(c.start_time));
     setEditEndTime(toLocalDateTimeInput(c.end_time));
+    setEditCategory(resolvePlanCategory(c, getSpaceTypeForId(c.space_id)));
     setEditStatus(c.status === 'soft' ? 'soft' : 'locked');
     setEditError(null);
     setIsEditingAction(true);
@@ -219,6 +225,7 @@ export function CommitmentTimeline({
       notes: editNotes.trim() || undefined,
       start_time: localStartDate.toISOString(),
       end_time: localEndDate.toISOString(),
+      category: editCategory,
       status: activeActionCommitment.status === 'pending' ? 'pending' : editStatus,
     };
 
@@ -241,8 +248,7 @@ export function CommitmentTimeline({
   const filteredCommitments = commitments.filter((c) => {
     if (activeSpaceId !== 'all' && c.space_id !== activeSpaceId) return false;
     if (planFilter === 'all') return true;
-    const tag = getPlanTag(c);
-    return tag.type === planFilter;
+    return resolvePlanCategory(c, getSpaceTypeForId(c.space_id)) === planFilter;
   });
 
   const displayedCommitments = viewMode === 'calendar'
@@ -401,6 +407,8 @@ export function CommitmentTimeline({
     setTitle('');
     setLocation('');
     setNotes('');
+    setCategory(getDefaultCategoryForSpace(activeSpace?.space_type));
+    setCategoryManuallyPicked(false);
     setReminder('1h');
     setBudgetAttachMode('none');
     setAttachBudgetLimit('');
@@ -497,7 +505,7 @@ export function CommitmentTimeline({
 
           {/* Primary Add Plan Button */}
           <button
-            onClick={() => setShowAddSheet(true)}
+            onClick={openAddSheet}
             disabled={spaces.length === 0}
             className="flex items-center gap-1 px-3.5 py-2 rounded-full bg-[#181A1D] text-white text-xs font-bold whitespace-nowrap shadow-soft active:scale-95 transition-transform disabled:opacity-50 disabled:pointer-events-none"
           >
@@ -508,17 +516,23 @@ export function CommitmentTimeline({
       </div>
 
       {/* FEATURED HERO CARD (Clean, serene, solid high-contrast date tile) */}
-      {viewMode === 'schedule' && sortedCommitments.length > 0 && (
+      {viewMode === 'schedule' && sortedCommitments.length > 0 && (() => {
+        const heroPlan = sortedCommitments[0];
+        const heroBadge = getPlanBadgeMeta(heroPlan, getSpaceTypeForId(heroPlan.space_id));
+        return (
         <div
-          onClick={() => openActionSheet(sortedCommitments[0])}
+          onClick={() => openActionSheet(heroPlan)}
           className="relative overflow-hidden bg-white rounded-[28px] p-4 shadow-card border border-black/[0.03] cursor-pointer active:scale-[0.99] transition-transform"
         >
           <div className="text-[10px] font-bold uppercase tracking-wider text-[#7E8695] mb-3 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
-              <span>{sortedCommitments[0].source === 'booking' ? 'Booking Request' : 'Up Next'}</span>
+              <span>{heroPlan.source === 'booking' ? 'Booking Request' : 'Up Next'}</span>
+              <span className={`text-[10px] font-bold normal-case tracking-normal px-2 py-0.5 rounded-full shrink-0 ${heroBadge.badgeClass}`}>
+                {heroBadge.label}
+              </span>
               {activeSpaceId === 'all' && (
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#F4F6F8] text-[#7E8695] truncate">
-                  {spaces.find((s) => s.id === sortedCommitments[0].space_id)?.name || 'Space'}
+                <span className="text-[10px] font-bold normal-case tracking-normal px-2 py-0.5 rounded-full bg-[#F4F6F8] text-[#7E8695] truncate">
+                  {spaces.find((s) => s.id === heroPlan.space_id)?.name || 'Space'}
                 </span>
               )}
             </div>
@@ -642,22 +656,22 @@ export function CommitmentTimeline({
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
-      {/* Compact Category Filter Pills (shown only when there are multiple plans or an active filter) */}
-      {(planFilter !== 'all' || commitments.filter((c) => activeSpaceId === 'all' || c.space_id === activeSpaceId).length >= 3) &&
-        (activeSpace?.space_type === 'couple' || spaces.some((s) => s.space_type === 'couple')) && (
+      {/* Compact Universal Category Filter Pills (shown when 3+ plans exist or a filter is active) */}
+      {(planFilter !== 'all' || commitments.filter((c) => activeSpaceId === 'all' || c.space_id === activeSpaceId).length >= 3) && (
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
           {[
-            { id: 'all', label: 'All' },
-            { id: 'date', label: 'Dates' },
-            { id: 'movie', label: 'Movies' },
-            { id: 'picnic', label: 'Picnics' },
-            { id: 'getaway', label: 'Getaways' },
+            { id: 'all' as PlanFilterKey, label: 'All' },
+            ...PLAN_CATEGORY_OPTIONS.map((opt) => ({
+              id: opt.value as PlanFilterKey,
+              label: opt.filterLabel,
+            })),
           ].map((pill) => (
             <button
               key={pill.id}
-              onClick={() => setPlanFilter(pill.id as typeof planFilter)}
+              onClick={() => setPlanFilter(pill.id)}
               className={`px-3 py-1.5 rounded-full text-xs font-bold shrink-0 whitespace-nowrap transition-all ${
                 planFilter === pill.id
                   ? 'bg-[#181A1D] text-white shadow-sm'
@@ -735,7 +749,7 @@ export function CommitmentTimeline({
               onClick={() => {
                 setStartTime(`${selectedCalendarDate}T19:00`);
                 setEndTime(`${selectedCalendarDate}T21:00`);
-                setShowAddSheet(true);
+                openAddSheet();
               }}
               disabled={spaces.length === 0}
               className="text-[#00BA88] font-bold text-xs hover:underline disabled:opacity-50 disabled:pointer-events-none"
@@ -754,23 +768,36 @@ export function CommitmentTimeline({
               <Calendar className="w-6 h-6 stroke-[2]" />
             </div>
             <div>
-              <p className="text-sm font-extrabold text-[#111315]">No plans yet</p>
+              <p className="text-sm font-extrabold text-[#111315]">
+                {planFilter !== 'all' ? 'No matching plans in this category' : 'No plans yet'}
+              </p>
               <p className="text-xs mt-1 text-[#7E8695] max-w-xs mx-auto">
-                {activeSpace?.space_type === 'couple'
-                  ? 'Add your first date night or hangout so nothing overlaps.'
-                  : 'Add your first plan or event to get started.'}
+                {planFilter !== 'all'
+                  ? 'Try switching back to All or add a new plan here.'
+                  : activeSpace?.space_type === 'couple'
+                    ? 'Add your first date night, outing, or shared plan so nothing overlaps.'
+                    : 'Add appointments, errands, work meetings, or personal plans to stay organized.'}
               </p>
             </div>
             <div className="flex flex-col items-center gap-2 pt-1">
-              <button
-                onClick={() => setShowAddSheet(true)}
-                disabled={spaces.length === 0}
-                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#181A1D] text-white text-xs font-bold active:scale-95 transition-transform shadow-soft disabled:opacity-50 disabled:pointer-events-none"
-              >
-                <Plus className="w-3.5 h-3.5 stroke-[3]" />
-                <span>Add First Plan</span>
-              </button>
-              {spaces.some((s) => s.space_type === 'couple') && activeSpace?.space_type !== 'couple' && (
+              {planFilter !== 'all' ? (
+                <button
+                  onClick={() => setPlanFilter('all')}
+                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#181A1D] text-white text-xs font-bold active:scale-95 transition-transform shadow-soft"
+                >
+                  <span>Show All Plans</span>
+                </button>
+              ) : (
+                <button
+                  onClick={openAddSheet}
+                  disabled={spaces.length === 0}
+                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#181A1D] text-white text-xs font-bold active:scale-95 transition-transform shadow-soft disabled:opacity-50 disabled:pointer-events-none"
+                >
+                  <Plus className="w-3.5 h-3.5 stroke-[3]" />
+                  <span>Add First Plan</span>
+                </button>
+              )}
+              {planFilter === 'all' && spaces.some((s) => s.space_type === 'couple') && activeSpace?.space_type !== 'couple' && (
                 <button
                   onClick={() => {
                     const coupleSpace = spaces.find((s) => s.space_type === 'couple');
@@ -789,6 +816,7 @@ export function CommitmentTimeline({
           (viewMode === 'calendar' ? sortedCommitments : sortedCommitments.slice(1)).map((c) => {
             const dateBadge = getDateBadge(c.start_time);
             const isLocked = c.status === 'locked';
+            const badgeMeta = getPlanBadgeMeta(c, getSpaceTypeForId(c.space_id));
 
             return (
               <div
@@ -819,11 +847,9 @@ export function CommitmentTimeline({
                       <h4 className="text-sm font-extrabold text-[#111315] tracking-tight truncate">
                         {c.title}
                       </h4>
-                      {getPlanTag(c).type !== 'general' && (
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FFF0F4] text-[#FF3B69] shrink-0">
-                          {getPlanTag(c).label}
-                        </span>
-                      )}
+                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${badgeMeta.badgeClass}`}>
+                        {badgeMeta.label}
+                      </span>
                       {activeSpaceId === 'all' && (
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#F4F6F8] text-[#7E8695] shrink-0">
                           {spaces.find((s) => s.id === c.space_id)?.name || 'Space'}
@@ -966,6 +992,26 @@ export function CommitmentTimeline({
                     className="w-full bg-[#F4F6F8] rounded-2xl px-4 py-2.5 text-xs text-[#111315] focus:outline-none"
                     required
                   />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-[#7E8695] mb-1.5">Category</label>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {PLAN_CATEGORY_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => setEditCategory(opt.value)}
+                        className={`py-2 px-2.5 rounded-xl border text-[11px] font-bold transition-all text-center ${
+                          editCategory === opt.value
+                            ? opt.activeButtonClass
+                            : 'border-[#EAECEF] bg-[#F9FAFB] text-[#7E8695] hover:text-[#111315]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
                 <div className="space-y-2">
@@ -1259,7 +1305,11 @@ export function CommitmentTimeline({
                     className="w-full p-3.5 rounded-2xl bg-[#F9FAFB] text-[#111315] font-bold text-xs flex items-center gap-2 hover:bg-[#F4F6F8] active:scale-98 transition-transform"
                   >
                     <WhatsAppIcon className="w-4 h-4 text-[#25D366]" />
-                    <span>Send WhatsApp Reminder Nudge to {activePartnerName || 'Partner'}</span>
+                    <span>
+                      {getSpaceTypeForId(activeActionCommitment.space_id) === 'personal'
+                        ? 'Send WhatsApp Reminder'
+                        : `Send WhatsApp Reminder Nudge to ${activePartnerName || 'Partner'}`}
+                    </span>
                   </button>
 
                   <button
@@ -1267,7 +1317,11 @@ export function CommitmentTimeline({
                     className="w-full p-3.5 rounded-2xl bg-[#F9FAFB] text-[#111315] font-bold text-xs flex items-center gap-2 hover:bg-[#F4F6F8] active:scale-98 transition-transform"
                   >
                     <WhatsAppIcon className="w-4 h-4 text-[#25D366]" />
-                    <span>Send WhatsApp Invite to {activePartnerName || 'Partner'}</span>
+                    <span>
+                      {getSpaceTypeForId(activeActionCommitment.space_id) === 'personal'
+                        ? 'Share Plan on WhatsApp'
+                        : `Send WhatsApp Invite to ${activePartnerName || 'Partner'}`}
+                    </span>
                   </button>
 
                   <button
@@ -1356,7 +1410,7 @@ export function CommitmentTimeline({
             <div className="w-12 h-1.5 rounded-full bg-[#EAECEF] mx-auto -mt-2 mb-2" />
 
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-[#111315]">Lock In A Commitment</h3>
+              <h3 className="text-base font-bold text-[#111315]">Add a Plan</h3>
               <button
                 type="button"
                 onClick={() => setShowAddSheet(false)}
@@ -1372,7 +1426,14 @@ export function CommitmentTimeline({
                   <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Space</label>
                   <select
                     value={targetSpaceId}
-                    onChange={(e) => setTargetSpaceId(e.target.value)}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      setTargetSpaceId(nextId);
+                      if (!categoryManuallyPicked) {
+                        const inferred = inferCategoryFromText(title);
+                        setCategory(inferred || getDefaultCategoryForSpace(getSpaceTypeForId(nextId)));
+                      }
+                    }}
                     className="w-full bg-[#F4F6F8] rounded-2xl px-4 py-3 text-xs text-[#111315] focus:outline-none"
                     required
                   >
@@ -1400,6 +1461,7 @@ export function CommitmentTimeline({
                           setTitle(idea.title);
                           setLocation(idea.location);
                           setCategory(idea.category);
+                          setCategoryManuallyPicked(true);
                         }}
                         className="px-2.5 py-1 rounded-full bg-[#F4F6F8] hover:bg-[#EAECEF] text-[#111315] text-[11px] font-bold whitespace-nowrap active:scale-95 transition-all"
                       >
@@ -1414,12 +1476,50 @@ export function CommitmentTimeline({
                 <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Title</label>
                 <input
                   type="text"
-                  placeholder="e.g. Sunset Sushi & Walk"
+                  placeholder={
+                    (activeSpace?.space_type === 'couple' ||
+                      getSpaceTypeForId(activeSpaceId !== 'all' ? activeSpaceId : targetSpaceId) === 'couple')
+                      ? 'e.g. Dinner date, Picnic, Movie night'
+                      : 'e.g. Dentist appointment, Mama fua, Gym'
+                  }
                   value={title}
-                  onChange={(e) => setTitle(e.target.value)}
+                  onChange={(e) => {
+                    const nextTitle = e.target.value;
+                    setTitle(nextTitle);
+                    if (!categoryManuallyPicked) {
+                      const inferred = inferCategoryFromText(nextTitle);
+                      const effSpaceType =
+                        getSpaceTypeForId(activeSpaceId !== 'all' ? activeSpaceId : targetSpaceId) ||
+                        activeSpace?.space_type;
+                      setCategory(inferred || getDefaultCategoryForSpace(effSpaceType));
+                    }
+                  }}
                   className="w-full bg-[#F4F6F8] rounded-2xl px-4 py-3 text-xs text-[#111315] placeholder-[#A3AAB8] focus:outline-none"
                   required
                 />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-[#7E8695] mb-1.5">Category</label>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {PLAN_CATEGORY_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => {
+                        setCategory(opt.value);
+                        setCategoryManuallyPicked(true);
+                      }}
+                      className={`py-2 px-2.5 rounded-xl border text-[11px] font-bold transition-all text-center ${
+                        category === opt.value
+                          ? opt.activeButtonClass
+                          : 'border-[#EAECEF] bg-[#F9FAFB] text-[#7E8695] hover:text-[#111315]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               <div className="space-y-2">
@@ -1479,7 +1579,12 @@ export function CommitmentTimeline({
                 <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Location</label>
                 <input
                   type="text"
-                  placeholder="e.g. Trattoria Bella"
+                  placeholder={
+                    (activeSpace?.space_type === 'couple' ||
+                      getSpaceTypeForId(activeSpaceId !== 'all' ? activeSpaceId : targetSpaceId) === 'couple')
+                      ? 'e.g. Serene Gardens, Cinema'
+                      : 'e.g. Afya Center, Home, Office'
+                  }
                   value={location}
                   onChange={(e) => setLocation(e.target.value)}
                   className="w-full bg-[#F4F6F8] rounded-2xl px-4 py-3 text-xs text-[#111315] placeholder-[#A3AAB8] focus:outline-none"
