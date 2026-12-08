@@ -1,6 +1,6 @@
 import type { RestockCategory } from '@/types';
 
-export type ScanMode = 'shopping' | 'restock' | 'budget';
+export type ScanMode = 'shopping' | 'restock' | 'budget' | 'meals' | 'notes';
 
 export interface ScannedListItem {
   id: string;
@@ -12,10 +12,29 @@ export interface ScannedListItem {
   selected: boolean;
 }
 
+export interface ScannedMealItem {
+  id: string;
+  plan_date: string;
+  meal_type: string;
+  title: string;
+  notes: string;
+  is_leftover: boolean;
+  is_eating_out: boolean;
+  selected: boolean;
+}
+
+export interface ScannedNoteData {
+  title: string;
+  content: string;
+}
+
 export interface ScanListResult {
   engine: 'vision-ai' | 'local-ocr';
   items: ScannedListItem[];
+  meals?: ScannedMealItem[];
+  note?: ScannedNoteData;
   rawText?: string;
+  fallbackReason?: string;
 }
 
 const VALID_CATEGORIES: RestockCategory[] = [
@@ -26,6 +45,28 @@ const VALID_CATEGORIES: RestockCategory[] = [
   'snacks',
   'personal',
 ];
+
+const VALID_MEAL_SLOTS = ['breakfast', 'brunch', 'lunch', 'supper', 'snack', 'prep'] as const;
+
+const DAY_NAME_TO_OFFSET: Record<string, number> = {
+  monday: 0,
+  mon: 0,
+  tuesday: 1,
+  tue: 1,
+  tues: 1,
+  wednesday: 2,
+  wed: 2,
+  thursday: 3,
+  thu: 3,
+  thur: 3,
+  thurs: 3,
+  friday: 4,
+  fri: 4,
+  saturday: 5,
+  sat: 5,
+  sunday: 6,
+  sun: 6,
+};
 
 const CATEGORY_KEYWORDS: Record<RestockCategory, string[]> = {
   produce: [
@@ -40,7 +81,7 @@ const CATEGORY_KEYWORDS: Record<RestockCategory, string[]> = {
   fridge: [
     'milk', 'maziwa', 'egg', 'eggs', 'mayai', 'butter', 'margarine', 'blueband',
     'cheese', 'yoghurt', 'yogurt', 'mala', 'cream', 'ghee', 'curd',
-    'beef', 'nyama', 'chicken', 'kuku', 'liver', 'maini', 'fish', 'samaki',
+    'beef', 'meat', 'nyama', 'chicken', 'kuku', 'liver', 'maini', 'fish', 'samaki',
     'omena', 'tilapia', 'pork', 'mutton', 'goat', 'mbuzi', 'sausage', 'sausages',
     'bacon', 'mince', 'minced', 'steak', 'matumbo', 'tripe', 'smokie', 'smokies',
   ],
@@ -65,7 +106,7 @@ const CATEGORY_KEYWORDS: Record<RestockCategory, string[]> = {
     'lip balm', 'sunscreen', 'cotton',
   ],
   household: [
-    'tissue', 'toilet paper', 'serviettes', 'paper towel', 'soap', 'sabuni',
+    'tissue', 'toilet paper', 'serviettes', 'paper towel', 'towel', 'soap', 'sabuni',
     'detergent', 'omo', 'ariel', 'persil', 'sunlight', 'dishwash', 'bleach',
     'jik', 'harpic', 'sponge', 'scourer', 'trash bag', 'bin liner', 'foil',
     'cling film', 'matches', 'gas', 'charcoal', 'makaa', 'air freshener',
@@ -79,6 +120,41 @@ const HEADER_NOISE_PATTERNS = [
   /^\d{1,2}[\/.-]\d{1,2}([\/.-]\d{2,4})?$/,
   /^(mon|tue|wed|thu|fri|sat|sun)(day)?\b.*\d{1,2}$/i,
 ];
+
+function getTodayIsoLocal(): string {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function getMondayIsoLocal(baseIso?: string): string {
+  let d: Date;
+  if (baseIso && /^\d{4}-\d{2}-\d{2}$/.test(baseIso)) {
+    const [y, m, day] = baseIso.split('-').map((n) => parseInt(n, 10));
+    d = new Date(y, m - 1, day);
+  } else {
+    const now = new Date();
+    d = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  }
+  const dow = d.getDay();
+  const diff = dow === 0 ? -6 : 1 - dow;
+  d.setDate(d.getDate() + diff);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function addDaysToIso(baseIso: string, offset: number): string {
+  const [y, m, day] = baseIso.split('-').map((n) => parseInt(n, 10));
+  const d = new Date(y, (m || 1) - 1, (day || 1) + offset);
+  const ny = d.getFullYear();
+  const nm = String(d.getMonth() + 1).padStart(2, '0');
+  const nd = String(d.getDate()).padStart(2, '0');
+  return `${ny}-${nm}-${nd}`;
+}
 
 export function guessRestockCategory(title: string): RestockCategory {
   const lower = title.toLowerCase();
@@ -96,13 +172,40 @@ export function normalizeCategory(raw?: string | null, fallbackTitle = ''): Rest
   return guessRestockCategory(fallbackTitle);
 }
 
-function makeTempId(idx: number): string {
-  return `scan-${idx}-${Math.random().toString(36).slice(2, 8)}`;
+export function normalizeMealSlot(raw?: string | null): string {
+  const lower = (raw || '').trim().toLowerCase();
+  if (!lower) return 'supper';
+  if (lower === 'dinner' || lower === 'evening' || lower === 'night') return 'supper';
+  if (lower === 'morning' || lower === 'tea' || lower === 'b/fast' || lower === 'bfast') return 'breakfast';
+  if (lower === 'midday' || lower === 'afternoon') return 'lunch';
+  if (lower === 'meal prep') return 'prep';
+  if (lower === 'snacks' || lower === 'late snack') return 'snack';
+  if ((VALID_MEAL_SLOTS as readonly string[]).includes(lower)) return lower;
+  return 'supper';
+}
+
+function resolveMealDate(
+  rawDate: string | null | undefined,
+  rawDay: string | null | undefined,
+  weekStartIso: string
+): string {
+  if (rawDate && /^\d{4}-\d{2}-\d{2}$/.test(rawDate.trim())) {
+    return rawDate.trim();
+  }
+  const dayKey = (rawDay || '').trim().toLowerCase().replace(/[^a-z]/g, '');
+  if (dayKey && dayKey in DAY_NAME_TO_OFFSET) {
+    return addDaysToIso(weekStartIso, DAY_NAME_TO_OFFSET[dayKey]);
+  }
+  return getTodayIsoLocal();
+}
+
+function makeTempId(prefix: string, idx: number): string {
+  return `${prefix}-${idx}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
 function cleanItemTitle(raw: string): string {
   const cleaned = raw
-    .replace(/^[\s\-*•·▪▫◦‣►✓✔✔☑☐\[\]()_.,:;+|\\/~]+/, '')
+    .replace(/^[\s\-*•·▪▫◦‣►✓✔☑☐\[\]()_.,:;+|\\/~]+/, '')
     .replace(/^\d{1,2}\s*[.)\-:]\s+/, '')
     .replace(/[\s\-–—:|.,;]+$/, '')
     .replace(/\s{2,}/g, ' ')
@@ -127,7 +230,6 @@ export function parseScannedListText(rawText: string, mode: ScanMode): ScannedLi
   const seen = new Set<string>();
 
   for (const originalLine of lines) {
-    // Strip leading bullets, checkboxes, numbering
     let working = originalLine
       .replace(/^[\s\-*•·▪▫◦‣►✓✔☑☐]+/, '')
       .replace(/^\[\s*[xX✓]?\s*\]\s*/, '')
@@ -137,14 +239,12 @@ export function parseScannedListText(rawText: string, mode: ScanMode): ScannedLi
 
     if (!working || working.length < 2) continue;
     if (HEADER_NOISE_PATTERNS.some((re) => re.test(working))) continue;
-    // Skip lines with no alphabetic characters (pure numbers / stray OCR artifacts)
     if (!/[a-zA-Z]{2,}/.test(working)) continue;
 
     let unitCost = 0;
     let quantityStr = '';
     let numericQty = 1;
 
-    // 1. Extract trailing/explicit price (e.g. "Cooking oil - KSh 450", "Bread 70/=", "2 x Milk @ 65", "Uber 1,200")
     const atPriceMatch = working.match(/\s*@\s*(?:ksh\.?|kes|sh\.?|\$|usd)?\s*(\d{1,3}(?:,\d{3})+|\d+(?:\.\d{1,2})?)\s*(?:\/=|-)?$/i);
     const currencyPriceMatch = working.match(
       /(?:[\s\-–—:=]+|^)(?:ksh\.?|kes|sh\.?|\$|usd)\s*(\d{1,3}(?:,\d{3})+|\d+(?:\.\d{1,2})?)\s*(?:\/=|-)?$/i
@@ -166,7 +266,6 @@ export function parseScannedListText(rawText: string, mode: ScanMode): ScannedLi
       }
     }
 
-    // 2. Extract leading quantity (e.g. "2kg Sugar", "2 x Milk", "3 pcs Apples", "500g Ndengu")
     const leadMeasureMatch = working.match(
       /^(\d+(?:\.\d+)?\s*(?:kg|g|grams?|l|ltrs?|litres?|liters?|ml|pkts?|packs?|pcs?|pieces?|trays?|crates?|bunches?|loaves?|bottles?|tins?|cans?|bags?|rolls?|bars?|doz(?:en)?))\s+(?:of\s+)?(.+)$/i
     );
@@ -186,13 +285,12 @@ export function parseScannedListText(rawText: string, mode: ScanMode): ScannedLi
       working = leadCountMatch[2].trim();
     }
 
-    // 3. Extract trailing parenthetical or measure quantity (e.g. "Sugar (2kg)", "Cooking oil 2L", "Eggs 1 tray")
     if (!quantityStr) {
       const parenQty = working.match(
         /\s*\((\d+(?:\.\d+)?\s*(?:kg|g|l|ltrs?|ml|pkts?|packs?|pcs?|trays?|bottles?|tins?|bags?|rolls?|bars?|x)?)\)\s*$/i
       );
       const trailMeasure = working.match(
-        /\s+(\d+(?:\.\d+)?\s*(?:kg|g|grams?|l|ltrs?|litres?|liters?|ml|pkts?|packs?|pcs?|pieces?|trays?|crates?|bunches?|loaves?|bottles?|tins?|cans?|bags?|rolls?|bars?))\s*$/i
+        /[\s\-–—:]+(\d+(?:\.\d+)?\s*(?:kg|g|grams?|l|ltrs?|litres?|liters?|ml|pkts?|packs?|pcs?|pieces?|trays?|crates?|bunches?|loaves?|bottles?|tins?|cans?|bags?|rolls?|bars?))\s*$/i
       );
       const trailMult = working.match(/\s+[xX×]\s*(\d+(?:\.\d+)?)\s*$/);
 
@@ -217,7 +315,7 @@ export function parseScannedListText(rawText: string, mode: ScanMode): ScannedLi
     seen.add(dedupeKey);
 
     items.push({
-      id: makeTempId(items.length),
+      id: makeTempId('scan', items.length),
       title,
       quantity: quantityStr,
       unit_cost: unitCost,
@@ -254,7 +352,7 @@ export function normalizeVisionItems(
     seen.add(key);
 
     results.push({
-      id: makeTempId(results.length),
+      id: makeTempId('scan', results.length),
       title,
       quantity,
       unit_cost: unitCost,
@@ -265,6 +363,173 @@ export function normalizeVisionItems(
   }
 
   return results;
+}
+
+export function normalizeVisionMeals(
+  rawMeals: Array<{
+    plan_date?: string | null;
+    day_of_week?: string | null;
+    meal_type?: string | null;
+    title?: string;
+    notes?: string | null;
+    is_leftover?: boolean | null;
+    is_eating_out?: boolean | null;
+  }>,
+  weekStartIso?: string
+): ScannedMealItem[] {
+  const mondayIso = getMondayIsoLocal(weekStartIso);
+  const results: ScannedMealItem[] = [];
+  const seen = new Set<string>();
+
+  for (const entry of rawMeals) {
+    const title = cleanItemTitle(String(entry.title || '')).slice(0, 120);
+    if (!title) continue;
+    const planDate = resolveMealDate(entry.plan_date, entry.day_of_week, mondayIso);
+    const mealType = normalizeMealSlot(entry.meal_type);
+    const notes = typeof entry.notes === 'string' ? entry.notes.trim().slice(0, 240) : '';
+    const isLeftover = Boolean(entry.is_leftover);
+    const isEatingOut = Boolean(entry.is_eating_out);
+
+    const key = `${planDate}|${mealType}|${title.toLowerCase()}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    results.push({
+      id: makeTempId('meal-scan', results.length),
+      plan_date: planDate,
+      meal_type: mealType,
+      title,
+      notes,
+      is_leftover: isEatingOut ? false : isLeftover,
+      is_eating_out: isEatingOut,
+      selected: true,
+    });
+  }
+
+  return results;
+}
+
+/**
+ * Local OCR parser fallback for handwritten meal timetables.
+ * Recognizes weekday headings ("Monday", "Tue:") and meal slots ("Breakfast:", "Lunch -", "Supper:").
+ */
+export function parseScannedMealsText(rawText: string, weekStartIso?: string): ScannedMealItem[] {
+  const mondayIso = getMondayIsoLocal(weekStartIso);
+  const lines = rawText
+    .replace(/\r/g, '\n')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  const results: ScannedMealItem[] = [];
+  let currentDate = getTodayIsoLocal();
+
+  for (const originalLine of lines) {
+    let working = originalLine
+      .replace(/^[\s\-*•·▪▫◦‣►✓✔☑☐]+/, '')
+      .trim();
+    if (!working || !/[a-zA-Z]{2,}/.test(working)) continue;
+    if (/^(meal\s*(plan|timetable|schedule)|weekly\s*menu|menu):?$/i.test(working)) continue;
+
+    // Standalone weekday heading: "Monday" / "Tue:"
+    const pureDayMatch = working.match(/^(mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\s*[:\-–—]?\s*$/i);
+    if (pureDayMatch) {
+      const key = pureDayMatch[1].toLowerCase();
+      if (key in DAY_NAME_TO_OFFSET) {
+        currentDate = addDaysToIso(mondayIso, DAY_NAME_TO_OFFSET[key]);
+      }
+      continue;
+    }
+
+    // Inline weekday prefix: "Monday: Lunch - Rice & Beans" or "Tue - Ugali & Sukuma"
+    const inlineDayMatch = working.match(
+      /^(mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\s*[:\-–—|\s]\s*(.+)$/i
+    );
+    if (inlineDayMatch) {
+      const key = inlineDayMatch[1].toLowerCase();
+      if (key in DAY_NAME_TO_OFFSET) {
+        currentDate = addDaysToIso(mondayIso, DAY_NAME_TO_OFFSET[key]);
+      }
+      working = inlineDayMatch[2].trim();
+    }
+
+    // Split multiple slot clauses on the same line if separated by "/" or ";" or "|"
+    const segments = working.split(/\s*[;|]\s*/).filter(Boolean);
+    for (const seg of segments) {
+      let slot = 'supper';
+      let dishText = seg.trim();
+
+      const slotMatch = dishText.match(
+        /^(breakfast|b\/fast|bfast|brunch|lunch|supper|dinner|snack|prep|meal\s*prep)\s*[:\-–—]\s*(.+)$/i
+      );
+      if (slotMatch) {
+        slot = normalizeMealSlot(slotMatch[1]);
+        dishText = slotMatch[2].trim();
+      }
+
+      const isLeftover = /\bleftover(s)?\b/i.test(dishText);
+      const isEatingOut = /\b(eat(?:ing)?\s*out|restaurant|takeaway|take\s*out|order\s*in)\b/i.test(dishText);
+      const cleanTitle = cleanItemTitle(
+        dishText.replace(/\((?:leftover|leftovers|eating out|takeaway)\)/gi, '')
+      ).slice(0, 120);
+
+      if (!cleanTitle || cleanTitle.length < 2) continue;
+
+      results.push({
+        id: makeTempId('meal-scan', results.length),
+        plan_date: currentDate,
+        meal_type: slot,
+        title: cleanTitle,
+        notes: '',
+        is_leftover: isEatingOut ? false : isLeftover,
+        is_eating_out: isEatingOut,
+        selected: true,
+      });
+    }
+  }
+
+  return results;
+}
+
+export function normalizeVisionNote(rawNote: {
+  title?: string | null;
+  content?: string | null;
+}): ScannedNoteData {
+  const content = String(rawNote.content || '')
+    .replace(/\r/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+    .slice(0, 20000);
+  const rawTitle = String(rawNote.title || '').trim();
+  const title = (rawTitle || content.split('\n')[0]?.slice(0, 60) || 'Scanned Note').slice(0, 200);
+  return { title, content };
+}
+
+export function parseScannedNoteText(rawText: string): ScannedNoteData {
+  const cleaned = rawText
+    .replace(/\r/g, '\n')
+    .split('\n')
+    .map((l) => l.trimEnd())
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+
+  if (!cleaned) {
+    return { title: '', content: '' };
+  }
+
+  const lines = cleaned.split('\n').map((l) => l.trim()).filter(Boolean);
+  if (lines.length >= 2 && lines[0].length <= 65 && !/[.!?]$/.test(lines[0])) {
+    return {
+      title: lines[0].slice(0, 200),
+      content: lines.slice(1).join('\n').slice(0, 20000),
+    };
+  }
+
+  return {
+    title: 'Scanned Note',
+    content: cleaned.slice(0, 20000),
+  };
 }
 
 async function loadImageFromFile(file: File): Promise<HTMLImageElement> {
@@ -312,7 +577,6 @@ export async function prepareImageForScan(file: File): Promise<{
   const jpegDataUrl = canvas.toDataURL('image/jpeg', 0.85);
   const jpegBase64 = jpegDataUrl.split(',')[1] || '';
 
-  // Create smaller thumbnail preview
   const previewMax = 480;
   const pRatio = Math.min(1, previewMax / Math.max(width, height));
   const previewCanvas = document.createElement('canvas');
@@ -322,7 +586,6 @@ export async function prepareImageForScan(file: File): Promise<{
   pCtx?.drawImage(canvas, 0, 0, previewCanvas.width, previewCanvas.height);
   const previewUrl = previewCanvas.toDataURL('image/jpeg', 0.78);
 
-  // Enhance contrast + grayscale for local OCR fallback (makes ink pop off notebook paper)
   const imgData = ctx.getImageData(0, 0, width, height);
   const data = imgData.data;
   let minLum = 255;
@@ -356,30 +619,47 @@ export async function prepareImageForScan(file: File): Promise<{
 }
 
 /**
- * Hybrid handwritten list scanner:
- * 1. Tries authenticated `/api/scan-list` (Vision AI when GEMINI_API_KEY or OPENAI_API_KEY is configured).
- * 2. Automatically falls back to lazy-loaded on-device `tesseract.js` OCR if no Vision API key is set.
+ * Hybrid handwritten scanner:
+ * 1. Tries authenticated `/api/scan-list` (Smart Vision AI via Gemini or OpenAI).
+ * 2. Falls back to lazy-loaded on-device `tesseract.js` OCR and surfaces the exact fallback reason.
  */
 export async function scanHandwrittenList(
   file: File,
   mode: ScanMode,
-  onProgress?: (stage: string, pct: number) => void
+  onProgress?: (stage: string, pct: number) => void,
+  options?: { weekStartIso?: string }
 ): Promise<ScanListResult & { previewUrl: string }> {
   onProgress?.('Enhancing photo...', 15);
   const { jpegBase64, mimeType, enhancedDataUrl, previewUrl } = await prepareImageForScan(file);
 
-  onProgress?.('Reading handwritten list...', 35);
+  onProgress?.(
+    mode === 'meals'
+      ? 'Reading handwritten meal timetable...'
+      : mode === 'notes'
+        ? 'Reading handwritten note...'
+        : 'Reading handwritten list...',
+    35
+  );
+
+  let fallbackReason: string | undefined;
+
   try {
     const res = await fetch('/api/scan-list', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ imageBase64: jpegBase64, mimeType, mode }),
+      body: JSON.stringify({
+        imageBase64: jpegBase64,
+        mimeType,
+        mode,
+        weekStartIso: options?.weekStartIso,
+      }),
     });
 
     if (res.ok) {
       const payload = (await res.json()) as {
         engine?: string;
         needsLocalOcr?: boolean;
+        fallbackReason?: string;
         items?: Array<{
           title?: string;
           quantity?: string | null;
@@ -387,22 +667,61 @@ export async function scanHandwrittenList(
           numeric_qty?: number | string | null;
           category?: string | null;
         }>;
+        meals?: Array<{
+          plan_date?: string | null;
+          day_of_week?: string | null;
+          meal_type?: string | null;
+          title?: string;
+          notes?: string | null;
+          is_leftover?: boolean | null;
+          is_eating_out?: boolean | null;
+        }>;
+        note?: { title?: string | null; content?: string | null };
       };
 
-      if (payload.engine === 'vision-ai' && Array.isArray(payload.items)) {
+      if (payload.engine === 'vision-ai') {
         onProgress?.('Done!', 100);
-        return {
-          engine: 'vision-ai',
-          items: normalizeVisionItems(payload.items),
-          previewUrl,
-        };
+        if (mode === 'meals' && Array.isArray(payload.meals)) {
+          return {
+            engine: 'vision-ai',
+            items: [],
+            meals: normalizeVisionMeals(payload.meals, options?.weekStartIso),
+            previewUrl,
+          };
+        }
+        if (mode === 'notes' && payload.note) {
+          return {
+            engine: 'vision-ai',
+            items: [],
+            note: normalizeVisionNote(payload.note),
+            previewUrl,
+          };
+        }
+        if (Array.isArray(payload.items)) {
+          return {
+            engine: 'vision-ai',
+            items: normalizeVisionItems(payload.items),
+            previewUrl,
+          };
+        }
       }
+
+      if (payload.fallbackReason) {
+        fallbackReason = payload.fallbackReason;
+      }
+    } else {
+      fallbackReason =
+        res.status === 401
+          ? 'Sign in again to use Smart Vision.'
+          : res.status === 413
+            ? 'Photo was too large for Smart Vision.'
+            : `Smart Vision server returned HTTP ${res.status}.`;
     }
   } catch {
-    // Fall through smoothly to on-device OCR
+    fallbackReason = 'Could not reach Smart Vision server (offline or network issue).';
   }
 
-  // Zero-key on-device OCR fallback via lazy-loaded tesseract.js
+  // On-device OCR fallback via lazy-loaded tesseract.js
   onProgress?.('Loading on-device reader...', 42);
   const { createWorker } = await import('tesseract.js');
   const worker = await createWorker('eng', 1, {
@@ -418,7 +737,34 @@ export async function scanHandwrittenList(
     const {
       data: { text },
     } = await worker.recognize(enhancedDataUrl);
-    onProgress?.('Organizing items...', 98);
+    onProgress?.('Organizing text...', 98);
+
+    if (mode === 'meals') {
+      const meals = parseScannedMealsText(text || '', options?.weekStartIso);
+      onProgress?.('Done!', 100);
+      return {
+        engine: 'local-ocr',
+        items: [],
+        meals,
+        rawText: text || '',
+        previewUrl,
+        fallbackReason,
+      };
+    }
+
+    if (mode === 'notes') {
+      const note = parseScannedNoteText(text || '');
+      onProgress?.('Done!', 100);
+      return {
+        engine: 'local-ocr',
+        items: [],
+        note,
+        rawText: text || '',
+        previewUrl,
+        fallbackReason,
+      };
+    }
+
     const items = parseScannedListText(text || '', mode);
     onProgress?.('Done!', 100);
     return {
@@ -426,6 +772,7 @@ export async function scanHandwrittenList(
       items,
       rawText: text || '',
       previewUrl,
+      fallbackReason,
     };
   } finally {
     await worker.terminate();

@@ -5,6 +5,7 @@ import { useSynk } from '@/lib/store';
 import { MealPlan } from '@/types';
 import {
   Calendar,
+  Camera,
   Check,
   ChefHat,
   ChevronLeft,
@@ -20,6 +21,8 @@ import {
 } from 'lucide-react';
 import { createWhatsAppShareUrl } from '@/lib/whatsapp';
 import { WhatsAppIcon } from './icons/WhatsAppIcon';
+import { ScanListModal } from './ScanListModal';
+import type { ScannedMealItem } from '@/lib/list-scanner';
 import {
   LEFTOVER_SLOT_OPTIONS,
   buildLeftoverMealRows,
@@ -344,6 +347,7 @@ export function MealPlannerModule() {
   const [durationFilter, setDurationFilter] = useState<DurationFilter>('week');
 
   const [showAddSheet, setShowAddSheet] = useState(false);
+  const [showScanModal, setShowScanModal] = useState(false);
   const [pickerSpaceId, setPickerSpaceId] = useState('');
   const [addError, setAddError] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -680,6 +684,31 @@ export function MealPlannerModule() {
     setShowAddSheet(false);
   };
 
+  const handleImportScannedMeals = (scannedMeals: ScannedMealItem[]) => {
+    const targetSpaceId =
+      activeSpaceId && activeSpaceId !== 'all'
+        ? activeSpaceId
+        : spaces.find((s) => s.space_type === 'personal')?.id || spaces[0]?.id;
+    if (!targetSpaceId || scannedMeals.length === 0) return;
+
+    const rows = scannedMeals.map((m) => ({
+      space_id: targetSpaceId,
+      plan_date: m.plan_date || todayIso,
+      meal_type: (m.meal_type || 'supper').trim().toLowerCase(),
+      title: m.title.trim(),
+      notes: m.notes.trim() || undefined,
+      is_leftover: m.is_eating_out ? false : Boolean(m.is_leftover),
+      is_eating_out: Boolean(m.is_eating_out),
+    }));
+
+    const res = rows.length > 1 ? addMealPlans(rows) : addMealPlan(rows[0]);
+    if (res.success) {
+      showToast(
+        `Added ${rows.length} scanned ${rows.length === 1 ? 'meal' : 'meals'} to timetable`
+      );
+    }
+  };
+
   const handleShareMealsWhatsApp = () => {
     const partner = activePartnerName ? ` ${activePartnerName}` : '';
     if (viewMode === 'timetable') {
@@ -783,6 +812,17 @@ export function MealPlannerModule() {
               <WhatsAppIcon className="w-4 h-4" />
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={() => setShowScanModal(true)}
+            disabled={spaces.length === 0}
+            className="p-2 rounded-full bg-white text-[#111315] border border-black/[0.06] hover:bg-[#F4F6F8] active:scale-95 transition-all disabled:opacity-50 disabled:pointer-events-none"
+            title="Scan handwritten meal timetable"
+            aria-label="Scan handwritten meal timetable"
+          >
+            <Camera className="w-4 h-4 stroke-[2.2] text-[#00BA88]" />
+          </button>
 
           <button
             type="button"
@@ -1450,6 +1490,15 @@ export function MealPlannerModule() {
           </div>
         </div>
       )}
+
+      <ScanListModal
+        isOpen={showScanModal}
+        mode="meals"
+        targetLabel="Meal Timetable"
+        weekStartIso={weekDays[0]?.iso}
+        onClose={() => setShowScanModal(false)}
+        onImportMeals={handleImportScannedMeals}
+      />
     </div>
   );
 }
