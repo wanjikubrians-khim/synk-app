@@ -1,16 +1,33 @@
 {
-  "name": "Synk Life & Date Hub",
+  "id": "/",
+  "name": "Synk",
   "short_name": "Synk",
-  "description": "Engaging shared life operating system and date commitment tracker",
-  "start_url": "/",
+  "description": "Shared life, date commitments, restock lists, meal timetable, budgets, and private space chats",
+  "start_url": "/?source=pwa",
+  "scope": "/",
   "display": "standalone",
+  "orientation": "portrait",
   "background_color": "#F4F6F8",
   "theme_color": "#F4F6F8",
+  "categories": ["lifestyle", "productivity"],
   "icons": [
     {
-      "src": "/favicon.ico",
-      "sizes": "64x64 32x32 24x24 16x16",
-      "type": "image/x-icon"
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ]
 }

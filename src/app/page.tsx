@@ -12,6 +12,7 @@ import { MessagesModule } from '@/components/MessagesModule';
 import { NotepadModule } from '@/components/NotepadModule';
 import { NotificationsModule } from '@/components/NotificationsModule';
 import { AuthScreen } from '@/components/AuthScreen';
+import { InstallAppBanner } from '@/components/PwaRegistrar';
 import { Commitment } from '@/types';
 import { Calendar, AlertCircle, Bell, MessageCircle, X } from 'lucide-react';
 
@@ -244,6 +245,8 @@ export default function Home() {
         onCloseExternalManageSpace={() => setManagingSpaceId(null)}
         hideBar={isFullScreenChat}
       />
+
+      {!isFullScreenChat && <InstallAppBanner />}
 
       {lastSyncError && (
         <div className="max-w-md w-full mx-auto px-5 pt-2 shrink-0">

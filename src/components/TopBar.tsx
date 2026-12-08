@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import type { MobileTab } from './BottomTabBar';
 import { SpacesManagerModal } from './SpacesManagerModal';
+import { InstallAppCard } from './PwaRegistrar';
 
 interface TopBarProps {
   activeTab?: MobileTab;
@@ -376,6 +377,8 @@ export function TopBar({
                 Save Profile Changes
               </button>
             </form>
+
+            <InstallAppCard />
 
             {/* Account / Sign Out Section */}
             <div className="pt-2 border-t border-[#F4F6F8]">
