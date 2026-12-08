@@ -7,6 +7,7 @@ import {
   AlertCircle,
   Calculator,
   Calendar,
+  Camera,
   Check,
   Edit3,
   Link2,
@@ -16,6 +17,8 @@ import {
 } from 'lucide-react';
 import { createWhatsAppShareUrl } from '@/lib/whatsapp';
 import { WhatsAppIcon } from './icons/WhatsAppIcon';
+import { ScanListModal } from './ScanListModal';
+import type { ScannedListItem } from '@/lib/list-scanner';
 
 interface BudgetPlannerModuleProps {
   currency: string;
@@ -85,6 +88,7 @@ export function BudgetPlannerModule({
 
   const [selectedBudgetId, setSelectedBudgetId] = useState<string>(initialBudgetId || '');
   const [prevInitialBudgetId, setPrevInitialBudgetId] = useState<string | null>(initialBudgetId || null);
+  const [showScanner, setShowScanner] = useState(false);
 
   if ((initialBudgetId || null) !== prevInitialBudgetId) {
     setPrevInitialBudgetId(initialBudgetId || null);
@@ -414,6 +418,15 @@ export function BudgetPlannerModule({
               </div>
 
               <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setShowScanner(true)}
+                  className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-[#00BA88] flex items-center justify-center active:scale-90 transition-transform"
+                  title="Scan handwritten budget list photo"
+                  aria-label="Scan handwritten budget list"
+                >
+                  <Camera className="w-3.5 h-3.5" />
+                </button>
                 {activeItems.length > 0 && (
                   <button
                     type="button"
@@ -1001,6 +1014,28 @@ export function BudgetPlannerModule({
             </form>
           </div>
         </div>
+      )}
+
+      {activeBudget && (
+        <ScanListModal
+          isOpen={showScanner}
+          mode="budget"
+          targetLabel={activeBudget.title}
+          currency={currency}
+          onClose={() => setShowScanner(false)}
+          onImportItems={(scanned: ScannedListItem[]) => {
+            for (const item of scanned) {
+              addBudgetItem({
+                budget_id: activeBudget.id,
+                space_id: activeBudget.space_id,
+                title: item.quantity ? `${item.title} (${item.quantity})` : item.title,
+                unit_cost: item.unit_cost,
+                quantity: item.numeric_qty,
+                is_paid: false,
+              });
+            }
+          }}
+        />
       )}
     </div>
   );

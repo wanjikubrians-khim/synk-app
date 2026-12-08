@@ -17,12 +17,15 @@ import {
   Meh,
   Frown,
   Edit3,
+  Camera,
   X
 } from 'lucide-react';
 import { createWhatsAppShareUrl, formatRestockWhatsAppMessage } from '@/lib/whatsapp';
 import { RestockReceiptModal } from './RestockReceiptModal';
 import { QuickShoppingList } from './QuickShoppingList';
 import { WhatsAppIcon } from './icons/WhatsAppIcon';
+import { ScanListModal } from './ScanListModal';
+import type { ScannedListItem } from '@/lib/list-scanner';
 
 const CATEGORIES: { key: RestockCategory; label: string }[] = [
   { key: 'produce', label: 'Produce' },
@@ -50,6 +53,8 @@ export function RestockModule() {
   const [shoppingMode, setShoppingMode] = useState<'restock' | 'quick'>('restock');
   const [supermarketMode, setSupermarketMode] = useState(false);
   const [showReceiptModal, setShowReceiptModal] = useState(false);
+  const [showScanner, setShowScanner] = useState(false);
+  const [scanToast, setScanToast] = useState<string | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [showAddSheet, setShowAddSheet] = useState(false);
   const [name, setName] = useState('');
@@ -311,6 +316,18 @@ export function RestockModule() {
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          {/* Scan Handwritten List Photo */}
+          <button
+            type="button"
+            onClick={() => setShowScanner(true)}
+            disabled={spaces.length === 0}
+            className="p-2 rounded-full bg-[#E6F8F3] text-[#00BA88] hover:bg-[#d6f6e1] active:scale-95 transition-all shadow-sm disabled:opacity-40"
+            title="Scan handwritten restock list photo"
+            aria-label="Scan handwritten restock list"
+          >
+            <Camera className="w-4 h-4" />
+          </button>
+
           {/* Print Receipt / Download PNG */}
           <button
             onClick={() => setShowReceiptModal(true)}
@@ -353,6 +370,12 @@ export function RestockModule() {
           </button>
         </div>
       </div>
+
+      {scanToast && (
+        <div className="px-3.5 py-2.5 rounded-2xl bg-[#E6F8F3] text-[#00BA88] text-xs font-bold">
+          {scanToast}
+        </div>
+      )}
 
       {/* ======================================================== */}
       {/* RESTOCK HEALTH BAR WITH ANIMATED FUNNY STATUS ICONS      */}
@@ -814,6 +837,36 @@ export function RestockModule() {
         spaces={activeSpaceId === 'all' ? spaces : undefined}
         selectedSpaceId={activeSpaceId === 'all' ? receiptSpaceId || spaces[0]?.id : undefined}
         onSelectSpace={activeSpaceId === 'all' ? (id) => setReceiptSpaceId(id) : undefined}
+      />
+
+      <ScanListModal
+        isOpen={showScanner}
+        mode="restock"
+        targetLabel="Home Restock"
+        onClose={() => setShowScanner(false)}
+        onImportItems={(scanned: ScannedListItem[]) => {
+          const targetSpaceId =
+            activeSpaceId !== 'all'
+              ? activeSpaceId
+              : spaces.find((s) => s.space_type === 'personal')?.id || spaces[0]?.id || '';
+          if (!targetSpaceId) return;
+          let added = 0;
+          for (const item of scanned) {
+            const res = addRestockItem({
+              space_id: targetSpaceId,
+              name: item.title,
+              category: item.category,
+              quantity: item.quantity || '1',
+              is_low: true,
+              is_completed: false,
+            });
+            if (res.success) added += 1;
+          }
+          if (added > 0) {
+            setScanToast(`Imported ${added} ${added === 1 ? 'item' : 'items'} into Home Restock`);
+            setTimeout(() => setScanToast(null), 2600);
+          }
+        }}
       />
         </>
       )}
