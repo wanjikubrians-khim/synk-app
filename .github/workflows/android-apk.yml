@@ -6,7 +6,7 @@ on:
       server_url:
         description: 'Hosted Synk URL loaded inside the Android app'
         required: false
-        default: 'https://synk-app-gold.vercel.app'
+        default: 'https://dodiva.vercel.app'
   push:
     branches:
       - main
@@ -41,7 +41,7 @@ jobs:
 
       - name: Sync Capacitor Android project
         env:
-          CAPACITOR_SERVER_URL: ${{ github.event.inputs.server_url || 'https://synk-app-gold.vercel.app' }}
+          CAPACITOR_SERVER_URL: ${{ github.event.inputs.server_url || 'https://dodiva.vercel.app' }}
         run: npx cap sync android
 
       - name: Setup Java 21
@@ -53,39 +53,56 @@ jobs:
       - name: Setup Gradle cache
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Decode release keystore (optional)
+      - name: Prepare RSA-2048 release keystore (uses secret if set, otherwise generates compatible release key)
         id: keystore
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-        run: |
-          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
-            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/synk-release.keystore"
-            echo "has_keystore=true" >> "$GITHUB_OUTPUT"
-            echo "keystore_path=$RUNNER_TEMP/synk-release.keystore" >> "$GITHUB_OUTPUT"
-          else
-            echo "has_keystore=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Build signed Release APK (when keystore secret is configured)
-        if: steps.keystore.outputs.has_keystore == 'true'
-        working-directory: android
-        env:
-          ANDROID_KEYSTORE_PATH: ${{ steps.keystore.outputs.keystore_path }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          KS_PATH="$RUNNER_TEMP/synk-release.keystore"
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$KS_PATH"
+            echo "keystore_path=$KS_PATH" >> "$GITHUB_OUTPUT"
+            echo "keystore_password=$ANDROID_KEYSTORE_PASSWORD" >> "$GITHUB_OUTPUT"
+            echo "key_alias=$ANDROID_KEY_ALIAS" >> "$GITHUB_OUTPUT"
+            echo "key_password=$ANDROID_KEY_PASSWORD" >> "$GITHUB_OUTPUT"
+          else
+            FALLBACK_PASS="synk-release-signing-key"
+            keytool -genkeypair -v \
+              -keystore "$KS_PATH" \
+              -storetype PKCS12 \
+              -alias synk \
+              -keyalg RSA \
+              -keysize 2048 \
+              -sigalg SHA256withRSA \
+              -validity 10000 \
+              -storepass "$FALLBACK_PASS" \
+              -keypass "$FALLBACK_PASS" \
+              -dname "CN=Synk, O=Synk, C=KE"
+            echo "keystore_path=$KS_PATH" >> "$GITHUB_OUTPUT"
+            echo "keystore_password=$FALLBACK_PASS" >> "$GITHUB_OUTPUT"
+            echo "key_alias=synk" >> "$GITHUB_OUTPUT"
+            echo "key_password=$FALLBACK_PASS" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build signed Release APK (v1 + v2 for Android 6 - 15)
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ steps.keystore.outputs.keystore_path }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ steps.keystore.outputs.keystore_password }}
+          ANDROID_KEY_ALIAS: ${{ steps.keystore.outputs.key_alias }}
+          ANDROID_KEY_PASSWORD: ${{ steps.keystore.outputs.key_password }}
         run: |
           chmod +x gradlew
           ./gradlew assembleRelease
           cp app/build/outputs/apk/release/app-release.apk ../Synk-Android.apk
 
-      - name: Build installable APK (default signing when no release keystore secret is set)
-        if: steps.keystore.outputs.has_keystore != 'true'
-        working-directory: android
+      - name: Verify APK v1 & v2 signatures
         run: |
-          chmod +x gradlew
-          ./gradlew assembleDebug
-          cp app/build/outputs/apk/debug/app-debug.apk ../Synk-Android.apk
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          "$APKSIGNER" verify --verbose Synk-Android.apk
 
       - name: Upload Synk-Android.apk artifact
         uses: actions/upload-artifact@v4
