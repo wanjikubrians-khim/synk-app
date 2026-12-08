@@ -111,9 +111,24 @@ jobs:
           path: Synk-Android.apk
           retention-days: 90
 
-      - name: Attach APK to GitHub Release (on version tag)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Read Android versionName
+        id: app_version
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+          else
+            VER=$(grep -E 'versionName\s+"[^"]+"' android/app/build.gradle | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')
+            TAG="v${VER:-1.0.0}"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Resolved release tag: $TAG"
+
+      - name: Publish APK to GitHub Releases
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.app_version.outputs.tag }}
+          name: Synk Android ${{ steps.app_version.outputs.tag }}
           files: Synk-Android.apk
           generate_release_notes: true
+          make_latest: true
