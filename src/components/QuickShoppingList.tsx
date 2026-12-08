@@ -4,6 +4,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import { useSynk } from '@/lib/store';
 import {
   Calendar,
+  Camera,
   Check,
   ImageDown,
   ListPlus,
@@ -14,6 +15,8 @@ import {
 } from 'lucide-react';
 import { createWhatsAppShareUrl } from '@/lib/whatsapp';
 import { WhatsAppIcon } from './icons/WhatsAppIcon';
+import { ScanListModal } from './ScanListModal';
+import type { ScannedListItem } from '@/lib/list-scanner';
 
 const DEFAULT_LISTS = ['Supermarket', 'Town Run', 'Gifts'];
 
@@ -91,6 +94,7 @@ export function QuickShoppingList() {
   const [itemError, setItemError] = useState<string | null>(null);
   const [statusToast, setStatusToast] = useState<string | null>(null);
   const [exportingImage, setExportingImage] = useState(false);
+  const [showScanner, setShowScanner] = useState(false);
 
   const newLineInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -654,6 +658,16 @@ export function QuickShoppingList() {
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
+              onClick={() => setShowScanner(true)}
+              className="px-2.5 py-1.5 rounded-full bg-[#E6F8F3] text-[#00BA88] text-[11px] font-bold flex items-center gap-1 whitespace-nowrap hover:bg-[#d6f6e1] active:scale-95 transition-all"
+              title="Scan a handwritten list photo"
+            >
+              <Camera className="w-3.5 h-3.5" />
+              <span>Scan</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setShowBulkDraft((prev) => !prev)}
               className={`px-2.5 py-1.5 rounded-full text-[11px] font-bold flex items-center gap-1 whitespace-nowrap transition-colors active:scale-95 ${
                 showBulkDraft
@@ -870,6 +884,30 @@ export function QuickShoppingList() {
           </div>
         </div>
       )}
+
+      <ScanListModal
+        isOpen={showScanner}
+        mode="shopping"
+        targetLabel={`${targetListForNewItem} (${activeDateChipLabel})`}
+        onClose={() => setShowScanner(false)}
+        onImportItems={(scanned: ScannedListItem[]) => {
+          const effectiveSpaceId = getEffectiveSpaceId();
+          const res = addQuickShoppingItems(
+            scanned.map((s) => ({
+              space_id: effectiveSpaceId,
+              list_name: targetListForNewItem,
+              list_date: selectedDate,
+              title: s.title,
+              quantity: s.quantity || null,
+              note: null,
+              is_checked: false,
+            }))
+          );
+          if (res.success) {
+            showToast(`Imported ${scanned.length} ${scanned.length === 1 ? 'item' : 'items'} from photo`);
+          }
+        }}
+      />
     </div>
   );
 }

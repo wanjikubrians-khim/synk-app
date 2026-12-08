@@ -1390,9 +1390,11 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
       return { success: false, message: 'Pick a space first' };
     }
     const newItem: RestockItem = { ...itemData, id: generateUUID(), space_id: targetSpaceId };
-    const updated = [newItem, ...restockItems];
-    setRestockItems(updated);
-    saveState(STORAGE_KEYS.RESTOCK, updated);
+    setRestockItems((prev) => {
+      const updated = [newItem, ...prev];
+      saveState(STORAGE_KEYS.RESTOCK, updated);
+      return updated;
+    });
     if (cloud && authUserId && isValidUUID(newItem.space_id)) {
       persist('add restock item', 'restock_items', cloud.from('restock_items').insert({
         id: newItem.id,
