@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useSynk } from '@/lib/store';
 import { Commitment, ConflictAlert, ReminderOption } from '@/types';
 import { 
@@ -38,6 +38,11 @@ import {
   resolvePlanCategory,
   type PlanFilterKey,
 } from '@/lib/plan-categories';
+import {
+  formatPastRelativeLabel,
+  getPlanTimingState,
+  splitUpcomingAndPastPlans,
+} from '@/lib/plan-timing';
 
 const COUPLE_DATE_IDEAS = [
   { id: 'picnic', title: 'Picnic in the Park', category: 'date' as const, location: 'Park / Green Gardens' },
@@ -104,6 +109,13 @@ export function CommitmentTimeline({
     const d = new Date();
     return new Date(d.getFullYear(), d.getMonth(), 1);
   });
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [showPastPlans, setShowPastPlans] = useState(true);
+
+  useEffect(() => {
+    const timer = setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
 
   const [showAddSheet, setShowAddSheet] = useState(false);
   const [activeActionCommitment, setActiveActionCommitment] = useState<Commitment | null>(null);
@@ -245,19 +257,29 @@ export function CommitmentTimeline({
     setIsEditingAction(false);
   };
 
+  const toLocalDateKey = (isoStr: string) => {
+    const d = new Date(isoStr);
+    if (Number.isNaN(d.getTime())) return isoStr.split('T')[0];
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  };
+
   const filteredCommitments = commitments.filter((c) => {
     if (activeSpaceId !== 'all' && c.space_id !== activeSpaceId) return false;
     if (planFilter === 'all') return true;
     return resolvePlanCategory(c, getSpaceTypeForId(c.space_id)) === planFilter;
   });
 
-  const displayedCommitments = viewMode === 'calendar'
-    ? filteredCommitments.filter((c) => c.start_time.startsWith(selectedCalendarDate))
-    : filteredCommitments;
-
-  const sortedCommitments = [...displayedCommitments].sort(
-    (a, b) => new Date(a.start_time).getTime() - new Date(b.start_time).getTime()
+  const { upcoming: upcomingCommitments, past: pastCommitments } = splitUpcomingAndPastPlans(
+    filteredCommitments,
+    nowMs
   );
+
+  const calendarDayCommitments = filteredCommitments
+    .filter((c) => toLocalDateKey(c.start_time) === selectedCalendarDate)
+    .sort((a, b) => new Date(a.start_time).getTime() - new Date(b.start_time).getTime());
 
   const getLinkedBudget = (commitmentId: string) =>
     budgetPlans.find((b) => b.commitment_id === commitmentId) || null;
@@ -272,15 +294,6 @@ export function CommitmentTimeline({
       return localStorage.getItem('synk_currency_pref') || 'KSh';
     }
     return 'KSh';
-  };
-
-  const toLocalDateKey = (isoStr: string) => {
-    const d = new Date(isoStr);
-    if (Number.isNaN(d.getTime())) return isoStr.split('T')[0];
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    return `${y}-${m}-${day}`;
   };
 
   const attachBudgetToCommitment = (created: Commitment) => {
@@ -471,10 +484,16 @@ export function CommitmentTimeline({
       <div className="flex items-center justify-between gap-2 pt-0.5">
         <div className="min-w-0">
           <h2 className="text-base font-extrabold text-[#111315] tracking-tight">
-            Upcoming Plans
+            {upcomingCommitments.length > 0 || pastCommitments.length === 0 ? 'Upcoming Plans' : 'Plans'}
           </h2>
           <p className="text-xs text-[#7E8695] mt-0.5">
-            {filteredCommitments.length} {filteredCommitments.length === 1 ? 'plan' : 'plans'}
+            {upcomingCommitments.length === 0 && pastCommitments.length === 0
+              ? '0 plans'
+              : upcomingCommitments.length > 0 && pastCommitments.length > 0
+                ? `${upcomingCommitments.length} upcoming · ${pastCommitments.length} past`
+                : upcomingCommitments.length > 0
+                  ? `${upcomingCommitments.length} ${upcomingCommitments.length === 1 ? 'upcoming plan' : 'upcoming plans'}`
+                  : `${pastCommitments.length} ${pastCommitments.length === 1 ? 'past plan' : 'past plans'}`}
           </p>
         </div>
 
@@ -515,10 +534,11 @@ export function CommitmentTimeline({
         </div>
       </div>
 
-      {/* FEATURED HERO CARD (Clean, serene, solid high-contrast date tile) */}
-      {viewMode === 'schedule' && sortedCommitments.length > 0 && (() => {
-        const heroPlan = sortedCommitments[0];
+      {/* FEATURED HERO CARD (Only ever shows live or upcoming plans, never past plans) */}
+      {viewMode === 'schedule' && upcomingCommitments.length > 0 && (() => {
+        const heroPlan = upcomingCommitments[0];
         const heroBadge = getPlanBadgeMeta(heroPlan, getSpaceTypeForId(heroPlan.space_id));
+        const heroTiming = getPlanTimingState(heroPlan, nowMs);
         return (
         <div
           onClick={() => openActionSheet(heroPlan)}
@@ -526,7 +546,13 @@ export function CommitmentTimeline({
         >
           <div className="text-[10px] font-bold uppercase tracking-wider text-[#7E8695] mb-3 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
-              <span>{heroPlan.source === 'booking' ? 'Booking Request' : 'Up Next'}</span>
+              <span>
+                {heroTiming === 'ongoing'
+                  ? 'Happening Now'
+                  : heroPlan.source === 'booking'
+                    ? 'Booking Request'
+                    : 'Up Next'}
+              </span>
               <span className={`text-[10px] font-bold normal-case tracking-normal px-2 py-0.5 rounded-full shrink-0 ${heroBadge.badgeClass}`}>
                 {heroBadge.label}
               </span>
@@ -536,7 +562,12 @@ export function CommitmentTimeline({
                 </span>
               )}
             </div>
-            {sortedCommitments[0].status === 'pending' ? (
+            {heroTiming === 'ongoing' ? (
+              <span className="text-[#00BA88] font-bold text-[11px] flex items-center gap-1.5 shrink-0">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#00BA88] animate-pulse" />
+                Live
+              </span>
+            ) : heroPlan.status === 'pending' ? (
               <span className="text-[#D97706] font-bold text-[11px] flex items-center gap-1.5 shrink-0">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#D97706]" />
                 Pending
@@ -553,49 +584,49 @@ export function CommitmentTimeline({
             {/* Solid High-Contrast Calendar Block */}
             <div
               className={`w-14 h-16 rounded-2xl flex flex-col items-center justify-center shrink-0 shadow-sm text-white ${
-                sortedCommitments[0].status === 'pending'
+                heroPlan.status === 'pending'
                   ? 'bg-[#D97706]'
                   : 'bg-[#00BA88]'
               }`}
             >
               <span className="text-[9px] font-bold uppercase tracking-wider opacity-90">
-                {getDateBadge(sortedCommitments[0].start_time).weekday}
+                {getDateBadge(heroPlan.start_time).weekday}
               </span>
               <span className="text-xl font-black leading-none my-0.5">
-                {getDateBadge(sortedCommitments[0].start_time).day}
+                {getDateBadge(heroPlan.start_time).day}
               </span>
               <span className="text-[9px] font-bold uppercase tracking-wider opacity-90">
-                {getDateBadge(sortedCommitments[0].start_time).month}
+                {getDateBadge(heroPlan.start_time).month}
               </span>
             </div>
 
             {/* Details */}
             <div className="flex-1 min-w-0">
               <h3 className="text-base font-extrabold text-[#111315] tracking-tight truncate">
-                {sortedCommitments[0].title}
+                {heroPlan.title}
               </h3>
 
-              {sortedCommitments[0].source === 'booking' && (
+              {heroPlan.source === 'booking' && (
                 <div className="text-xs font-bold text-[#D97706] mt-0.5">
-                  Proposed by {sortedCommitments[0].proposer_name || 'Visitor'}
+                  Proposed by {heroPlan.proposer_name || 'Visitor'}
                 </div>
               )}
 
               <div className="flex items-center gap-1.5 text-xs text-[#7E8695] mt-1 min-w-0">
                 <Clock className="w-3.5 h-3.5 text-[#A3AAB8] shrink-0" />
                 <span className="font-semibold text-[#111315] shrink-0">
-                  {getDateBadge(sortedCommitments[0].start_time).time}
+                  {getDateBadge(heroPlan.start_time).time}
                 </span>
-                {sortedCommitments[0].location && (
+                {heroPlan.location && (
                   <>
                     <span className="shrink-0">·</span>
-                    <span className="truncate">{sortedCommitments[0].location}</span>
+                    <span className="truncate">{heroPlan.location}</span>
                   </>
                 )}
               </div>
 
               {(() => {
-                const linked = getLinkedBudget(sortedCommitments[0].id);
+                const linked = getLinkedBudget(heroPlan.id);
                 if (!linked) return null;
                 const total = getBudgetTotal(linked.id);
                 return (
@@ -619,17 +650,17 @@ export function CommitmentTimeline({
                 className="mt-3 flex items-center gap-2"
                 onClick={(e) => e.stopPropagation()}
               >
-                {sortedCommitments[0].source === 'booking' && sortedCommitments[0].status === 'pending' ? (
+                {heroPlan.source === 'booking' && heroPlan.status === 'pending' ? (
                   <>
                     <button
-                      onClick={() => updateCommitment(sortedCommitments[0].id, { status: 'locked' })}
+                      onClick={() => updateCommitment(heroPlan.id, { status: 'locked' })}
                       className="px-3.5 py-1.5 rounded-full bg-[#00BA88] text-white text-[11px] font-bold whitespace-nowrap hover:bg-[#009b70] active:scale-95 transition-all shadow-sm flex items-center gap-1"
                     >
                       <Check className="w-3.5 h-3.5 stroke-[3]" />
                       <span>Approve</span>
                     </button>
                     <button
-                      onClick={() => deleteCommitment(sortedCommitments[0].id)}
+                      onClick={() => deleteCommitment(heroPlan.id)}
                       className="px-3.5 py-1.5 rounded-full bg-[#FFF0F4] text-[#FF3B69] text-[11px] font-bold whitespace-nowrap hover:bg-[#ffe2ea] active:scale-95 transition-all"
                     >
                       Decline
@@ -638,13 +669,13 @@ export function CommitmentTimeline({
                 ) : (
                   <>
                     <button
-                      onClick={() => openActionSheet(sortedCommitments[0])}
+                      onClick={() => openActionSheet(heroPlan)}
                       className="px-3.5 py-1.5 rounded-full bg-[#F4F6F8] text-[#111315] text-[11px] font-bold whitespace-nowrap hover:bg-[#EAECEF] active:scale-95 transition-all"
                     >
                       Manage
                     </button>
                     <button
-                      onClick={() => handleShareWhatsApp(sortedCommitments[0], false)}
+                      onClick={() => handleShareWhatsApp(heroPlan, false)}
                       className="px-3.5 py-1.5 rounded-full bg-[#E6F8F3] text-[#111315] text-[11px] font-bold whitespace-nowrap flex items-center gap-1.5 hover:bg-[#d6f6e1] active:scale-95 transition-all"
                     >
                       <WhatsAppIcon className="w-3.5 h-3.5 text-[#25D366] shrink-0" />
@@ -760,77 +791,36 @@ export function CommitmentTimeline({
         </div>
       )}
 
-      {/* COMMITMENTS LIST (Clean, calm, airy) */}
+      {/* COMMITMENTS LIST (Clean, calm, airy, with Upcoming vs Past separation) */}
       <div className="space-y-3">
-        {sortedCommitments.length === 0 ? (
-          <div className="text-center py-12 px-5 rounded-[32px] bg-white shadow-card border border-black/[0.02] text-[#7E8695] space-y-4">
-            <div className="w-12 h-12 rounded-2xl bg-[#E6F8F3] flex items-center justify-center text-[#00BA88] mx-auto">
-              <Calendar className="w-6 h-6 stroke-[2]" />
-            </div>
-            <div>
-              <p className="text-sm font-extrabold text-[#111315]">
-                {planFilter !== 'all' ? 'No matching plans in this category' : 'No plans yet'}
-              </p>
-              <p className="text-xs mt-1 text-[#7E8695] max-w-xs mx-auto">
-                {planFilter !== 'all'
-                  ? 'Try switching back to All or add a new plan here.'
-                  : activeSpace?.space_type === 'couple'
-                    ? 'Add your first date night, outing, or shared plan so nothing overlaps.'
-                    : 'Add appointments, errands, work meetings, or personal plans to stay organized.'}
-              </p>
-            </div>
-            <div className="flex flex-col items-center gap-2 pt-1">
-              {planFilter !== 'all' ? (
-                <button
-                  onClick={() => setPlanFilter('all')}
-                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#181A1D] text-white text-xs font-bold active:scale-95 transition-transform shadow-soft"
-                >
-                  <span>Show All Plans</span>
-                </button>
-              ) : (
-                <button
-                  onClick={openAddSheet}
-                  disabled={spaces.length === 0}
-                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#181A1D] text-white text-xs font-bold active:scale-95 transition-transform shadow-soft disabled:opacity-50 disabled:pointer-events-none"
-                >
-                  <Plus className="w-3.5 h-3.5 stroke-[3]" />
-                  <span>Add First Plan</span>
-                </button>
-              )}
-              {planFilter === 'all' && spaces.some((s) => s.space_type === 'couple') && activeSpace?.space_type !== 'couple' && (
-                <button
-                  onClick={() => {
-                    const coupleSpace = spaces.find((s) => s.space_type === 'couple');
-                    if (coupleSpace) setActiveSpaceId(coupleSpace.id);
-                    else setActiveSpaceId('all');
-                  }}
-                  className="text-[11px] font-bold text-[#00BA88] hover:underline"
-                >
-                  Switch to Date Space
-                </button>
-              )}
-            </div>
-          </div>
-        ) : (
-          /* Skip the first one if schedule view, since it is highlighted in the Hero Card, or show all in calendar mode */
-          (viewMode === 'calendar' ? sortedCommitments : sortedCommitments.slice(1)).map((c) => {
+        {(() => {
+          const renderPlanCard = (c: Commitment) => {
             const dateBadge = getDateBadge(c.start_time);
             const isLocked = c.status === 'locked';
             const badgeMeta = getPlanBadgeMeta(c, getSpaceTypeForId(c.space_id));
+            const timing = getPlanTimingState(c, nowMs);
+            const isPast = timing === 'past';
+            const isOngoing = timing === 'ongoing';
 
             return (
               <div
                 key={c.id}
                 onClick={() => openActionSheet(c)}
-                className="bg-white rounded-[26px] p-4 shadow-card border border-black/[0.015] flex items-center justify-between gap-3 transition-transform active:scale-[0.99] cursor-pointer hover:border-black/[0.06]"
+                className={`bg-white rounded-[26px] p-4 shadow-card border border-black/[0.015] flex items-center justify-between gap-3 transition-all active:scale-[0.99] cursor-pointer hover:border-black/[0.06] ${
+                  isPast ? 'opacity-80 hover:opacity-100' : ''
+                }`}
               >
                 {/* Left: Clean Date Tile */}
                 <div className="flex items-center gap-3.5 min-w-0">
                   <div
                     className={`w-11 h-12 rounded-2xl flex flex-col items-center justify-center shrink-0 shadow-sm ${
-                      isLocked
-                        ? 'bg-[#181A1D] text-white'
-                        : 'bg-[#FEF3C7] text-[#D97706]'
+                      isPast
+                        ? 'bg-[#EAECEF] text-[#6B7280]'
+                        : isOngoing
+                          ? 'bg-[#00BA88] text-white'
+                          : isLocked
+                            ? 'bg-[#181A1D] text-white'
+                            : 'bg-[#FEF3C7] text-[#D97706]'
                     }`}
                   >
                     <span className="text-[8px] font-bold uppercase tracking-wider opacity-90">
@@ -839,14 +829,33 @@ export function CommitmentTimeline({
                     <span className="text-base font-extrabold leading-tight">
                       {dateBadge.day}
                     </span>
+                    {isPast && (
+                      <span className="text-[7px] font-bold uppercase tracking-wider opacity-80 leading-none">
+                        {dateBadge.month}
+                      </span>
+                    )}
                   </div>
 
                   {/* Details */}
                   <div className="min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <h4 className="text-sm font-extrabold text-[#111315] tracking-tight truncate">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <h4
+                        className={`text-sm font-extrabold tracking-tight truncate ${
+                          isPast ? 'text-[#555A64]' : 'text-[#111315]'
+                        }`}
+                      >
                         {c.title}
                       </h4>
+                      {isPast && (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#F3F4F6] text-[#6B7280] shrink-0">
+                          {formatPastRelativeLabel(c.end_time || c.start_time, nowMs)}
+                        </span>
+                      )}
+                      {isOngoing && (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#E6F8F3] text-[#00BA88] shrink-0">
+                          Happening Now
+                        </span>
+                      )}
                       <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${badgeMeta.badgeClass}`}>
                         {badgeMeta.label}
                       </span>
@@ -882,14 +891,16 @@ export function CommitmentTimeline({
                       </div>
                     )}
                     <div className="flex items-center gap-2 text-[11px] text-[#7E8695] mt-0.5 flex-wrap">
-                      <span className="font-semibold text-[#111315]">{dateBadge.time}</span>
+                      <span className={`font-semibold ${isPast ? 'text-[#6B7280]' : 'text-[#111315]'}`}>
+                        {dateBadge.time}
+                      </span>
                       {c.location && (
                         <>
                           <span>·</span>
                           <span className="truncate">{c.location}</span>
                         </>
                       )}
-                      {c.reminder && c.reminder !== 'none' && (
+                      {!isPast && c.reminder && c.reminder !== 'none' && (
                         <span className="text-[9px] font-bold text-[#00BA88] bg-[#E6F8F3] px-1.5 py-0.5 rounded-full flex items-center gap-0.5">
                           <Bell className="w-2.5 h-2.5 stroke-[2.5]" />
                           <span>{getReminderLabel(c.reminder)}</span>
@@ -900,7 +911,7 @@ export function CommitmentTimeline({
                 </div>
 
                 {/* Right: Actions */}
-                {c.source === 'booking' && c.status === 'pending' ? (
+                {!isPast && c.source === 'booking' && c.status === 'pending' ? (
                   <div
                     className="flex items-center gap-1.5 shrink-0"
                     onClick={(e) => e.stopPropagation()}
@@ -934,8 +945,132 @@ export function CommitmentTimeline({
                 )}
               </div>
             );
-          })
-        )}
+          };
+
+          if (viewMode === 'calendar') {
+            if (calendarDayCommitments.length === 0) {
+              return (
+                <div className="text-center py-8 px-5 rounded-[28px] bg-white shadow-card border border-black/[0.02] text-[#7E8695] space-y-2">
+                  <p className="text-xs font-extrabold text-[#111315]">
+                    No plans on {selectedCalendarDate}
+                  </p>
+                  <p className="text-[11px] text-[#7E8695]">
+                    Tap &ldquo;+ Add for date&rdquo; above to schedule something.
+                  </p>
+                </div>
+              );
+            }
+            return calendarDayCommitments.map(renderPlanCard);
+          }
+
+          if (upcomingCommitments.length === 0 && pastCommitments.length === 0) {
+            return (
+              <div className="text-center py-12 px-5 rounded-[32px] bg-white shadow-card border border-black/[0.02] text-[#7E8695] space-y-4">
+                <div className="w-12 h-12 rounded-2xl bg-[#E6F8F3] flex items-center justify-center text-[#00BA88] mx-auto">
+                  <Calendar className="w-6 h-6 stroke-[2]" />
+                </div>
+                <div>
+                  <p className="text-sm font-extrabold text-[#111315]">
+                    {planFilter !== 'all' ? 'No matching plans in this category' : 'No plans yet'}
+                  </p>
+                  <p className="text-xs mt-1 text-[#7E8695] max-w-xs mx-auto">
+                    {planFilter !== 'all'
+                      ? 'Try switching back to All or add a new plan here.'
+                      : activeSpace?.space_type === 'couple'
+                        ? 'Add your first date night, outing, or shared plan so nothing overlaps.'
+                        : 'Add appointments, errands, work meetings, or personal plans to stay organized.'}
+                  </p>
+                </div>
+                <div className="flex flex-col items-center gap-2 pt-1">
+                  {planFilter !== 'all' ? (
+                    <button
+                      onClick={() => setPlanFilter('all')}
+                      className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#181A1D] text-white text-xs font-bold active:scale-95 transition-transform shadow-soft"
+                    >
+                      <span>Show All Plans</span>
+                    </button>
+                  ) : (
+                    <button
+                      onClick={openAddSheet}
+                      disabled={spaces.length === 0}
+                      className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#181A1D] text-white text-xs font-bold active:scale-95 transition-transform shadow-soft disabled:opacity-50 disabled:pointer-events-none"
+                    >
+                      <Plus className="w-3.5 h-3.5 stroke-[3]" />
+                      <span>Add First Plan</span>
+                    </button>
+                  )}
+                  {planFilter === 'all' && spaces.some((s) => s.space_type === 'couple') && activeSpace?.space_type !== 'couple' && (
+                    <button
+                      onClick={() => {
+                        const coupleSpace = spaces.find((s) => s.space_type === 'couple');
+                        if (coupleSpace) setActiveSpaceId(coupleSpace.id);
+                        else setActiveSpaceId('all');
+                      }}
+                      className="text-[11px] font-bold text-[#00BA88] hover:underline"
+                    >
+                      Switch to Date Space
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          }
+
+          return (
+            <>
+              {/* Remaining upcoming plans (first one is in the Hero Card above) */}
+              {upcomingCommitments.length === 0 ? (
+                <div className="p-5 rounded-[28px] bg-white shadow-card border border-black/[0.02] flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-xs font-extrabold text-[#111315]">No upcoming plans</p>
+                    <p className="text-[11px] text-[#7E8695] mt-0.5">
+                      Your previous plans have passed. Ready to schedule what&apos;s next?
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={openAddSheet}
+                    disabled={spaces.length === 0}
+                    className="px-3.5 py-2 rounded-full bg-[#181A1D] text-white text-xs font-bold shrink-0 active:scale-95 transition-transform disabled:opacity-50"
+                  >
+                    + Add
+                  </button>
+                </div>
+              ) : (
+                upcomingCommitments.slice(1).map(renderPlanCard)
+              )}
+
+              {/* Past Plans Section */}
+              {pastCommitments.length > 0 && (
+                <div className="pt-2 space-y-2.5">
+                  <div className="flex items-center justify-between px-1">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-extrabold text-[#6B7280] uppercase tracking-wider">
+                        Past Plans
+                      </span>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#EAECEF] text-[#6B7280]">
+                        {pastCommitments.length}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowPastPlans((prev) => !prev)}
+                      className="text-[11px] font-bold text-[#7E8695] hover:text-[#111315]"
+                    >
+                      {showPastPlans ? 'Hide' : 'Show'}
+                    </button>
+                  </div>
+
+                  {showPastPlans && (
+                    <div className="space-y-2.5">
+                      {pastCommitments.map(renderPlanCard)}
+                    </div>
+                  )}
+                </div>
+              )}
+            </>
+          );
+        })()}
       </div>
 
       {/* COMMITMENT ACTION SHEET (Manage & Edit Plan) */}
@@ -948,9 +1083,24 @@ export function CommitmentTimeline({
 
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
-                <h3 className="text-base font-extrabold text-[#111315]">
-                  {isEditingAction ? 'Edit Plan Date & Details' : activeActionCommitment.title}
-                </h3>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="text-base font-extrabold text-[#111315]">
+                    {isEditingAction ? 'Edit Plan Date & Details' : activeActionCommitment.title}
+                  </h3>
+                  {!isEditingAction && getPlanTimingState(activeActionCommitment, nowMs) === 'past' && (
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#F3F4F6] text-[#6B7280]">
+                      {formatPastRelativeLabel(
+                        activeActionCommitment.end_time || activeActionCommitment.start_time,
+                        nowMs
+                      )}
+                    </span>
+                  )}
+                  {!isEditingAction && getPlanTimingState(activeActionCommitment, nowMs) === 'ongoing' && (
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#E6F8F3] text-[#00BA88]">
+                      Happening Now
+                    </span>
+                  )}
+                </div>
                 {!isEditingAction && activeActionCommitment.source === 'booking' && (
                   <div className="text-xs font-bold text-[#D97706] mt-0.5">
                     Booking Request from {activeActionCommitment.proposer_name || 'Visitor'}
@@ -1571,6 +1721,13 @@ export function CommitmentTimeline({
                     >
                       Set +2h
                     </button>
+                  </div>
+                )}
+
+                {!isAddTimeInvalid && parsedAddEnd && parsedAddEnd.getTime() <= nowMs && (
+                  <div className="p-2.5 rounded-2xl bg-[#FFF8E7] border border-[#FDE68A] text-[#92400E] text-[11px] font-bold flex items-center gap-1.5">
+                    <Clock className="w-3.5 h-3.5 text-[#D97706] shrink-0" />
+                    <span>Heads up: This date and time is already in the past.</span>
                   </div>
                 )}
               </div>
