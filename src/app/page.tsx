@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useSynk } from '@/lib/store';
 import { TopBar } from '@/components/TopBar';
 import { BottomTabBar, MobileTab } from '@/components/BottomTabBar';
@@ -13,6 +13,12 @@ import { NotepadModule } from '@/components/NotepadModule';
 import { NotificationsModule } from '@/components/NotificationsModule';
 import { AuthScreen } from '@/components/AuthScreen';
 import { InstallAppBanner } from '@/components/PwaRegistrar';
+import { AppGuideModal } from '@/components/AppGuideModal';
+import {
+  getAppGuideStorageKey,
+  hasSeenAppGuide,
+  markAppGuideSeen,
+} from '@/lib/app-guide';
 import { Commitment } from '@/types';
 import { Calendar, AlertCircle, Bell, MessageCircle, X } from 'lucide-react';
 
@@ -29,6 +35,7 @@ function isTextEntryElement(el: EventTarget | null): boolean {
 
 export default function Home() {
   const {
+    currentUser,
     restockItems,
     spaces,
     setActiveSpaceId,
@@ -52,6 +59,34 @@ export default function Home() {
   const [managingSpaceId, setManagingSpaceId] = useState<string | null>(null);
   const [isTyping, setIsTyping] = useState(false);
   const [chatViewportHeight, setChatViewportHeight] = useState<number | null>(null);
+  const [manualGuideOpen, setManualGuideOpen] = useState(false);
+  const [dismissedGuideKey, setDismissedGuideKey] = useState<string | null>(null);
+  const preGuideTabRef = useRef<MobileTab>('dates');
+
+  const guideUserKey = getAppGuideStorageKey(currentUser.id, isDemoMode);
+  const autoOpenGuide =
+    isAuthReady &&
+    isAuthenticated &&
+    !needsOnboarding &&
+    dismissedGuideKey !== guideUserKey &&
+    !hasSeenAppGuide(currentUser.id, isDemoMode);
+  const isGuideOpen = manualGuideOpen || autoOpenGuide;
+
+  const handlePreviewGuideTab = useCallback((tab: MobileTab) => {
+    setActiveTab(tab);
+  }, []);
+
+  const handleOpenAppGuideFromSettings = useCallback(() => {
+    preGuideTabRef.current = activeTab;
+    setManualGuideOpen(true);
+  }, [activeTab]);
+
+  const handleCompleteAppGuide = useCallback(() => {
+    markAppGuideSeen(currentUser.id, isDemoMode);
+    setDismissedGuideKey(guideUserKey);
+    setManualGuideOpen(false);
+    setActiveTab(preGuideTabRef.current || 'dates');
+  }, [currentUser.id, isDemoMode, guideUserKey]);
 
   // Detect focused text inputs & mobile soft keyboard to hide bottom navbar and keep chat sized cleanly
   useEffect(() => {
@@ -241,6 +276,7 @@ export default function Home() {
       <TopBar
         activeTab={activeTab}
         onOpenNotifications={() => setActiveTab('notifications')}
+        onOpenAppGuide={handleOpenAppGuideFromSettings}
         externalManageSpaceId={managingSpaceId}
         onCloseExternalManageSpace={() => setManagingSpaceId(null)}
         hideBar={isFullScreenChat}
@@ -316,6 +352,15 @@ export default function Home() {
         chatBadgeCount={unreadMessageCount}
         hidden={isTyping || isFullScreenChat}
       />
+
+      {/* First-Time Interactive App Walkthrough (also replayable from Profile & Settings) */}
+      {isGuideOpen && (
+        <AppGuideModal
+          isFirstTime={autoOpenGuide && !manualGuideOpen}
+          onPreviewTab={handlePreviewGuideTab}
+          onComplete={handleCompleteAppGuide}
+        />
+      )}
     </div>
   );
 }

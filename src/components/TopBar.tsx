@@ -10,7 +10,8 @@ import {
   UserCheck, 
   X,
   Share2,
-  Bell
+  Bell,
+  Compass
 } from 'lucide-react';
 import type { MobileTab } from './BottomTabBar';
 import { SpacesManagerModal } from './SpacesManagerModal';
@@ -19,6 +20,7 @@ import { InstallAppCard } from './PwaRegistrar';
 interface TopBarProps {
   activeTab?: MobileTab;
   onOpenNotifications?: () => void;
+  onOpenAppGuide?: () => void;
   externalManageSpaceId?: string | null;
   onCloseExternalManageSpace?: () => void;
   hideBar?: boolean;
@@ -27,6 +29,7 @@ interface TopBarProps {
 export function TopBar({
   activeTab,
   onOpenNotifications,
+  onOpenAppGuide,
   externalManageSpaceId = null,
   onCloseExternalManageSpace,
   hideBar = false,
@@ -377,6 +380,28 @@ export function TopBar({
                 Save Profile Changes
               </button>
             </form>
+
+            {onOpenAppGuide && (
+              <div className="p-3.5 rounded-2xl bg-[#F9FAFB] border border-[#EAECEF] flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-[10px] font-bold text-[#7E8695] uppercase">App Guide</div>
+                  <div className="text-xs text-[#111315] font-medium truncate mt-0.5">
+                    Quick tour of spaces, plans, lists, and chat
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowProfileSheet(false);
+                    onOpenAppGuide();
+                  }}
+                  className="px-3.5 py-1.5 rounded-full bg-white text-[#111315] text-xs font-bold shadow-sm border border-black/[0.04] flex items-center gap-1.5 shrink-0 active:scale-95 transition-transform"
+                >
+                  <Compass className="w-3.5 h-3.5 text-[#00BA88]" />
+                  <span>Open Guide</span>
+                </button>
+              </div>
+            )}
 
             <InstallAppCard />
 
