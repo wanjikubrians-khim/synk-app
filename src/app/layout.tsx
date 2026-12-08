@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { SynkProvider } from "@/lib/store";
+import { PwaRegistrar } from "@/components/PwaRegistrar";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -15,11 +16,21 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "Synk: Life, Date Commitment & Availability Hub",
-  description: "Intimate date commitments, anti-double-booking shield, smart restocks, meal planning, and shared wishlist.",
+  description: "Shared life hub for date commitments, smart restocks, quick lists, meal planning, budgets, and private space chat.",
   manifest: "/manifest.json",
+  icons: {
+    icon: [
+      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
+      { url: "/icons/favicon-32.png", sizes: "32x32", type: "image/png" },
+    ],
+    apple: [
+      { url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
+    ],
+  },
   appleWebApp: {
     capable: true,
-    statusBarStyle: "black-translucent",
+    statusBarStyle: "default",
     title: "Synk",
   },
 };
@@ -30,6 +41,7 @@ export const viewport: Viewport = {
   initialScale: 1,
   maximumScale: 1,
   userScalable: false,
+  viewportFit: "cover",
   interactiveWidget: "resizes-content",
 };
 
@@ -44,6 +56,7 @@ export default function RootLayout({
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased bg-[#F4F6F8] text-[#111315]`}
     >
       <body className="min-h-full flex flex-col bg-[#F4F6F8] text-[#111315] selection:bg-[#00BA88]/20 selection:text-[#00BA88]">
+        <PwaRegistrar />
         <SynkProvider>
           {children}
         </SynkProvider>
