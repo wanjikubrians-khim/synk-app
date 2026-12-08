@@ -144,6 +144,7 @@ export interface ConflictAlert {
   conflictingCommitment?: Commitment;
   spaceName?: string;
   message?: string;
+  isSoftConflict?: boolean;
 }
 
 export interface SpaceMessage {

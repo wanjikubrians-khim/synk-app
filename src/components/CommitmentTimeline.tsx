@@ -43,6 +43,10 @@ import {
   getPlanTimingState,
   splitUpcomingAndPastPlans,
 } from '@/lib/plan-timing';
+import {
+  checkCommitmentClash,
+  findOverlappingCommitmentIds,
+} from '@/lib/clash-detector';
 
 const COUPLE_DATE_IDEAS = [
   { id: 'picnic', title: 'Picnic in the Park', category: 'date' as const, location: 'Park / Green Gardens' },
@@ -131,6 +135,11 @@ export function CommitmentTimeline({
 
   const [conflictWarning, setConflictWarning] = useState<ConflictAlert | null>(null);
   const [pendingCommitment, setPendingCommitment] = useState<Omit<Commitment, 'id' | 'user_id'> | null>(null);
+  const [pendingEdit, setPendingEdit] = useState<{
+    id: string;
+    updates: Partial<Commitment>;
+    base: Commitment;
+  } | null>(null);
   const [planFilter, setPlanFilter] = useState<PlanFilterKey>('all');
 
   // Form fields
@@ -241,6 +250,24 @@ export function CommitmentTimeline({
       status: activeActionCommitment.status === 'pending' ? 'pending' : editStatus,
     };
 
+    const editClash = checkCommitmentClash(
+      localStartDate,
+      localEndDate,
+      commitments,
+      spaces,
+      activeActionCommitment.id
+    );
+    if (editClash.hasConflict) {
+      setPendingEdit({
+        id: activeActionCommitment.id,
+        updates,
+        base: activeActionCommitment,
+      });
+      setPendingCommitment(null);
+      setConflictWarning(editClash);
+      return;
+    }
+
     updateCommitment(activeActionCommitment.id, updates);
 
     const updatedItem: Commitment = {
@@ -333,17 +360,37 @@ export function CommitmentTimeline({
     return `${next.getFullYear()}-${pad(next.getMonth() + 1)}-${pad(next.getDate())}T${pad(next.getHours())}:${pad(next.getMinutes())}`;
   };
 
+  const overlappingIds = findOverlappingCommitmentIds(commitments);
+
   const parsedAddStart = parseLocalDateTimeValue(startTime);
   const parsedAddEnd = parseLocalDateTimeValue(endTime);
   const isAddTimeInvalid = Boolean(
     parsedAddStart && parsedAddEnd && !(parsedAddEnd > parsedAddStart)
   );
+  const liveAddClash =
+    showAddSheet && parsedAddStart && parsedAddEnd && parsedAddEnd > parsedAddStart
+      ? checkCommitmentClash(parsedAddStart, parsedAddEnd, commitments, spaces)
+      : { hasConflict: false };
 
   const parsedEditStart = parseLocalDateTimeValue(editStartTime);
   const parsedEditEnd = parseLocalDateTimeValue(editEndTime);
   const isEditTimeInvalid = Boolean(
     parsedEditStart && parsedEditEnd && !(parsedEditEnd > parsedEditStart)
   );
+  const liveEditClash =
+    isEditingAction &&
+    activeActionCommitment &&
+    parsedEditStart &&
+    parsedEditEnd &&
+    parsedEditEnd > parsedEditStart
+      ? checkCommitmentClash(
+          parsedEditStart,
+          parsedEditEnd,
+          commitments,
+          spaces,
+          activeActionCommitment.id
+        )
+      : { hasConflict: false };
 
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -376,6 +423,7 @@ export function CommitmentTimeline({
     if (!result.success) {
       if (result.conflict) {
         setPendingCommitment(data);
+        setPendingEdit(null);
         setConflictWarning(result.conflict);
       } else {
         setConflictWarning({ hasConflict: true, message: result.message || 'Failed to add commitment.' });
@@ -399,6 +447,23 @@ export function CommitmentTimeline({
   };
 
   const handleForceCommitment = () => {
+    if (pendingEdit) {
+      updateCommitment(pendingEdit.id, pendingEdit.updates);
+      const updatedItem: Commitment = {
+        ...pendingEdit.base,
+        ...pendingEdit.updates,
+      };
+      setActiveActionCommitment(updatedItem);
+      if (updatedItem.reminder && updatedItem.reminder !== 'none') {
+        scheduleBrowserReminder(updatedItem, updatedItem.reminder);
+      }
+      setConflictWarning(null);
+      setPendingEdit(null);
+      setEditError(null);
+      setIsEditingAction(false);
+      return;
+    }
+
     if (pendingCommitment) {
       const res = addCommitment(pendingCommitment, true);
       if (res.success && res.commitment) {
@@ -556,6 +621,12 @@ export function CommitmentTimeline({
               <span className={`text-[10px] font-bold normal-case tracking-normal px-2 py-0.5 rounded-full shrink-0 ${heroBadge.badgeClass}`}>
                 {heroBadge.label}
               </span>
+              {overlappingIds.has(heroPlan.id) && (
+                <span className="text-[10px] font-bold normal-case tracking-normal px-2 py-0.5 rounded-full bg-[#FFF0F4] text-[#D32F2F] inline-flex items-center gap-1 shrink-0">
+                  <AlertCircle className="w-2.5 h-2.5 text-[#FF3B69]" />
+                  <span>Time Clash</span>
+                </span>
+              )}
               {activeSpaceId === 'all' && (
                 <span className="text-[10px] font-bold normal-case tracking-normal px-2 py-0.5 rounded-full bg-[#F4F6F8] text-[#7E8695] truncate">
                   {spaces.find((s) => s.id === heroPlan.space_id)?.name || 'Space'}
@@ -859,6 +930,12 @@ export function CommitmentTimeline({
                       <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${badgeMeta.badgeClass}`}>
                         {badgeMeta.label}
                       </span>
+                      {!isPast && overlappingIds.has(c.id) && (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FFF0F4] text-[#D32F2F] inline-flex items-center gap-1 shrink-0">
+                          <AlertCircle className="w-2.5 h-2.5 text-[#FF3B69]" />
+                          <span>Time Clash</span>
+                        </span>
+                      )}
                       {activeSpaceId === 'all' && (
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#F4F6F8] text-[#7E8695] shrink-0">
                           {spaces.find((s) => s.id === c.space_id)?.name || 'Space'}
@@ -1224,6 +1301,13 @@ export function CommitmentTimeline({
                       </button>
                     </div>
                   )}
+
+                  {!isEditTimeInvalid && liveEditClash.hasConflict && (
+                    <div className="p-2.5 rounded-2xl bg-[#FFF0F4] border border-[#FF3B69]/30 text-[#D32F2F] text-[11px] font-bold flex items-start gap-2 leading-snug">
+                      <AlertCircle className="w-3.5 h-3.5 text-[#FF3B69] shrink-0 mt-0.5" />
+                      <span>{liveEditClash.message}</span>
+                    </div>
+                  )}
                 </div>
 
                 <div>
@@ -1514,37 +1598,46 @@ export function CommitmentTimeline({
 
       {/* CLASH ALERT SHEET */}
       {conflictWarning && (
-        <div className="fixed inset-0 z-[70] bg-black/50 backdrop-blur-sm flex flex-col justify-end p-3 sm:p-4 pb-4 sm:pb-12 overflow-y-auto">
+        <div className="fixed inset-0 z-[80] bg-black/50 backdrop-blur-sm flex flex-col justify-end p-3 sm:p-4 pb-4 sm:pb-12 overflow-y-auto">
           <div className="relative bg-white rounded-[32px] p-5 sm:p-6 shadow-2xl max-w-md w-full mx-auto space-y-4 border border-black/[0.04] max-h-[85dvh] overflow-y-auto overscroll-contain my-auto sm:my-0">
             <div className="flex items-center gap-3">
               <div className="w-12 h-12 rounded-2xl bg-[#FFF0F4] flex items-center justify-center text-[#FF3B69] shrink-0">
                 <AlertCircle className="w-6 h-6 stroke-[2.5]" />
               </div>
               <div>
-                <h3 className="text-base font-bold text-[#111315]">Time Conflict!</h3>
-                <p className="text-xs text-[#7E8695]">You already have plans around this time</p>
+                <h3 className="text-base font-bold text-[#111315]">
+                  {conflictWarning.isSoftConflict ? 'Time Overlap Across Spaces' : 'Time Conflict!'}
+                </h3>
+                <p className="text-xs text-[#7E8695]">
+                  {conflictWarning.spaceName
+                    ? `Clashes with a plan in ${conflictWarning.spaceName}`
+                    : 'You already have plans around this time'}
+                </p>
               </div>
             </div>
 
-            <div className="p-4 rounded-2xl bg-[#FFF0F4] text-xs leading-relaxed text-[#FF3B69] font-medium">
+            <div className="p-4 rounded-2xl bg-[#FFF0F4] text-xs leading-relaxed text-[#D32F2F] font-semibold">
               {conflictWarning.message}
             </div>
 
             <div className="grid grid-cols-2 gap-2 pt-1">
               <button
+                type="button"
                 onClick={() => {
                   setConflictWarning(null);
                   setPendingCommitment(null);
+                  setPendingEdit(null);
                 }}
-                className="w-full py-3.5 rounded-full bg-[#F4F6F8] text-[#111315] text-xs font-bold active:scale-98"
+                className="w-full py-3.5 rounded-full bg-[#181A1D] text-white text-xs font-bold active:scale-98 shadow-md"
               >
-                Keep Existing
+                Change Time
               </button>
               <button
+                type="button"
                 onClick={handleForceCommitment}
-                className="w-full py-3.5 rounded-full bg-[#181A1D] text-white text-xs font-bold active:scale-98"
+                className="w-full py-3.5 rounded-full bg-[#F4F6F8] text-[#555A64] hover:text-[#111315] text-xs font-bold active:scale-98"
               >
-                Override Anyway
+                Book Anyway
               </button>
             </div>
           </div>
@@ -1721,6 +1814,13 @@ export function CommitmentTimeline({
                     >
                       Set +2h
                     </button>
+                  </div>
+                )}
+
+                {!isAddTimeInvalid && liveAddClash.hasConflict && (
+                  <div className="p-2.5 rounded-2xl bg-[#FFF0F4] border border-[#FF3B69]/30 text-[#D32F2F] text-[11px] font-bold flex items-start gap-2 leading-snug">
+                    <AlertCircle className="w-3.5 h-3.5 text-[#FF3B69] shrink-0 mt-0.5" />
+                    <span>{liveAddClash.message}</span>
                   </div>
                 )}
 
