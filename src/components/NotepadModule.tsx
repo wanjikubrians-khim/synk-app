@@ -3,7 +3,9 @@
 import React, { useState } from 'react';
 import { useSynk } from '@/lib/store';
 import { PersonalNote } from '@/types';
-import { Lock, NotebookPen, Pin, Plus, Search, Trash2, X } from 'lucide-react';
+import { Camera, Lock, NotebookPen, Pin, Plus, Search, Trash2, X } from 'lucide-react';
+import { ScanListModal } from './ScanListModal';
+import type { ScannedNoteData } from '@/lib/list-scanner';
 
 function formatNoteDate(iso: string): string {
   const d = new Date(iso);
@@ -33,6 +35,7 @@ export function NotepadModule() {
   const [content, setContent] = useState('');
   const [isPinned, setIsPinned] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [scanTarget, setScanTarget] = useState<'new' | 'editor' | null>(null);
 
   const sortedNotes = [...personalNotes]
     .filter((n) => {
@@ -102,6 +105,20 @@ export function NotepadModule() {
     }
   };
 
+  const handleImportScannedNote = (scanned: ScannedNoteData) => {
+    if (scanTarget === 'editor') {
+      if (!title.trim() && scanned.title) {
+        setTitle(scanned.title);
+      }
+      if (scanned.content) {
+        setContent((prev) => (prev.trim() ? `${prev.trim()}\n\n${scanned.content}` : scanned.content));
+      }
+      return;
+    }
+
+    addPersonalNote(scanned.title || 'Scanned Note', scanned.content, false);
+  };
+
   return (
     <div className="space-y-4">
       {/* Header */}
@@ -114,13 +131,25 @@ export function NotepadModule() {
           </p>
         </div>
 
-        <button
-          onClick={openNewNote}
-          className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#181A1D] text-white text-xs font-bold shadow-soft active:scale-95 transition-transform"
-        >
-          <Plus className="w-3.5 h-3.5 stroke-[3]" />
-          <span>New Note</span>
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setScanTarget('new')}
+            className="flex items-center gap-1 px-3 py-1.5 rounded-full bg-white text-[#111315] text-xs font-bold border border-black/[0.06] hover:bg-[#F4F6F8] active:scale-95 transition-transform"
+            title="Scan handwritten note"
+          >
+            <Camera className="w-3.5 h-3.5 stroke-[2.2] text-[#00BA88]" />
+            <span>Scan</span>
+          </button>
+
+          <button
+            onClick={openNewNote}
+            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#181A1D] text-white text-xs font-bold shadow-soft active:scale-95 transition-transform"
+          >
+            <Plus className="w-3.5 h-3.5 stroke-[3]" />
+            <span>New Note</span>
+          </button>
+        </div>
       </div>
 
       {/* Private Reassurance Banner */}
@@ -282,9 +311,19 @@ export function NotepadModule() {
               </div>
 
               <div>
-                <label className="block text-[11px] font-bold text-[#7E8695] mb-1">
-                  Note
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-[11px] font-bold text-[#7E8695]">
+                    Note
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setScanTarget('editor')}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#E6F8F3] text-[#00BA88] text-[10px] font-extrabold active:scale-95 transition-transform"
+                  >
+                    <Camera className="w-3 h-3 stroke-[2.4]" />
+                    <span>Scan page</span>
+                  </button>
+                </div>
                 <textarea
                   rows={7}
                   placeholder="Write anything you want to keep private..."
@@ -328,6 +367,15 @@ export function NotepadModule() {
           </div>
         </div>
       )}
+
+      <ScanListModal
+        isOpen={scanTarget !== null}
+        mode="notes"
+        targetLabel="My Notepad"
+        actionButtonLabel={scanTarget === 'editor' ? 'Insert into Note' : 'Save to Notepad'}
+        onClose={() => setScanTarget(null)}
+        onImportNote={handleImportScannedNote}
+      />
     </div>
   );
 }
