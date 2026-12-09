@@ -639,9 +639,9 @@ export function QuickShoppingList() {
       {/* CONTINUOUS CHECKLIST PAD (Write all items in one space)*/}
       {/* ====================================================== */}
       <div className="bg-white rounded-[28px] shadow-card border border-black/[0.03] overflow-hidden">
-        {/* Pad Header: List Title + Date + WhatsApp Text / Image Share */}
-        <div className="px-4 py-3 border-b border-[#F4F6F8] bg-[#FAFAFB] flex items-center justify-between gap-2">
-          <div className="min-w-0">
+        {/* Pad Header: List Title + Date + Action Controls */}
+        <div className="px-4 py-3 border-b border-[#F4F6F8] bg-[#FAFAFB] space-y-2.5">
+          <div className="min-w-0 space-y-0.5">
             <div className="flex items-center gap-1.5 min-w-0">
               <h3 className="text-sm font-extrabold text-[#111315] truncate">
                 {selectedList === 'All' ? 'All Quick Lists' : selectedList}
@@ -650,12 +650,12 @@ export function QuickShoppingList() {
                 {activeDateChipLabel}
               </span>
             </div>
-            <p className="text-[11px] text-[#7E8695] mt-0.5">
+            <p className="text-[11px] font-medium text-[#7E8695] truncate">
               {activeDateFullLabel} · {pendingItems.length} {pendingItems.length === 1 ? 'item' : 'items'} left
             </p>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1.5 flex-wrap">
             <button
               type="button"
               onClick={() => setShowScanner(true)}

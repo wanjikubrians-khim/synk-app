@@ -23,7 +23,22 @@ public class MainActivity extends BridgeActivity {
         super.onCreate(savedInstanceState);
 
         if (this.bridge != null && this.bridge.getWebView() != null) {
-            this.bridge.getWebView().setWebChromeClient(new BridgeWebChromeClient(this.bridge) {
+            WebView webView = this.bridge.getWebView();
+            try {
+                String versionName = getPackageManager()
+                        .getPackageInfo(getPackageName(), 0)
+                        .versionName;
+                if (versionName != null && !versionName.isEmpty()) {
+                    String currentUa = webView.getSettings().getUserAgentString();
+                    if (currentUa != null && !currentUa.contains("SynkAndroid/")) {
+                        webView.getSettings().setUserAgentString(currentUa + " SynkAndroid/" + versionName);
+                    }
+                }
+            } catch (Exception ignored) {
+                // Keep default User-Agent if package version lookup fails
+            }
+
+            webView.setWebChromeClient(new BridgeWebChromeClient(this.bridge) {
                 @Override
                 public void onPermissionRequest(final PermissionRequest request) {
                     runOnUiThread(() -> handleWebPermissionRequest(request));

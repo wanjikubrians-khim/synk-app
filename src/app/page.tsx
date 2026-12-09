@@ -13,6 +13,7 @@ import { NotepadModule } from '@/components/NotepadModule';
 import { NotificationsModule } from '@/components/NotificationsModule';
 import { AuthScreen } from '@/components/AuthScreen';
 import { InstallAppBanner } from '@/components/PwaRegistrar';
+import { AppUpdateBanner } from '@/components/AppUpdatePrompt';
 import { AppGuideModal } from '@/components/AppGuideModal';
 import {
   getAppGuideStorageKey,
@@ -343,6 +344,7 @@ export default function Home() {
         hideBar={isFullScreenChat}
       />
 
+      {!isFullScreenChat && <AppUpdateBanner />}
       {!isFullScreenChat && <InstallAppBanner />}
 
       {lastSyncError && (

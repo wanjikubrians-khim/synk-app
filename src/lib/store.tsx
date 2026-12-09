@@ -135,6 +135,7 @@ interface SynkContextType {
   markSpaceMessagesSeen: (spaceId: string) => void;
   refreshMessages: () => Promise<void>;
   refreshNotifications: () => Promise<void>;
+  refreshSpaces: () => Promise<void>;
   addPersonalNote: (title: string, content: string, isPinned?: boolean) => Result;
   updatePersonalNote: (id: string, updates: Partial<Pick<PersonalNote, 'title' | 'content' | 'is_pinned'>>) => void;
   deletePersonalNote: (id: string) => void;
@@ -281,6 +282,8 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
   const popupTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const voiceUrlCacheRef = useRef<Map<string, { url: string; expiresAt: number }>>(new Map());
   const pendingWritesRef = useRef<PendingWriteTracker>(new PendingWriteTracker());
+  const loadSpacesRef = useRef<() => Promise<void>>(async () => {});
+  const lastMemberSelfHealAtRef = useRef<number>(0);
 
   useEffect(() => { spacesRef.current = spaces; }, [spaces]);
   useEffect(() => { spaceMembersRef.current = spaceMembers; }, [spaceMembers]);
@@ -585,6 +588,18 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
       messagesHydratedRef.current = true;
       setSpaceMessages(incomingRows);
       saveState(STORAGE_KEYS.MESSAGES, incomingRows);
+
+      const hasUnknownSender = incomingRows.some((m) => {
+        if (!m.sender_id || m.sender_id === userIdRef.current) return false;
+        const member = spaceMembersRef.current.find(
+          (sm) => sm.space_id === m.space_id && sm.user_id === m.sender_id
+        );
+        return !member || (!member.full_name && !member.username);
+      });
+      if (hasUnknownSender && Date.now() - lastMemberSelfHealAtRef.current > 8000) {
+        lastMemberSelfHealAtRef.current = Date.now();
+        void loadSpacesRef.current();
+      }
     }
     if (table === 'personal_notes') { setPersonalNotes(rows as PersonalNote[]); saveState(STORAGE_KEYS.NOTES, rows); }
     if (table === 'notifications') {
@@ -633,20 +648,73 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
       }
     }
 
+    type ProfileSummary = { id: string; full_name: string | null; username: string };
     type MemberRow = {
       space_id: string;
       user_id: string;
       role: string;
-      profiles: { id: string; full_name: string | null; username: string } | null;
+      profiles?: ProfileSummary | ProfileSummary[] | null;
     };
-    const loadedMembers: SpaceMember[] = ((membersRes.data ?? []) as unknown as MemberRow[]).map((r) => ({
-      space_id: r.space_id,
-      user_id: r.user_id,
-      role: r.role,
-      full_name: r.profiles?.full_name ?? null,
-      username: r.profiles?.username ?? '',
-    }));
-    setSpaceMembers(loadedMembers);
+
+    let rawMemberRows: MemberRow[] | null = null;
+    if (!membersRes.error && membersRes.data) {
+      rawMemberRows = membersRes.data as unknown as MemberRow[];
+    } else {
+      // Fallback if embedded profiles join fails (e.g. PostgREST relationship cache)
+      const plainMembersRes = await client
+        .from('space_members')
+        .select('space_id, user_id, role');
+      if (!plainMembersRes.error && plainMembersRes.data) {
+        rawMemberRows = plainMembersRes.data as unknown as MemberRow[];
+      }
+    }
+
+    let loadedMembers: SpaceMember[] = spaceMembersRef.current;
+    if (rawMemberRows) {
+      const normalizedRows = rawMemberRows.map((r) => {
+        const embedded = Array.isArray(r.profiles) ? r.profiles[0] ?? null : r.profiles ?? null;
+        return {
+          space_id: r.space_id,
+          user_id: r.user_id,
+          role: r.role,
+          profile: embedded,
+        };
+      });
+
+      const missingProfileIds = Array.from(
+        new Set(
+          normalizedRows
+            .filter((r) => !r.profile || (!r.profile.full_name && !r.profile.username))
+            .map((r) => r.user_id)
+        )
+      );
+
+      const fallbackProfilesById = new Map<string, ProfileSummary>();
+      if (missingProfileIds.length > 0) {
+        const profilesRes = await client
+          .from('profiles')
+          .select('id, full_name, username')
+          .in('id', missingProfileIds);
+        if (!profilesRes.error && profilesRes.data) {
+          for (const p of profilesRes.data as ProfileSummary[]) {
+            fallbackProfilesById.set(p.id, p);
+          }
+        }
+      }
+
+      loadedMembers = normalizedRows.map((r) => {
+        const p = r.profile || fallbackProfilesById.get(r.user_id) || null;
+        return {
+          space_id: r.space_id,
+          user_id: r.user_id,
+          role: r.role,
+          full_name: p?.full_name ?? null,
+          username: p?.username ?? '',
+        };
+      });
+      spaceMembersRef.current = loadedMembers;
+      setSpaceMembers(loadedMembers);
+    }
 
     const rows = (rawSpacesData ?? [])
       .map((r) => (r as unknown as { spaces: Space | null }).spaces)
@@ -675,6 +743,10 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    loadSpacesRef.current = loadSpaces;
+  }, [loadSpaces]);
 
   const loadInvites = useCallback(async () => {
     const client = supabase;
@@ -816,6 +888,18 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
           const isNew = !seenMessageIdsRef.current.has(incoming.id);
           seenMessageIdsRef.current.add(incoming.id);
           messagesHydratedRef.current = true;
+          if (incoming.sender_id && incoming.sender_id !== userIdRef.current) {
+            const knownMember = spaceMembersRef.current.find(
+              (sm) => sm.space_id === incoming.space_id && sm.user_id === incoming.sender_id
+            );
+            if (
+              (!knownMember || (!knownMember.full_name && !knownMember.username)) &&
+              Date.now() - lastMemberSelfHealAtRef.current > 8000
+            ) {
+              lastMemberSelfHealAtRef.current = Date.now();
+              void loadSpaces();
+            }
+          }
           if (isNew && incoming.sender_id !== userIdRef.current) {
             alertForIncomingMessage(incoming);
           }
@@ -885,6 +969,7 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'space_invitations' }, () => void loadInvites())
       .subscribe((status) => {
         if (status === 'SUBSCRIBED') {
+          void loadSpaces();
           void loadTable('space_messages');
           void loadTable('notifications');
         }
@@ -898,6 +983,7 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
 
     const handleVisibilityOrFocus = () => {
       if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        void loadSpaces();
         void loadTable('space_messages');
         void loadTable('notifications');
         void loadInvites();
@@ -2406,12 +2492,12 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
   );
 
   const refreshMessages = useCallback(async () => {
-    await Promise.all([loadTable('space_messages'), loadTable('notifications')]);
-  }, [loadTable]);
+    await Promise.all([loadSpaces(), loadTable('space_messages'), loadTable('notifications')]);
+  }, [loadSpaces, loadTable]);
 
   const refreshNotifications = useCallback(async () => {
-    await Promise.all([loadTable('notifications'), loadInvites(), loadTable('commitments')]);
-  }, [loadTable, loadInvites]);
+    await Promise.all([loadSpaces(), loadTable('notifications'), loadInvites(), loadTable('commitments')]);
+  }, [loadSpaces, loadTable, loadInvites]);
 
   // ------------------------------------------------------------------
   // Strictly Private Personal Notes (user-only, never shared)
@@ -2649,6 +2735,7 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
         markSpaceMessagesSeen,
         refreshMessages,
         refreshNotifications,
+        refreshSpaces: loadSpaces,
         addPersonalNote,
         updatePersonalNote,
         deletePersonalNote,
