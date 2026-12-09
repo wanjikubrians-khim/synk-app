@@ -67,10 +67,14 @@ describe('list-scanner parsing', () => {
   it('auto-categorizes Kenyan and standard household groceries for Restock', () => {
     expect(guessRestockCategory('Sukuma wiki')).toBe('produce');
     expect(guessRestockCategory('Nyanya & kitunguu')).toBe('produce');
+    expect(guessRestockCategory('Nduma')).toBe('produce');
+    expect(guessRestockCategory('Veggies')).toBe('produce');
     expect(guessRestockCategory('Maziwa Brookside')).toBe('fridge');
     expect(guessRestockCategory('Beef liver')).toBe('fridge');
     expect(guessRestockCategory('Meat')).toBe('fridge');
     expect(guessRestockCategory('Unga wa chapati')).toBe('pantry');
+    expect(guessRestockCategory('Kamande')).toBe('pantry');
+    expect(guessRestockCategory('Wimbi')).toBe('pantry');
     expect(guessRestockCategory('Omo detergent')).toBe('household');
     expect(guessRestockCategory('Towel')).toBe('household');
     expect(guessRestockCategory('Colgate toothpaste')).toBe('personal');

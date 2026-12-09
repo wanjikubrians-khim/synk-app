@@ -11,7 +11,12 @@ import {
 export const maxDuration = 30;
 
 const MAX_BASE64_LENGTH = 7_500_000; // ~5.5MB image cap
-const GEMINI_VISION_MODELS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
+const STATIC_GEMINI_FLASH_MODELS = [
+  'gemini-3.8-flash',
+  'gemini-flash-latest',
+  'gemini-3.5-flash-lite',
+  'gemini-2.5-flash',
+];
 
 interface RawVisionItem {
   title?: string;
@@ -32,6 +37,7 @@ interface RawVisionMeal {
 }
 
 interface RawVisionPayload {
+  raw_lines?: string[];
   items?: RawVisionItem[];
   meals?: RawVisionMeal[];
   title?: string | null;
@@ -46,22 +52,25 @@ function buildExtractionPrompt(mode: ScanMode, weekStartIso?: string): string {
       : 'If weekdays (Monday..Sunday) are written, put the weekday name in day_of_week. If explicit dates are written, put them in plan_date (YYYY-MM-DD).';
 
     return [
-      'You are reading a photo of a handwritten or printed meal timetable or weekly menu.',
+      'You are an expert handwriting reader transcribing a photo of a handwritten or printed meal timetable / weekly menu.',
       weekHint,
+      'Process:',
+      '1. First carefully read every handwritten line in raw_lines.',
+      '2. Then map them into structured meals.',
       'Rules:',
-      '- Read cursive or messy handwriting carefully, including East African / Kenyan dishes (e.g. Ugali, Sukuma, Chapati, Pilau, Githeri, Mukimo, Nyama Choma, Ndengu, Maharagwe, Matoke, Mandazi, Chai, Uji, Omena, Samaki, Viazi Karai).',
-      '- Ignore crossed-out dishes and decorative titles.',
+      '- Read cursive, slanted, or shadowed handwriting carefully, including East African / Kenyan dishes (e.g. Ugali, Sukuma, Chapati, Pilau, Githeri, Mukimo, Nduma, Kamande, Wimbi, Nyama Choma, Ndengu, Maharagwe, Matoke, Mandazi, Chai, Uji, Omena, Samaki, Viazi Karai).',
+      '- Ignore crossed-out dishes and decorative page headers.',
       '- Map each meal slot to one of: breakfast, brunch, lunch, supper, snack, prep (use supper for dinner).',
       '- If a meal is marked as leftover or carryover, set is_leftover to true. If marked eat out / restaurant / takeaway, set is_eating_out to true.',
-      '- Return STRICT JSON ONLY matching: {"meals":[{"day_of_week":"monday","plan_date":"YYYY-MM-DD","meal_type":"supper","title":"string","notes":"string","is_leftover":false,"is_eating_out":false}]}',
+      '- Return STRICT JSON ONLY matching: {"raw_lines":["..."],"meals":[{"day_of_week":"monday","plan_date":"YYYY-MM-DD","meal_type":"supper","title":"string","notes":"string","is_leftover":false,"is_eating_out":false}]}',
     ].join('\n');
   }
 
   if (mode === 'notes') {
     return [
-      'You are reading a photo of a handwritten or printed personal note, notebook page, journal entry, recipe, or reminder.',
+      'You are an expert handwriting reader transcribing a photo of a handwritten or printed personal note, notebook page, journal entry, recipe, or reminder.',
       'Rules:',
-      '- Transcribe the handwriting accurately and faithfully, fixing only obvious OCR spacing issues while keeping the author wording intact.',
+      '- Transcribe the handwriting accurately and faithfully, reading through uneven lighting or notebook lines while keeping the author wording intact.',
       '- Preserve paragraph breaks, numbered items, and bullet lists using clean newline formatting.',
       '- Ignore completely crossed-out words.',
       '- If the page has a heading at the top, put it in title; otherwise generate a concise 2-6 word title summarizing the note.',
@@ -71,21 +80,25 @@ function buildExtractionPrompt(mode: ScanMode, weekStartIso?: string): string {
 
   const modeHint =
     mode === 'budget'
-      ? 'This is a budget / cost estimate list. Extract prices into unit_cost (numeric, no currency symbols) and count into numeric_qty (default 1).'
+      ? 'This is a budget / cost estimate list. Extract written prices into unit_cost (numeric, no currency symbols) and multiplier counts into numeric_qty (default 1).'
       : mode === 'restock'
         ? 'This is a household grocery / restock list. Assign each item the closest category from: produce, fridge, pantry, household, snacks, personal.'
-        : 'This is a quick shopping / errand / gift list. Extract each item title and any written quantity.';
+        : 'This is a quick shopping / errand / gift list. Extract each item title cleanly along with any written measurement/quantity or price.';
 
   return [
-    'You are reading a photo of a handwritten or printed list.',
+    'You are an expert handwriting reader transcribing a photo of a handwritten or printed list on notebook paper or receipts.',
     modeHint,
+    'Process:',
+    '1. First transcribe every visible list line accurately into raw_lines.',
+    '2. Then convert each line into a clean structured item.',
     'Rules:',
-    '- Read cursive or messy handwriting carefully, including East African / Kenyan everyday items (e.g. Sukuma, Unga, Ndengu, Nyanya, Kitunguu, Maziwa, Mayai, Mkate, Omena, Royco, Mafuta, Sabuni, Tissue, Towel, KSh, /=).',
-    '- Ignore crossed-out items, page headers (like "Shopping list" or dates), and totals.',
-    '- Keep item titles concise and cleanly capitalized (max 100 chars).',
-    '- Put measurements like "2kg", "250g", "4 rolls", "2L", "1 tray", "3 pcs" in quantity (empty string if none).',
-    '- Put numeric unit price in unit_cost (0 if no price written) and multiplier count in numeric_qty (1 if none).',
-    '- Return STRICT JSON ONLY matching: {"items":[{"title":"string","quantity":"string","unit_cost":0,"numeric_qty":1,"category":"produce|fridge|pantry|household|snacks|personal"}]}',
+    '- Read cursive, messy, or shadowed handwriting carefully, including East African / Kenyan everyday items (e.g. Sukuma, Unga, Nduma, Kamande, Wimbi, Ndengu, Nyanya, Kitunguu, Maziwa, Mayai, Mkate, Omena, Pork, Chicken, Cabbage, Avocado, Bananas, Veggies, Rice, Bread, Eggs, Royco, Mafuta, Sabuni, Tissue, Towel, KSh, /=).',
+    '- Ignore crossed-out lines, printed calendar strips at the top of diaries, page headers (like "Shopping list"), dates, and page totals/sums.',
+    '- Keep items that have a checkmark/tick next to them (just strip the tick symbol).',
+    '- IMPORTANT: When a line is written as "Item - 70" or "Bread - 70" or "Rice - 360" with a bare number and NO unit (no kg/g/L/pcs/rolls), that number is a price: put ONLY the item name in title ("Bread"), put 70 in unit_cost, and leave quantity as "" (empty string).',
+    '- Put measurements WITH units like "2kg", "250g", "4 rolls", "2L", "1 tray", "3 pcs" in quantity (empty string if none).',
+    '- Keep item titles concise and cleanly capitalized (max 100 chars), with no trailing dashes or numbers.',
+    '- Return STRICT JSON ONLY matching: {"raw_lines":["..."],"items":[{"title":"string","quantity":"string","unit_cost":0,"numeric_qty":1,"category":"produce|fridge|pantry|household|snacks|personal"}]}',
   ].join('\n');
 }
 
@@ -117,104 +130,227 @@ function sanitizeErrorSnippet(raw: string): string {
     .slice(0, 140);
 }
 
+/**
+ * Dynamically discovers active Gemini Flash vision models from Google's ListModels API
+ * if all static model aliases ever return 404 due to future deprecations.
+ */
+async function discoverLiveGeminiFlashModels(apiKey: string): Promise<string[]> {
+  try {
+    const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models', {
+      method: 'GET',
+      headers: {
+        'x-goog-api-key': apiKey,
+      },
+    });
+    if (!res.ok) return [];
+    const data = (await res.json()) as {
+      models?: Array<{
+        name?: string;
+        supportedGenerationMethods?: string[];
+      }>;
+    };
+
+    const candidates = (data.models || [])
+      .filter((m) => {
+        const name = (m.name || '').toLowerCase();
+        const methods = m.supportedGenerationMethods || [];
+        return (
+          methods.includes('generateContent') &&
+          name.includes('gemini') &&
+          name.includes('flash') &&
+          !name.includes('tts') &&
+          !name.includes('audio') &&
+          !name.includes('image') &&
+          !name.includes('embedding') &&
+          !name.includes('2.0') &&
+          !name.includes('1.5')
+        );
+      })
+      .map((m) => (m.name || '').replace(/^models\//, ''))
+      .filter(Boolean);
+
+    // Prefer highest version numbers first, non-lite before lite
+    candidates.sort((a, b) => {
+      const verA = parseFloat(a.match(/gemini-(\d+(?:\.\d+)?)/)?.[1] || '0');
+      const verB = parseFloat(b.match(/gemini-(\d+(?:\.\d+)?)/)?.[1] || '0');
+      if (verB !== verA) return verB - verA;
+      const liteA = a.includes('lite') ? 1 : 0;
+      const liteB = b.includes('lite') ? 1 : 0;
+      return liteA - liteB;
+    });
+
+    return candidates.slice(0, 3);
+  } catch {
+    return [];
+  }
+}
+
+async function callGeminiModel(
+  apiKey: string,
+  model: string,
+  imageBase64: string,
+  mimeType: string,
+  promptText: string,
+  useHighMediaRes: boolean
+): Promise<{ ok: boolean; status: number; payload: RawVisionPayload | null; errorMsg: string }> {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+  const generationConfig: Record<string, unknown> = {
+    temperature: 0.1,
+    responseMimeType: 'application/json',
+  };
+  if (useHighMediaRes) {
+    generationConfig.mediaResolution = 'MEDIA_RESOLUTION_HIGH';
+  }
+
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': apiKey,
+    },
+    body: JSON.stringify({
+      contents: [
+        {
+          parts: [
+            { text: promptText },
+            {
+              inline_data: {
+                mime_type: mimeType,
+                data: imageBase64,
+              },
+            },
+          ],
+        },
+      ],
+      generationConfig,
+    }),
+  });
+
+  if (!res.ok) {
+    let apiMsg = '';
+    try {
+      const errBody = (await res.json()) as { error?: { message?: string } };
+      apiMsg = errBody?.error?.message || '';
+    } catch {
+      apiMsg = await res.text().catch(() => '');
+    }
+    return {
+      ok: false,
+      status: res.status,
+      payload: null,
+      errorMsg: sanitizeErrorSnippet(apiMsg),
+    };
+  }
+
+  const data = (await res.json()) as {
+    candidates?: Array<{
+      content?: {
+        parts?: Array<{ text?: string; thought?: boolean }>;
+      };
+    }>;
+  };
+
+  const parts = data.candidates?.[0]?.content?.parts || [];
+  const nonThoughtText = parts
+    .filter((p) => !p.thought && typeof p.text === 'string')
+    .map((p) => p.text)
+    .join('\n')
+    .trim();
+  const fallbackText = parts
+    .map((p) => (typeof p.text === 'string' ? p.text : ''))
+    .join('\n')
+    .trim();
+
+  const parsed = extractJsonObject(nonThoughtText || fallbackText);
+  if (!parsed) {
+    return {
+      ok: false,
+      status: 200,
+      payload: null,
+      errorMsg: 'Returned unreadable JSON output.',
+    };
+  }
+
+  return { ok: true, status: 200, payload: parsed, errorMsg: '' };
+}
+
 async function scanWithGemini(
   apiKey: string,
   imageBase64: string,
   mimeType: string,
   mode: ScanMode,
   weekStartIso?: string
-): Promise<{ payload: RawVisionPayload | null; errorReason?: string }> {
-  let lastError = 'Gemini Vision did not return a valid response.';
+): Promise<{ payload: RawVisionPayload | null; modelUsed?: string; errorReason?: string }> {
+  const promptText = buildExtractionPrompt(mode, weekStartIso);
+  const tried = new Set<string>();
+  const errors: string[] = [];
 
-  for (const model of GEMINI_VISION_MODELS) {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
-    const generationConfig: Record<string, unknown> = {
-      temperature: 0.1,
-      responseMimeType: 'application/json',
-    };
-    // Disable thinking tokens on 2.5 models for faster, direct JSON output
-    if (model.startsWith('gemini-2.5')) {
-      generationConfig.thinkingConfig = { thinkingBudget: 0 };
+  const tryModels = async (models: string[]) => {
+    for (const model of models) {
+      if (tried.has(model)) continue;
+      tried.add(model);
+
+      try {
+        let attempt = await callGeminiModel(apiKey, model, imageBase64, mimeType, promptText, true);
+
+        // If a model rejects mediaResolution (HTTP 400 mentioning mediaResolution / Unknown name), retry cleanly without it
+        if (
+          !attempt.ok &&
+          attempt.status === 400 &&
+          /media.?resolution|unknown name|generation_config/i.test(attempt.errorMsg)
+        ) {
+          attempt = await callGeminiModel(apiKey, model, imageBase64, mimeType, promptText, false);
+        }
+
+        if (attempt.ok && attempt.payload) {
+          return { payload: attempt.payload, modelUsed: model };
+        }
+
+        const msg = `${model} (${attempt.status}): ${attempt.errorMsg || 'failed'}`;
+        errors.push(msg);
+        console.warn('[scan-list] Gemini attempt failed:', msg);
+
+        // Stop immediately on invalid/unauthorized API key
+        if (
+          attempt.status === 401 ||
+          attempt.status === 403 ||
+          (attempt.status === 400 && /api key/i.test(attempt.errorMsg))
+        ) {
+          return { payload: null, stopEarly: true };
+        }
+      } catch (err: unknown) {
+        const msg = `${model}: ${
+          err instanceof Error ? sanitizeErrorSnippet(err.message) : 'network error'
+        }`;
+        errors.push(msg);
+        console.warn('[scan-list] Gemini network error:', msg);
+      }
     }
+    return { payload: null, stopEarly: false };
+  };
 
-    try {
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': apiKey,
-        },
-        body: JSON.stringify({
-          contents: [
-            {
-              parts: [
-                { text: buildExtractionPrompt(mode, weekStartIso) },
-                {
-                  inline_data: {
-                    mime_type: mimeType,
-                    data: imageBase64,
-                  },
-                },
-              ],
-            },
-          ],
-          generationConfig,
-        }),
-      });
+  // 1. Try current static Gemini Flash models
+  const firstPass = await tryModels(STATIC_GEMINI_FLASH_MODELS);
+  if (firstPass.payload) {
+    return { payload: firstPass.payload, modelUsed: firstPass.modelUsed };
+  }
 
-      if (!res.ok) {
-        let apiMsg = '';
-        try {
-          const errBody = (await res.json()) as { error?: { message?: string } };
-          apiMsg = errBody?.error?.message || '';
-        } catch {
-          apiMsg = await res.text().catch(() => '');
-        }
-        const cleanMsg = sanitizeErrorSnippet(apiMsg);
-        lastError = `Gemini (${model}) HTTP ${res.status}${cleanMsg ? `: ${cleanMsg}` : ''}`;
-        console.warn('[scan-list] Gemini error:', lastError);
-
-        // If the key itself is invalid/unauthorized, no need to retry other models
-        if (res.status === 401 || (res.status === 400 && /api key/i.test(cleanMsg))) {
-          return { payload: null, errorReason: lastError };
-        }
-        continue;
+  // 2. If not an auth error, dynamically discover live Flash models from Google's API
+  if (!firstPass.stopEarly) {
+    const discovered = await discoverLiveGeminiFlashModels(apiKey);
+    const freshModels = discovered.filter((m) => !tried.has(m));
+    if (freshModels.length > 0) {
+      const secondPass = await tryModels(freshModels);
+      if (secondPass.payload) {
+        return { payload: secondPass.payload, modelUsed: secondPass.modelUsed };
       }
-
-      const data = (await res.json()) as {
-        candidates?: Array<{
-          content?: {
-            parts?: Array<{ text?: string; thought?: boolean }>;
-          };
-        }>;
-      };
-
-      const parts = data.candidates?.[0]?.content?.parts || [];
-      const nonThoughtText = parts
-        .filter((p) => !p.thought && typeof p.text === 'string')
-        .map((p) => p.text)
-        .join('\n')
-        .trim();
-      const fallbackText = parts
-        .map((p) => (typeof p.text === 'string' ? p.text : ''))
-        .join('\n')
-        .trim();
-
-      const parsed = extractJsonObject(nonThoughtText || fallbackText);
-      if (parsed) {
-        return { payload: parsed };
-      }
-      lastError = `Gemini (${model}) returned unreadable JSON output.`;
-      console.warn('[scan-list]', lastError);
-    } catch (err: unknown) {
-      lastError = `Gemini (${model}) request failed: ${
-        err instanceof Error ? sanitizeErrorSnippet(err.message) : 'network error'
-      }`;
-      console.warn('[scan-list]', lastError);
     }
   }
 
-  return { payload: null, errorReason: lastError };
+  return {
+    payload: null,
+    errorReason: errors[0] || 'Gemini Vision did not return a valid response.',
+  };
 }
 
 async function scanWithOpenAI(
@@ -244,6 +380,7 @@ async function scanWithOpenAI(
                 type: 'image_url',
                 image_url: {
                   url: `data:${mimeType};base64,${imageBase64}`,
+                  detail: 'high',
                 },
               },
             ],
