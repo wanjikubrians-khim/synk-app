@@ -75,8 +75,8 @@ const CATEGORY_KEYWORDS: Record<RestockCategory, string[]> = {
     'carrot', 'carrots', 'potato', 'potatoes', 'viazi', 'avocado', 'banana',
     'bananas', 'apple', 'apples', 'orange', 'oranges', 'mango', 'mangoes',
     'lemon', 'lemons', 'lime', 'pepper', 'pilipili', 'hoho', 'cucumber',
-    'lettuce', 'broccoli', 'peas', 'french beans', 'fruit', 'fruits', 'veg',
-    'mboga', 'watermelon', 'pineapple', 'passion', 'pawpaw',
+    'lettuce', 'broccoli', 'peas', 'french beans', 'fruit', 'fruits', 'veg', 'veggies',
+    'mboga', 'nduma', 'arrowroot', 'watermelon', 'pineapple', 'passion', 'pawpaw',
   ],
   fridge: [
     'milk', 'maziwa', 'egg', 'eggs', 'mayai', 'butter', 'margarine', 'blueband',
@@ -86,7 +86,7 @@ const CATEGORY_KEYWORDS: Record<RestockCategory, string[]> = {
     'bacon', 'mince', 'minced', 'steak', 'matumbo', 'tripe', 'smokie', 'smokies',
   ],
   pantry: [
-    'unga', 'flour', 'maize', 'wheat', 'rice', 'mchele', 'sugar', 'sukari',
+    'unga', 'flour', 'maize', 'wheat', 'wimbi', 'millet', 'rice', 'mchele', 'sugar', 'sukari',
     'salt', 'chumvi', 'oil', 'mafuta', 'cooking oil', 'ndengu', 'beans',
     'maharagwe', 'lentils', 'kamande', 'pasta', 'spaghetti', 'macaroni',
     'bread', 'mkate', 'tea', 'majani', 'coffee', 'cocoa', 'milo', 'royco',
@@ -549,20 +549,30 @@ async function loadImageFromFile(file: File): Promise<HTMLImageElement> {
 }
 
 /**
- * Resizes and compresses a camera/gallery photo for fast upload to Vision AI,
- * and also produces a high-contrast grayscale version optimized for on-device OCR.
+ * Resizes and compresses a camera/gallery photo for high-detail Vision AI reading,
+ * applies optional 90-degree rotation, and produces a shadow-flattened adaptive
+ * black-and-white copy for the on-device OCR fallback.
  */
-export async function prepareImageForScan(file: File): Promise<{
+export async function prepareImageForScan(
+  file: File,
+  rotateDegrees = 0
+): Promise<{
   jpegBase64: string;
   mimeType: string;
   enhancedDataUrl: string;
   previewUrl: string;
 }> {
   const img = await loadImageFromFile(file);
-  const maxDim = 1500;
-  const ratio = Math.min(1, maxDim / Math.max(img.width, img.height));
-  const width = Math.max(1, Math.round(img.width * ratio));
-  const height = Math.max(1, Math.round(img.height * ratio));
+  const normalizedRot = ((rotateDegrees % 360) + 360) % 360;
+  const isQuarterTurn = normalizedRot === 90 || normalizedRot === 270;
+
+  const srcW = isQuarterTurn ? img.height : img.width;
+  const srcH = isQuarterTurn ? img.width : img.height;
+
+  const maxDim = 2048;
+  const ratio = Math.min(1, maxDim / Math.max(srcW, srcH));
+  const width = Math.max(1, Math.round(srcW * ratio));
+  const height = Math.max(1, Math.round(srcH * ratio));
 
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -572,40 +582,71 @@ export async function prepareImageForScan(file: File): Promise<{
 
   ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(0, 0, width, height);
-  ctx.drawImage(img, 0, 0, width, height);
+  ctx.save();
+  ctx.translate(width / 2, height / 2);
+  if (normalizedRot !== 0) {
+    ctx.rotate((normalizedRot * Math.PI) / 180);
+  }
+  const drawW = isQuarterTurn ? height : width;
+  const drawH = isQuarterTurn ? width : height;
+  ctx.drawImage(img, -drawW / 2, -drawH / 2, drawW, drawH);
+  ctx.restore();
 
-  const jpegDataUrl = canvas.toDataURL('image/jpeg', 0.85);
+  const jpegDataUrl = canvas.toDataURL('image/jpeg', 0.9);
   const jpegBase64 = jpegDataUrl.split(',')[1] || '';
 
-  const previewMax = 480;
+  // High enough resolution for tap-to-zoom verification in the review modal
+  const previewMax = 1024;
   const pRatio = Math.min(1, previewMax / Math.max(width, height));
   const previewCanvas = document.createElement('canvas');
   previewCanvas.width = Math.max(1, Math.round(width * pRatio));
   previewCanvas.height = Math.max(1, Math.round(height * pRatio));
   const pCtx = previewCanvas.getContext('2d');
   pCtx?.drawImage(canvas, 0, 0, previewCanvas.width, previewCanvas.height);
-  const previewUrl = previewCanvas.toDataURL('image/jpeg', 0.78);
+  const previewUrl = previewCanvas.toDataURL('image/jpeg', 0.84);
 
+  // Local adaptive thresholding via integral image (removes phone shadows on notebook paper)
   const imgData = ctx.getImageData(0, 0, width, height);
   const data = imgData.data;
-  let minLum = 255;
-  let maxLum = 0;
-
-  for (let i = 0; i < data.length; i += 4) {
-    const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
-    if (lum < minLum) minLum = lum;
-    if (lum > maxLum) maxLum = lum;
+  const gray = new Uint8Array(width * height);
+  for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+    gray[p] = Math.round(0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]);
   }
 
-  const range = Math.max(1, maxLum - minLum);
-  const contrastFactor = 1.45;
-  for (let i = 0; i < data.length; i += 4) {
-    const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
-    const stretched = ((lum - minLum) / range) * 255;
-    const boosted = Math.max(0, Math.min(255, (stretched - 128) * contrastFactor + 128));
-    data[i] = boosted;
-    data[i + 1] = boosted;
-    data[i + 2] = boosted;
+  const stride = width + 1;
+  const integral = new Uint32Array(stride * (height + 1));
+  for (let y = 0; y < height; y++) {
+    let rowSum = 0;
+    const rowOff = y * width;
+    const intRow = (y + 1) * stride;
+    const prevIntRow = y * stride;
+    for (let x = 0; x < width; x++) {
+      rowSum += gray[rowOff + x];
+      integral[intRow + x + 1] = integral[prevIntRow + x + 1] + rowSum;
+    }
+  }
+
+  const radius = Math.max(12, Math.round(Math.min(width, height) / 36));
+  const thresholdBias = 11;
+  for (let y = 0; y < height; y++) {
+    const y1 = Math.max(0, y - radius);
+    const y2 = Math.min(height - 1, y + radius);
+    for (let x = 0; x < width; x++) {
+      const x1 = Math.max(0, x - radius);
+      const x2 = Math.min(width - 1, x + radius);
+      const count = (x2 - x1 + 1) * (y2 - y1 + 1);
+      const sum =
+        integral[(y2 + 1) * stride + (x2 + 1)] -
+        integral[y1 * stride + (x2 + 1)] -
+        integral[(y2 + 1) * stride + x1] +
+        integral[y1 * stride + x1];
+      const localMean = sum / count;
+      const val = gray[y * width + x] < localMean - thresholdBias ? 0 : 255;
+      const idx = (y * width + x) * 4;
+      data[idx] = val;
+      data[idx + 1] = val;
+      data[idx + 2] = val;
+    }
   }
   ctx.putImageData(imgData, 0, 0);
   const enhancedDataUrl = canvas.toDataURL('image/png');
@@ -627,10 +668,13 @@ export async function scanHandwrittenList(
   file: File,
   mode: ScanMode,
   onProgress?: (stage: string, pct: number) => void,
-  options?: { weekStartIso?: string }
+  options?: { weekStartIso?: string; rotateDegrees?: number }
 ): Promise<ScanListResult & { previewUrl: string }> {
   onProgress?.('Enhancing photo...', 15);
-  const { jpegBase64, mimeType, enhancedDataUrl, previewUrl } = await prepareImageForScan(file);
+  const { jpegBase64, mimeType, enhancedDataUrl, previewUrl } = await prepareImageForScan(
+    file,
+    options?.rotateDegrees || 0
+  );
 
   onProgress?.(
     mode === 'meals'

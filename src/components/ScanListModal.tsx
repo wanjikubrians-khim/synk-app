@@ -9,8 +9,10 @@ import {
   Loader2,
   Plus,
   RotateCcw,
+  RotateCw,
   Trash2,
   X,
+  ZoomIn,
 } from 'lucide-react';
 import type { RestockCategory } from '@/types';
 import {
@@ -74,11 +76,15 @@ export function ScanListModal({
 }: ScanListModalProps) {
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
+  const appendModeRef = useRef(false);
 
   const [step, setStep] = useState<'pick' | 'scanning' | 'review'>('pick');
   const [progressStage, setProgressStage] = useState('Preparing photo...');
   const [progressPct, setProgressPct] = useState(0);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [lastFile, setLastFile] = useState<File | null>(null);
+  const [showExpandedPhoto, setShowExpandedPhoto] = useState(false);
+  const [rotationDeg, setRotationDeg] = useState(0);
   const [engineUsed, setEngineUsed] = useState<'vision-ai' | 'local-ocr' | null>(null);
   const [fallbackReason, setFallbackReason] = useState<string | null>(null);
   const [items, setItems] = useState<ScannedListItem[]>([]);
@@ -108,6 +114,9 @@ export function ScanListModal({
     setProgressStage('Preparing photo...');
     setProgressPct(0);
     setPreviewUrl(null);
+    setLastFile(null);
+    setShowExpandedPhoto(false);
+    setRotationDeg(0);
     setEngineUsed(null);
     setFallbackReason(null);
     setItems([]);
@@ -115,6 +124,7 @@ export function ScanListModal({
     setNoteTitle('');
     setNoteContent('');
     setErrorMsg(null);
+    appendModeRef.current = false;
     if (cameraInputRef.current) cameraInputRef.current.value = '';
     if (galleryInputRef.current) galleryInputRef.current.value = '';
   };
@@ -124,10 +134,10 @@ export function ScanListModal({
     onClose();
   };
 
-  const handleFileSelected = async (file: File | undefined) => {
-    if (!file) return;
+  const runScanOnFile = async (file: File, nextRotation: number, shouldAppend: boolean) => {
     setErrorMsg(null);
     setFallbackReason(null);
+    setShowExpandedPhoto(false);
     setStep('scanning');
     setProgressStage('Preparing photo...');
     setProgressPct(10);
@@ -140,24 +150,64 @@ export function ScanListModal({
           setProgressStage(stage);
           setProgressPct(pct);
         },
-        { weekStartIso }
+        { weekStartIso, rotateDegrees: nextRotation }
       );
       setPreviewUrl(result.previewUrl);
       setEngineUsed(result.engine);
       setFallbackReason(result.fallbackReason || null);
-      setItems(result.items || []);
-      setMeals(result.meals || []);
-      if (result.note) {
-        setNoteTitle(result.note.title);
-        setNoteContent(result.note.content);
+
+      if (mode === 'meals') {
+        const nextMeals = result.meals || [];
+        setMeals((prev) => (shouldAppend ? [...prev, ...nextMeals] : nextMeals));
+      } else if (mode === 'notes') {
+        if (result.note) {
+          if (shouldAppend) {
+            if (!noteTitle.trim() && result.note.title) setNoteTitle(result.note.title);
+            if (result.note.content) {
+              setNoteContent((prev) =>
+                prev.trim() ? `${prev.trim()}\n\n${result.note!.content}` : result.note!.content
+              );
+            }
+          } else {
+            setNoteTitle(result.note.title);
+            setNoteContent(result.note.content);
+          }
+        }
+      } else {
+        const nextItems = result.items || [];
+        setItems((prev) => (shouldAppend ? [...prev, ...nextItems] : nextItems));
       }
+
       setStep('review');
     } catch (err: unknown) {
       setErrorMsg(
         err instanceof Error ? err.message : 'Could not read that photo. Please try a clearer image.'
       );
-      setStep('pick');
+      setStep(shouldAppend ? 'review' : 'pick');
     }
+  };
+
+  const handleFileSelected = async (file: File | undefined) => {
+    if (!file) return;
+    const shouldAppend = appendModeRef.current;
+    appendModeRef.current = false;
+    setLastFile(file);
+    setRotationDeg(0);
+    if (cameraInputRef.current) cameraInputRef.current.value = '';
+    if (galleryInputRef.current) galleryInputRef.current.value = '';
+    await runScanOnFile(file, 0, shouldAppend);
+  };
+
+  const handleRotateRescan = async () => {
+    if (!lastFile) return;
+    const nextRot = (rotationDeg + 90) % 360;
+    setRotationDeg(nextRot);
+    await runScanOnFile(lastFile, nextRot, false);
+  };
+
+  const triggerScanAnotherPage = () => {
+    appendModeRef.current = true;
+    cameraInputRef.current?.click();
   };
 
   // List item helpers
@@ -397,48 +447,83 @@ export function ScanListModal({
         {/* STEP 3: Review & Edit Extracted Content */}
         {step === 'review' && (
           <div className="space-y-3">
-            {/* Preview bar + Retake */}
-            <div className="flex items-center justify-between gap-3 p-2.5 rounded-2xl bg-[#F9FAFB] border border-black/[0.03]">
-              <div className="flex items-center gap-2.5 min-w-0">
-                {previewUrl && (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={previewUrl}
-                    alt="Scanned page preview"
-                    className="w-11 h-11 rounded-xl object-cover border border-black/[0.06] shrink-0"
-                  />
-                )}
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="text-xs font-extrabold text-[#111315]">
-                      {detectedSummary}
-                    </span>
-                    <span
-                      className={`text-[9px] font-bold px-2 py-0.5 rounded-full ${
-                        engineUsed === 'vision-ai'
-                          ? 'bg-[#E6F8F3] text-[#00BA88]'
-                          : 'bg-[#FFF7E6] text-[#B26A00]'
-                      }`}
+            {/* Preview bar + Rotate + Retake */}
+            <div className="p-2.5 rounded-2xl bg-[#F9FAFB] border border-black/[0.03] space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  {previewUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setShowExpandedPhoto((v) => !v)}
+                      className="relative w-11 h-11 rounded-xl overflow-hidden border border-black/[0.08] shrink-0 active:scale-95 transition-transform"
+                      title={showExpandedPhoto ? 'Hide photo' : 'Tap to zoom photo'}
                     >
-                      {engineUsed === 'vision-ai' ? 'Smart Vision' : 'On-device OCR'}
-                    </span>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={previewUrl}
+                        alt="Scanned page preview"
+                        className="w-full h-full object-cover"
+                      />
+                      <span className="absolute bottom-0.5 right-0.5 w-4 h-4 rounded-full bg-black/65 text-white flex items-center justify-center">
+                        <ZoomIn className="w-2.5 h-2.5" />
+                      </span>
+                    </button>
+                  )}
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-xs font-extrabold text-[#111315]">
+                        {detectedSummary}
+                      </span>
+                      <span
+                        className={`text-[9px] font-bold px-2 py-0.5 rounded-full ${
+                          engineUsed === 'vision-ai'
+                            ? 'bg-[#E6F8F3] text-[#00BA88]'
+                            : 'bg-[#FFF7E6] text-[#B26A00]'
+                        }`}
+                      >
+                        {engineUsed === 'vision-ai' ? 'Smart Vision' : 'On-device OCR'}
+                      </span>
+                    </div>
+                    <p className="text-[10px] text-[#7E8695] mt-0.5">
+                      {previewUrl ? 'Tap photo to zoom · ' : ''}
+                      {mode === 'notes' ? 'Edit before saving' : 'Tap any line to edit'}
+                    </p>
                   </div>
-                  <p className="text-[10px] text-[#7E8695] mt-0.5">
-                    {mode === 'notes'
-                      ? 'Edit the title or text before saving'
-                      : 'Tap any line to edit before adding'}
-                  </p>
+                </div>
+
+                <div className="flex items-center gap-1 shrink-0">
+                  {lastFile && (
+                    <button
+                      type="button"
+                      onClick={() => void handleRotateRescan()}
+                      className="p-1.5 rounded-full bg-white border border-black/[0.06] text-[#555A64] hover:text-[#111315] active:scale-95"
+                      title="Rotate 90 degrees and re-scan"
+                      aria-label="Rotate photo and re-scan"
+                    >
+                      <RotateCw className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={resetModal}
+                    className="px-2.5 py-1.5 rounded-full bg-white border border-black/[0.06] text-[11px] font-bold text-[#555A64] hover:text-[#111315] inline-flex items-center gap-1 shrink-0 active:scale-95"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>Retake</span>
+                  </button>
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={resetModal}
-                className="px-2.5 py-1.5 rounded-full bg-white border border-black/[0.06] text-[11px] font-bold text-[#555A64] hover:text-[#111315] inline-flex items-center gap-1 shrink-0 active:scale-95"
-              >
-                <RotateCcw className="w-3 h-3" />
-                <span>Retake</span>
-              </button>
+              {showExpandedPhoto && previewUrl && (
+                <div className="rounded-xl overflow-hidden border border-black/[0.08] bg-black/5 max-h-[38dvh] overflow-y-auto">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={previewUrl}
+                    alt="Full scanned photo"
+                    className="w-full h-auto block"
+                  />
+                </div>
+              )}
             </div>
 
             {/* Transparent diagnostic notice if Smart Vision fell back to basic On-device OCR */}
@@ -481,6 +566,15 @@ export function ScanListModal({
                     className="w-full bg-[#F4F6F8] rounded-2xl px-3.5 py-2.5 text-xs text-[#111315] placeholder-[#A3AAB8] focus:outline-none leading-relaxed resize-y"
                   />
                 </div>
+
+                <button
+                  type="button"
+                  onClick={triggerScanAnotherPage}
+                  className="w-full py-2 rounded-2xl bg-[#F4F6F8] hover:bg-[#EAECEF] text-[#555A64] text-xs font-bold inline-flex items-center justify-center gap-1.5 active:scale-98"
+                >
+                  <Camera className="w-3.5 h-3.5 text-[#00BA88] stroke-[2.3]" />
+                  <span>Scan another page</span>
+                </button>
 
                 <button
                   type="button"
@@ -573,14 +667,24 @@ export function ScanListModal({
                   </div>
                 )}
 
-                <button
-                  type="button"
-                  onClick={addBlankMeal}
-                  className="w-full py-2 rounded-2xl bg-[#F4F6F8] hover:bg-[#EAECEF] text-[#555A64] text-xs font-bold inline-flex items-center justify-center gap-1 active:scale-98"
-                >
-                  <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                  <span>Add missed meal</span>
-                </button>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={addBlankMeal}
+                    className="py-2 rounded-2xl bg-[#F4F6F8] hover:bg-[#EAECEF] text-[#555A64] text-xs font-bold inline-flex items-center justify-center gap-1 active:scale-98"
+                  >
+                    <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                    <span>Add meal</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={triggerScanAnotherPage}
+                    className="py-2 rounded-2xl bg-[#E6F8F3] hover:bg-[#d5f5eb] text-[#00BA88] text-xs font-bold inline-flex items-center justify-center gap-1 active:scale-98"
+                  >
+                    <Camera className="w-3.5 h-3.5 stroke-[2.3]" />
+                    <span>Scan next page</span>
+                  </button>
+                </div>
 
                 <button
                   type="button"
@@ -731,14 +835,24 @@ export function ScanListModal({
                   </div>
                 )}
 
-                <button
-                  type="button"
-                  onClick={addBlankRow}
-                  className="w-full py-2 rounded-2xl bg-[#F4F6F8] hover:bg-[#EAECEF] text-[#555A64] text-xs font-bold inline-flex items-center justify-center gap-1 active:scale-98"
-                >
-                  <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                  <span>Add missed item</span>
-                </button>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={addBlankRow}
+                    className="py-2 rounded-2xl bg-[#F4F6F8] hover:bg-[#EAECEF] text-[#555A64] text-xs font-bold inline-flex items-center justify-center gap-1 active:scale-98"
+                  >
+                    <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                    <span>Add item</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={triggerScanAnotherPage}
+                    className="py-2 rounded-2xl bg-[#E6F8F3] hover:bg-[#d5f5eb] text-[#00BA88] text-xs font-bold inline-flex items-center justify-center gap-1 active:scale-98"
+                  >
+                    <Camera className="w-3.5 h-3.5 stroke-[2.3]" />
+                    <span>Scan next page</span>
+                  </button>
+                </div>
 
                 {mode === 'budget' && scannedBudgetTotal > 0 && (
                   <div className="px-3.5 py-2 rounded-2xl bg-[#F9FAFB] flex items-center justify-between text-xs">
