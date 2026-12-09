@@ -59,7 +59,7 @@ export default function Home() {
   const [isChatThreadOpen, setIsChatThreadOpen] = useState(false);
   const [managingSpaceId, setManagingSpaceId] = useState<string | null>(null);
   const [isTyping, setIsTyping] = useState(false);
-  const [chatViewportHeight, setChatViewportHeight] = useState<number | null>(null);
+  const [chatViewport, setChatViewport] = useState<{ height: number; top: number } | null>(null);
   const [manualGuideOpen, setManualGuideOpen] = useState(false);
   const [dismissedGuideKey, setDismissedGuideKey] = useState<string | null>(null);
   const preGuideTabRef = useRef<MobileTab>('dates');
@@ -150,9 +150,26 @@ export default function Home() {
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
-  // Detect focused text inputs & mobile soft keyboard to hide bottom navbar and keep chat sized cleanly
+  // Detect focused text inputs & mobile soft keyboard to hide bottom navbar and pin chat cleanly on iOS/Android
   useEffect(() => {
     let blurTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const syncVisualViewport = () => {
+      const vv = window.visualViewport;
+      if (!vv) return;
+      const nextHeight = Math.round(vv.height);
+      const nextTop = Math.max(0, Math.round(vv.offsetTop));
+      setChatViewport((prev) =>
+        prev && prev.height === nextHeight && prev.top === nextTop
+          ? prev
+          : { height: nextHeight, top: nextTop }
+      );
+      if (vv.height < window.innerHeight * 0.78) {
+        setIsTyping(true);
+      } else if (!isTextEntryElement(document.activeElement)) {
+        setIsTyping(false);
+      }
+    };
 
     const handleFocusIn = (e: FocusEvent) => {
       if (isTextEntryElement(e.target)) {
@@ -161,6 +178,7 @@ export default function Home() {
           blurTimer = null;
         }
         setIsTyping(true);
+        syncVisualViewport();
       }
     };
 
@@ -168,45 +186,47 @@ export default function Home() {
       if (blurTimer) clearTimeout(blurTimer);
       blurTimer = setTimeout(() => {
         setIsTyping(isTextEntryElement(document.activeElement));
+        syncVisualViewport();
       }, 120);
     };
 
-    const handleViewportResize = () => {
-      const vv = window.visualViewport;
-      if (!vv) return;
-      setChatViewportHeight(Math.round(vv.height));
-      if (vv.height < window.innerHeight * 0.78) {
-        setIsTyping(true);
-      } else if (!isTextEntryElement(document.activeElement)) {
-        setIsTyping(false);
-      }
-    };
-
+    syncVisualViewport();
     document.addEventListener('focusin', handleFocusIn);
     document.addEventListener('focusout', handleFocusOut);
-    window.visualViewport?.addEventListener('resize', handleViewportResize);
+    window.visualViewport?.addEventListener('resize', syncVisualViewport);
+    window.visualViewport?.addEventListener('scroll', syncVisualViewport);
 
     return () => {
       if (blurTimer) clearTimeout(blurTimer);
       document.removeEventListener('focusin', handleFocusIn);
       document.removeEventListener('focusout', handleFocusOut);
-      window.visualViewport?.removeEventListener('resize', handleViewportResize);
+      window.visualViewport?.removeEventListener('resize', syncVisualViewport);
+      window.visualViewport?.removeEventListener('scroll', syncVisualViewport);
     };
   }, []);
 
   const isFullScreenChat = activeTab === 'chat' && isChatThreadOpen;
 
-  // Prevent outer document scroll when a full-screen chat thread is open so header and composer stay pinned
+  // Lock outer document scroll when a full-screen chat thread is open so iOS Safari keeps header and composer pinned
   useEffect(() => {
     if (!isFullScreenChat) return;
     const prevHtmlOverflow = document.documentElement.style.overflow;
     const prevBodyOverflow = document.body.style.overflow;
+    const prevBodyPosition = document.body.style.position;
+    const prevBodyWidth = document.body.style.width;
+    const prevBodyTop = document.body.style.top;
     document.documentElement.style.overflow = 'hidden';
     document.body.style.overflow = 'hidden';
+    document.body.style.position = 'fixed';
+    document.body.style.width = '100%';
+    document.body.style.top = '0px';
     window.scrollTo(0, 0);
     return () => {
       document.documentElement.style.overflow = prevHtmlOverflow;
       document.body.style.overflow = prevBodyOverflow;
+      document.body.style.position = prevBodyPosition;
+      document.body.style.width = prevBodyWidth;
+      document.body.style.top = prevBodyTop;
     };
   }, [isFullScreenChat]);
 
@@ -288,9 +308,13 @@ export default function Home() {
 
   return (
     <div
-      style={isFullScreenChat && chatViewportHeight ? { height: `${chatViewportHeight}px` } : undefined}
+      style={
+        isFullScreenChat && chatViewport
+          ? { height: `${chatViewport.height}px`, top: `${chatViewport.top}px` }
+          : undefined
+      }
       className={`${
-        isFullScreenChat ? 'fixed inset-0 h-[100dvh] overflow-hidden' : 'min-h-screen'
+        isFullScreenChat ? 'fixed left-0 right-0 top-0 h-[100dvh] overflow-hidden' : 'min-h-screen'
       } bg-[#F4F6F8] text-[#111315] flex flex-col font-sans selection:bg-[#00BA88]/20`}
     >
       {/* Floating Incoming Message / App Notification Popup Banner */}
