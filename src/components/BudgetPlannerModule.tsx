@@ -454,8 +454,15 @@ export function BudgetPlannerModule({
             <div>
               <div className="flex items-baseline gap-2 flex-wrap">
                 <span className="text-3xl font-black tracking-tight tabular-nums">
-                  {formatMoney(projectedTotal)}
+                  {formatMoney(
+                    projectedTotal === 0 && budgetLimit > 0 ? budgetLimit : projectedTotal
+                  )}
                 </span>
+                {projectedTotal === 0 && budgetLimit > 0 && (
+                  <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-white/10 text-white/80">
+                    Budget Limit
+                  </span>
+                )}
                 {draftLineCost > 0 && (
                   <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#00BA88]/20 text-[#00BA88] tabular-nums">
                     +{formatMoney(draftLineCost)} typing
@@ -501,7 +508,11 @@ export function BudgetPlannerModule({
                   Left to Spend
                 </div>
                 <div className="text-xs font-extrabold text-white tabular-nums mt-0.5">
-                  {formatMoney(totalRemainingToSpend)}
+                  {formatMoney(
+                    activeItems.length === 0 && budgetLimit > 0
+                      ? budgetLimit
+                      : totalRemainingToSpend
+                  )}
                 </div>
               </div>
             </div>

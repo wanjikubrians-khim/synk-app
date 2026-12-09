@@ -39,6 +39,11 @@ export function isIosDevice(): boolean {
   return isClassicIos || isIpadOs;
 }
 
+export function isAndroidDevice(): boolean {
+  if (typeof window === 'undefined') return false;
+  return /Android/i.test(window.navigator.userAgent || '');
+}
+
 export function setDeferredInstallPrompt(evt: BeforeInstallPromptEvent | null): void {
   deferredPrompt = evt;
   notify();

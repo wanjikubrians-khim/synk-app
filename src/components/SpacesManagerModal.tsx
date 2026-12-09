@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useSynk } from '@/lib/store';
 import { Space } from '@/types';
 import {
@@ -55,6 +55,7 @@ export function SpacesManagerModal({
     removeSpaceMember,
     joinSpaceByCode,
     inviteUserByUsername,
+    refreshSpaces,
   } = useSynk();
 
   const [mode, setMode] = useState<SpacesModalMode>(initialMode);
@@ -74,6 +75,12 @@ export function SpacesManagerModal({
       setOpenedDirectlyToManage(initialMode === 'manage');
     }
   }
+
+  useEffect(() => {
+    if (isOpen) {
+      void refreshSpaces();
+    }
+  }, [isOpen, refreshSpaces]);
 
   // Create Space (2-step) state
   const [newSpaceType, setNewSpaceType] = useState<'couple' | 'circle'>('couple');

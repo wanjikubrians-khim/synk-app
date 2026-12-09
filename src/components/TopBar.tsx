@@ -15,7 +15,8 @@ import {
 } from 'lucide-react';
 import type { MobileTab } from './BottomTabBar';
 import { SpacesManagerModal } from './SpacesManagerModal';
-import { InstallAppCard } from './PwaRegistrar';
+import { InstallAppCard, InstallAppHeaderButton } from './PwaRegistrar';
+import { AppUpdateHeaderButton, AppVersionCard } from './AppUpdatePrompt';
 
 interface TopBarProps {
   activeTab?: MobileTab;
@@ -181,8 +182,10 @@ export function TopBar({
             </button>
           </div>
 
-          {/* Right: Notifications & Profile Avatar */}
+          {/* Right: App Update / Web Install / Notifications / Profile Avatar */}
           <div className="flex items-center gap-2">
+            <AppUpdateHeaderButton />
+            <InstallAppHeaderButton />
             {onOpenNotifications && (
               <button
                 type="button"
@@ -276,6 +279,10 @@ export function TopBar({
                 </div>
               </div>
             </div>
+
+            {/* App Install (Web) or Android Update Status (Installed APK) */}
+            <AppVersionCard />
+            <InstallAppCard />
 
             {/* Share Schedule Link */}
             <div className="p-3.5 rounded-2xl bg-[#F9FAFB] border border-[#EAECEF] flex items-center justify-between gap-2">
@@ -402,8 +409,6 @@ export function TopBar({
                 </button>
               </div>
             )}
-
-            <InstallAppCard />
 
             {/* Account / Sign Out Section */}
             <div className="pt-2 border-t border-[#F4F6F8]">
