@@ -2,12 +2,16 @@
 
 import React, { useMemo, useRef, useState } from 'react';
 import { useSynk } from '@/lib/store';
+import type { QuickShoppingItem } from '@/types';
 import {
+  ArrowRightLeft,
+  Calculator,
   Calendar,
   Camera,
   Check,
   ImageDown,
   ListPlus,
+  MapPin,
   Plus,
   Tag,
   Trash2,
@@ -17,8 +21,18 @@ import { createWhatsAppShareUrl } from '@/lib/whatsapp';
 import { WhatsAppIcon } from './icons/WhatsAppIcon';
 import { ScanListModal } from './ScanListModal';
 import type { ScannedListItem } from '@/lib/list-scanner';
+import {
+  SUGGESTED_STOPS,
+  buildBudgetItemsFromQuickList,
+  groupQuickItemsByStop,
+  normalizeStopName,
+} from '@/lib/quick-list';
 
 const DEFAULT_LISTS = ['Supermarket', 'Town Run', 'Gifts'];
+
+interface QuickShoppingListProps {
+  onOpenBudget?: (budgetId: string, spaceId?: string) => void;
+}
 
 function getLocalIso(offsetDays = 0): string {
   const d = new Date();
@@ -59,9 +73,11 @@ function parseLinesIntoTitles(raw: string): string[] {
     .filter(Boolean);
 }
 
-export function QuickShoppingList() {
+export function QuickShoppingList({ onOpenBudget }: QuickShoppingListProps = {}) {
   const {
     quickShoppingItems,
+    budgetPlans,
+    budgetItems,
     activeSpaceId,
     spaces,
     addQuickShoppingItem,
@@ -70,6 +86,8 @@ export function QuickShoppingList() {
     updateQuickShoppingItem,
     deleteQuickShoppingItem,
     clearCheckedQuickItems,
+    addBudgetPlan,
+    addBudgetItem,
   } = useSynk();
 
   const todayIso = getLocalIso(0);
@@ -78,6 +96,8 @@ export function QuickShoppingList() {
   const [selectedList, setSelectedList] = useState<string>('All');
   const [selectedDate, setSelectedDate] = useState<string>('all');
   const [newItemDate, setNewItemDate] = useState<string>(todayIso);
+  const [draftListName, setDraftListName] = useState<string>('Supermarket');
+  const [draftStop, setDraftStop] = useState<string>('');
   const [customLists, setCustomLists] = useState<string[]>([]);
   const [showNewListInput, setShowNewListInput] = useState(false);
   const [newListName, setNewListName] = useState('');
@@ -93,11 +113,27 @@ export function QuickShoppingList() {
   const [exportingImage, setExportingImage] = useState(false);
   const [showScanner, setShowScanner] = useState(false);
 
+  // Move / Stop modal state for any existing item
+  const [organizingItem, setOrganizingItem] = useState<QuickShoppingItem | null>(null);
+  const [orgListName, setOrgListName] = useState('');
+  const [orgCustomListName, setOrgCustomListName] = useState('');
+  const [orgStop, setOrgStop] = useState('');
+  const [orgDate, setOrgDate] = useState(todayIso);
+
+  // Convert to Budget modal state
+  const [showBudgetModal, setShowBudgetModal] = useState(false);
+  const [budgetMode, setBudgetMode] = useState<'new' | 'existing'>('new');
+  const [budgetTitle, setBudgetTitle] = useState('');
+  const [budgetLimitInput, setBudgetLimitInput] = useState('');
+  const [targetExistingBudgetId, setTargetExistingBudgetId] = useState('');
+  const [includeCheckedInBudget, setIncludeCheckedInBudget] = useState(false);
+  const [budgetModalError, setBudgetModalError] = useState<string | null>(null);
+
   const newLineInputRef = useRef<HTMLInputElement | null>(null);
 
   const showToast = (msg: string) => {
     setStatusToast(msg);
-    setTimeout(() => setStatusToast(null), 2400);
+    setTimeout(() => setStatusToast(null), 2600);
   };
 
   const getItemDate = (item: { list_date?: string; created_at?: string }) =>
@@ -109,6 +145,14 @@ export function QuickShoppingList() {
         (item) => activeSpaceId === 'all' || item.space_id === activeSpaceId
       ),
     [quickShoppingItems, activeSpaceId]
+  );
+
+  const spaceBudgets = useMemo(
+    () =>
+      budgetPlans.filter(
+        (b) => activeSpaceId === 'all' || b.space_id === activeSpaceId
+      ),
+    [budgetPlans, activeSpaceId]
   );
 
   // Lists with active items appear first so teammates immediately see shared lists
@@ -128,6 +172,23 @@ export function QuickShoppingList() {
       return 0;
     });
   }, [customLists, spaceItems]);
+
+  // Known shop/stop suggestions combining user stops + helpful presets
+  const knownStops = useMemo(() => {
+    const map = new Map<string, string>();
+    spaceItems.forEach((item) => {
+      const s = normalizeStopName(item.note);
+      if (s && !map.has(s.toLowerCase())) {
+        map.set(s.toLowerCase(), s);
+      }
+    });
+    SUGGESTED_STOPS.forEach((s) => {
+      if (!map.has(s.toLowerCase())) {
+        map.set(s.toLowerCase(), s);
+      }
+    });
+    return Array.from(map.values());
+  }, [spaceItems]);
 
   // Only show dates that actually have saved items (plus currently picked date if user chose one)
   const savedDates = useMemo(() => {
@@ -159,11 +220,27 @@ export function QuickShoppingList() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [spaceItems, selectedList, selectedDate]);
 
-  const pendingItems = filteredItems.filter((i) => !i.is_checked);
-  const checkedItems = filteredItems.filter((i) => i.is_checked);
+  const pendingItems = useMemo(
+    () => filteredItems.filter((i) => !i.is_checked),
+    [filteredItems]
+  );
+  const checkedItems = useMemo(
+    () => filteredItems.filter((i) => i.is_checked),
+    [filteredItems]
+  );
+  const groupedPending = useMemo(
+    () => groupQuickItemsByStop(pendingItems),
+    [pendingItems]
+  );
+  const hasStopGroups = groupedPending.some((g) => g.stop !== '');
   const totalAllPending = spaceItems.filter((i) => !i.is_checked).length;
 
-  const targetListForNewItem = selectedList === 'All' ? 'Supermarket' : selectedList;
+  const targetListForNewItem =
+    selectedList === 'All'
+      ? availableLists.includes(draftListName)
+        ? draftListName
+        : availableLists[0] || 'Supermarket'
+      : selectedList;
   const effectiveNewItemDate = selectedDate !== 'all' ? selectedDate : newItemDate;
   const activeDateChipLabel =
     selectedDate === 'all' ? 'All Dates' : formatShortDate(selectedDate);
@@ -175,6 +252,20 @@ export function QuickShoppingList() {
       ? activeSpaceId
       : spaces.find((s) => s.space_type === 'personal')?.id || spaces[0]?.id || '';
 
+  const getCurrencyPref = () => {
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem('synk_currency_pref') || 'KSh';
+    }
+    return 'KSh';
+  };
+
+  const handleSelectListTab = (listName: string) => {
+    setSelectedList(listName);
+    if (listName !== 'All') {
+      setDraftListName(listName);
+    }
+  };
+
   const handleCreateCustomList = (e: React.FormEvent) => {
     e.preventDefault();
     const clean = newListName.trim();
@@ -184,6 +275,7 @@ export function QuickShoppingList() {
     }
     const chosenDate = newListDate || todayIso;
     setSelectedList(clean);
+    setDraftListName(clean);
     setSelectedDate(chosenDate);
     setNewItemDate(chosenDate);
     setNewListName('');
@@ -197,6 +289,7 @@ export function QuickShoppingList() {
     if (lines.length === 0) return;
 
     const effectiveSpaceId = getEffectiveSpaceId();
+    const cleanStop = normalizeStopName(draftStop) || null;
     const res =
       lines.length > 1
         ? addQuickShoppingItems(
@@ -206,7 +299,7 @@ export function QuickShoppingList() {
               list_date: effectiveNewItemDate,
               title: t,
               quantity: null,
-              note: null,
+              note: cleanStop,
               is_checked: false,
             }))
           )
@@ -216,7 +309,7 @@ export function QuickShoppingList() {
             list_date: effectiveNewItemDate,
             title: lines[0],
             quantity: null,
-            note: null,
+            note: cleanStop,
             is_checked: false,
           });
 
@@ -243,6 +336,7 @@ export function QuickShoppingList() {
       const lines = parseLinesIntoTitles(pasted);
       if (lines.length === 0) return;
       const effectiveSpaceId = getEffectiveSpaceId();
+      const cleanStop = normalizeStopName(draftStop) || null;
       const res = addQuickShoppingItems(
         lines.map((t) => ({
           space_id: effectiveSpaceId,
@@ -250,7 +344,7 @@ export function QuickShoppingList() {
           list_date: effectiveNewItemDate,
           title: t,
           quantity: null,
-          note: null,
+          note: cleanStop,
           is_checked: false,
         }))
       );
@@ -267,6 +361,7 @@ export function QuickShoppingList() {
     const lines = parseLinesIntoTitles(bulkDraftText);
     if (lines.length === 0) return;
     const effectiveSpaceId = getEffectiveSpaceId();
+    const cleanStop = normalizeStopName(draftStop) || null;
     const res = addQuickShoppingItems(
       lines.map((t) => ({
         space_id: effectiveSpaceId,
@@ -274,7 +369,7 @@ export function QuickShoppingList() {
         list_date: effectiveNewItemDate,
         title: t,
         quantity: null,
-        note: null,
+        note: cleanStop,
         is_checked: false,
       }))
     );
@@ -305,20 +400,164 @@ export function QuickShoppingList() {
     }
   };
 
-  // Share as WhatsApp Text
+  const openOrganizeModal = (item: QuickShoppingItem) => {
+    setOrganizingItem(item);
+    setOrgListName(item.list_name || 'Supermarket');
+    setOrgCustomListName('');
+    setOrgStop(normalizeStopName(item.note));
+    setOrgDate(getItemDate(item));
+  };
+
+  const handleSaveOrganizeItem = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!organizingItem) return;
+    const finalList = orgCustomListName.trim() || orgListName.trim() || organizingItem.list_name;
+    const finalStop = normalizeStopName(orgStop) || null;
+    const finalDate = orgDate || getItemDate(organizingItem);
+
+    if (finalList && !availableLists.includes(finalList)) {
+      setCustomLists((prev) => [...prev, finalList]);
+    }
+
+    updateQuickShoppingItem(organizingItem.id, {
+      list_name: finalList,
+      note: finalStop,
+      list_date: finalDate,
+    });
+
+    const summary = finalStop ? `${finalList} (${finalStop})` : finalList;
+    showToast(`Updated "${organizingItem.title}" to ${summary}`);
+    setOrganizingItem(null);
+  };
+
+  const openBudgetModal = () => {
+    const defaultName =
+      selectedList === 'All' ? 'Shopping Budget' : `${selectedList} Budget`;
+    setBudgetTitle(defaultName.slice(0, 80));
+    setBudgetLimitInput('');
+    setBudgetMode('new');
+    setTargetExistingBudgetId(spaceBudgets[0]?.id || '');
+    setIncludeCheckedInBudget(pendingItems.length === 0 && checkedItems.length > 0);
+    setBudgetModalError(null);
+    setShowBudgetModal(true);
+  };
+
+  const budgetPreview = useMemo(() => {
+    const existingForTarget =
+      budgetMode === 'existing' && targetExistingBudgetId
+        ? budgetItems.filter((bi) => bi.budget_id === targetExistingBudgetId)
+        : [];
+    return buildBudgetItemsFromQuickList({
+      quickItems: filteredItems,
+      existingBudgetItems: existingForTarget,
+      includeChecked: includeCheckedInBudget,
+    });
+  }, [
+    budgetMode,
+    targetExistingBudgetId,
+    budgetItems,
+    filteredItems,
+    includeCheckedInBudget,
+  ]);
+
+  const handleConfirmSendToBudget = (e: React.FormEvent) => {
+    e.preventDefault();
+    setBudgetModalError(null);
+
+    if (budgetPreview.itemsToAdd.length === 0) {
+      setBudgetModalError(
+        budgetPreview.skippedDuplicateCount > 0
+          ? 'All selected items are already in that budget.'
+          : 'No items selected to send to a budget.'
+      );
+      return;
+    }
+
+    const effectiveSpaceId = getEffectiveSpaceId();
+    let targetBudgetId = '';
+    let targetSpaceId = effectiveSpaceId;
+
+    if (budgetMode === 'new') {
+      const cleanTitle = budgetTitle.trim();
+      if (!cleanTitle) {
+        setBudgetModalError('Give your new budget a name.');
+        return;
+      }
+      const res = addBudgetPlan({
+        space_id: effectiveSpaceId,
+        title: cleanTitle,
+        budget_limit: Math.max(0, parseFloat(budgetLimitInput) || 0),
+        start_date: selectedDate !== 'all' ? selectedDate : null,
+        end_date: null,
+        commitment_id: null,
+      });
+      if (!res.success || !res.budget) {
+        setBudgetModalError(res.message || 'Could not create budget.');
+        return;
+      }
+      targetBudgetId = res.budget.id;
+      targetSpaceId = res.budget.space_id;
+    } else {
+      const existing = spaceBudgets.find((b) => b.id === targetExistingBudgetId);
+      if (!existing) {
+        setBudgetModalError('Select an existing budget first.');
+        return;
+      }
+      targetBudgetId = existing.id;
+      targetSpaceId = existing.space_id;
+    }
+
+    budgetPreview.itemsToAdd.forEach((line) => {
+      addBudgetItem({
+        budget_id: targetBudgetId,
+        space_id: targetSpaceId,
+        title: line.title,
+        unit_cost: line.unit_cost,
+        quantity: line.quantity,
+        is_paid: line.is_paid,
+      });
+    });
+
+    setShowBudgetModal(false);
+    if (onOpenBudget) {
+      onOpenBudget(targetBudgetId, targetSpaceId);
+    } else {
+      showToast(
+        `Sent ${budgetPreview.itemsToAdd.length} ${
+          budgetPreview.itemsToAdd.length === 1 ? 'item' : 'items'
+        } to Budget Planner`
+      );
+    }
+  };
+
+  // Share as WhatsApp Text (grouped by stop when stops are present)
   const handleShareWhatsAppText = () => {
     if (filteredItems.length === 0) return;
     const listTitle = selectedList === 'All' ? 'QUICK SHOPPING LIST' : `${selectedList.toUpperCase()} LIST`;
     const heading =
       selectedDate === 'all' ? `*${listTitle}*` : `*${listTitle} (${activeDateFullLabel})*`;
     const lines = [heading, ''];
+
     if (pendingItems.length > 0) {
-      pendingItems.forEach((item) => {
-        const qty = item.quantity ? ` (${item.quantity})` : '';
-        const listTag = selectedList === 'All' ? ` [${item.list_name}]` : '';
-        const dateTag = selectedDate === 'all' ? ` (${formatShortDate(getItemDate(item))})` : '';
-        lines.push(`- [ ] ${item.title}${qty}${listTag}${dateTag}`);
-      });
+      if (hasStopGroups) {
+        groupedPending.forEach((group, idx) => {
+          if (idx > 0) lines.push('');
+          if (group.stop) lines.push(`*${group.stop}*`);
+          group.items.forEach((item) => {
+            const qty = item.quantity ? ` (${item.quantity})` : '';
+            const listTag = selectedList === 'All' ? ` [${item.list_name}]` : '';
+            const dateTag = selectedDate === 'all' ? ` (${formatShortDate(getItemDate(item))})` : '';
+            lines.push(`- [ ] ${item.title}${qty}${listTag}${dateTag}`);
+          });
+        });
+      } else {
+        pendingItems.forEach((item) => {
+          const qty = item.quantity ? ` (${item.quantity})` : '';
+          const listTag = selectedList === 'All' ? ` [${item.list_name}]` : '';
+          const dateTag = selectedDate === 'all' ? ` (${formatShortDate(getItemDate(item))})` : '';
+          lines.push(`- [ ] ${item.title}${qty}${listTag}${dateTag}`);
+        });
+      }
     }
     if (checkedItems.length > 0) {
       lines.push('');
@@ -332,19 +571,47 @@ export function QuickShoppingList() {
     window.open(createWhatsAppShareUrl(lines.join('\n')), '_blank');
   };
 
-  // Generate crisp 2x PNG Checklist Card Image
+  // Generate crisp 2x PNG Checklist Card Image (includes stop headers when present)
   const generateQuickListImage = async (): Promise<Blob | null> => {
     return new Promise((resolve) => {
       const scale = 2;
       const width = 440 * scale;
       const paddingX = 32 * scale;
       const rowHeight = 36 * scale;
+      const groupHeaderHeight = 30 * scale;
       const headerHeight = 128 * scale;
       const footerHeight = 64 * scale;
 
-      const allDisplayItems = [...pendingItems, ...checkedItems];
-      const listHeight = Math.max(1, allDisplayItems.length) * rowHeight;
-      const height = headerHeight + listHeight + footerHeight;
+      type RenderRow =
+        | { kind: 'header'; label: string }
+        | { kind: 'item'; item: QuickShoppingItem };
+
+      const renderRows: RenderRow[] = [];
+      if (hasStopGroups) {
+        groupedPending.forEach((group) => {
+          if (group.stop) {
+            renderRows.push({ kind: 'header', label: group.stop });
+          }
+          group.items.forEach((item) => renderRows.push({ kind: 'item', item }));
+        });
+        if (checkedItems.length > 0) {
+          renderRows.push({ kind: 'header', label: 'Done' });
+          checkedItems.forEach((item) => renderRows.push({ kind: 'item', item }));
+        }
+      } else {
+        [...pendingItems, ...checkedItems].forEach((item) =>
+          renderRows.push({ kind: 'item', item })
+        );
+      }
+
+      const contentHeight = Math.max(
+        rowHeight,
+        renderRows.reduce(
+          (sum, row) => sum + (row.kind === 'header' ? groupHeaderHeight : rowHeight),
+          0
+        )
+      );
+      const height = headerHeight + contentHeight + footerHeight;
 
       const canvas = document.createElement('canvas');
       canvas.width = width;
@@ -384,9 +651,18 @@ export function QuickShoppingList() {
       ctx.lineTo(width - paddingX, 104 * scale);
       ctx.stroke();
 
-      // Checklist rows
+      // Rows
       let y = 136 * scale;
-      allDisplayItems.forEach((item) => {
+      renderRows.forEach((row) => {
+        if (row.kind === 'header') {
+          ctx.fillStyle = '#00BA88';
+          ctx.font = `800 ${11 * scale}px -apple-system, BlinkMacSystemFont, "Inter", sans-serif`;
+          ctx.fillText(row.label.toUpperCase(), paddingX, y - 4 * scale);
+          y += groupHeaderHeight;
+          return;
+        }
+
+        const { item } = row;
         const boxSize = 16 * scale;
         const boxY = y - 13 * scale;
 
@@ -448,7 +724,7 @@ export function QuickShoppingList() {
       ctx.fillText('Synk Quick List', paddingX, height - 18 * scale);
 
       ctx.textAlign = 'right';
-      ctx.fillText(`${allDisplayItems.length} items`, width - paddingX, height - 18 * scale);
+      ctx.fillText(`${pendingItems.length + checkedItems.length} items`, width - paddingX, height - 18 * scale);
 
       canvas.toBlob((blob) => resolve(blob), 'image/png');
     });
@@ -490,13 +766,73 @@ export function QuickShoppingList() {
     }
   };
 
+  const renderPendingRow = (item: QuickShoppingItem) => {
+    const currentVal = editingValues[item.id] ?? item.title;
+    const itemDateIso = getItemDate(item);
+    return (
+      <div key={item.id} className="px-4 py-2.5 flex items-center gap-2.5 group">
+        <button
+          type="button"
+          onClick={() => toggleQuickShoppingItem(item.id)}
+          className="w-5 h-5 rounded-md border-2 border-[#C5CCD6] hover:border-[#00BA88] flex items-center justify-center shrink-0 transition-colors active:scale-90"
+          aria-label={`Check off ${item.title}`}
+        />
+
+        <input
+          type="text"
+          value={currentVal}
+          onChange={(e) =>
+            setEditingValues((prev) => ({ ...prev, [item.id]: e.target.value }))
+          }
+          onBlur={() => handleInlineEditBlur(item.id, item.title)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              e.currentTarget.blur();
+              newLineInputRef.current?.focus();
+            }
+          }}
+          maxLength={160}
+          className="flex-1 min-w-0 bg-transparent text-xs font-semibold text-[#111315] focus:outline-none py-0.5"
+        />
+
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => openOrganizeModal(item)}
+            className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#F4F6F8] text-[#555A64] hover:bg-[#E6F8F3] hover:text-[#00BA88] whitespace-nowrap inline-flex items-center gap-1 transition-colors active:scale-95"
+            title="Move to another list or set shop/stop"
+          >
+            <ArrowRightLeft className="w-2.5 h-2.5 shrink-0" />
+            <span>{selectedList === 'All' ? item.list_name : 'Move / Stop'}</span>
+          </button>
+
+          {selectedDate === 'all' && itemDateIso && (
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#E6F8F3] text-[#00BA88] whitespace-nowrap">
+              {formatShortDate(itemDateIso)}
+            </span>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => deleteQuickShoppingItem(item.id)}
+          className="p-1 text-[#C5CCD6] hover:text-[#FF3B69] shrink-0 active:scale-90 transition-transform"
+          aria-label="Delete item"
+        >
+          <X className="w-3.5 h-3.5" />
+        </button>
+      </div>
+    );
+  };
+
   return (
     <div className="space-y-3">
       {/* Run / Errand List Filter Pills (All first so every shared list is immediately visible) */}
       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
         <button
           type="button"
-          onClick={() => setSelectedList('All')}
+          onClick={() => handleSelectListTab('All')}
           className={`px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap shrink-0 flex items-center gap-1.5 transition-all ${
             selectedList === 'All'
               ? 'bg-[#181A1D] text-white shadow-sm'
@@ -528,7 +864,7 @@ export function QuickShoppingList() {
             <button
               key={listName}
               type="button"
-              onClick={() => setSelectedList(listName)}
+              onClick={() => handleSelectListTab(listName)}
               className={`px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap shrink-0 flex items-center gap-1.5 transition-all ${
                 selectedList === listName
                   ? 'bg-[#181A1D] text-white shadow-sm'
@@ -564,7 +900,7 @@ export function QuickShoppingList() {
         </button>
       </div>
 
-      {/* Date Filter Strip: All Dates + saved list dates + direct Pick Date */}
+      {/* Date Filter Strip: All Dates + saved list dates + direct Select Date */}
       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
         <button
           type="button"
@@ -644,7 +980,7 @@ export function QuickShoppingList() {
               type="text"
               value={newListName}
               onChange={(e) => setNewListName(e.target.value)}
-              placeholder="e.g. Picnic Supplies or Supermarket"
+              placeholder="e.g. Town Trip, Picnic Supplies, or Kamukunji"
               maxLength={60}
               className="flex-1 min-w-0 bg-transparent text-xs text-[#111315] placeholder-[#A3AAB8] focus:outline-none"
               autoFocus
@@ -736,6 +1072,16 @@ export function QuickShoppingList() {
               <>
                 <button
                   type="button"
+                  onClick={openBudgetModal}
+                  className="px-2.5 py-1.5 rounded-full bg-[#181A1D] text-white text-[11px] font-bold flex items-center gap-1 whitespace-nowrap hover:bg-[#2a2e33] active:scale-95 transition-all"
+                  title="Send these items to Budget Planner to add prices"
+                >
+                  <Calculator className="w-3.5 h-3.5 text-[#00BA88]" />
+                  <span>Budget</span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={handleShareWhatsAppText}
                   className="px-2.5 py-1.5 rounded-full bg-[#E6F8F3] text-[#111315] text-[11px] font-bold flex items-center gap-1 whitespace-nowrap hover:bg-[#d6f6e1] active:scale-95 transition-all"
                   title="Send list as WhatsApp text"
@@ -766,7 +1112,9 @@ export function QuickShoppingList() {
               rows={4}
               value={bulkDraftText}
               onChange={(e) => setBulkDraftText(e.target.value)}
-              placeholder={`Write or paste one item per line for ${targetListForNewItem} (${formatShortDate(effectiveNewItemDate)}):\nMilk\nBread\nGift wrap\nBirthday card`}
+              placeholder={`Write or paste one item per line for ${targetListForNewItem}${
+                draftStop.trim() ? ` at ${draftStop.trim()}` : ''
+              } (${formatShortDate(effectiveNewItemDate)}):\nMilk\nBread\nMaasai shuka`}
               className="w-full bg-white border border-black/[0.05] rounded-2xl px-3.5 py-2.5 text-xs text-[#111315] placeholder-[#A3AAB8] focus:outline-none leading-relaxed"
               autoFocus
             />
@@ -797,65 +1145,94 @@ export function QuickShoppingList() {
           </form>
         )}
 
-        {/* Interactive Checklist Lines */}
+        {/* Interactive Checklist Lines (automatically grouped by shop/stop when stops are used) */}
         <div className="divide-y divide-[#F4F6F8]">
-          {pendingItems.map((item) => {
-            const currentVal = editingValues[item.id] ?? item.title;
-            const itemDateIso = getItemDate(item);
-            return (
-              <div key={item.id} className="px-4 py-2.5 flex items-center gap-2.5 group">
-                <button
-                  type="button"
-                  onClick={() => toggleQuickShoppingItem(item.id)}
-                  className="w-5 h-5 rounded-md border-2 border-[#C5CCD6] hover:border-[#00BA88] flex items-center justify-center shrink-0 transition-colors active:scale-90"
-                  aria-label={`Check off ${item.title}`}
-                />
-
-                <input
-                  type="text"
-                  value={currentVal}
-                  onChange={(e) =>
-                    setEditingValues((prev) => ({ ...prev, [item.id]: e.target.value }))
-                  }
-                  onBlur={() => handleInlineEditBlur(item.id, item.title)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      e.currentTarget.blur();
-                      newLineInputRef.current?.focus();
-                    }
-                  }}
-                  maxLength={160}
-                  className="flex-1 min-w-0 bg-transparent text-xs font-semibold text-[#111315] focus:outline-none py-0.5"
-                />
-
-                <div className="flex items-center gap-1 shrink-0">
-                  {selectedList === 'All' && (
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#F4F6F8] text-[#7E8695] whitespace-nowrap">
-                      {item.list_name}
-                    </span>
-                  )}
-                  {selectedDate === 'all' && itemDateIso && (
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#E6F8F3] text-[#00BA88] whitespace-nowrap">
-                      {formatShortDate(itemDateIso)}
-                    </span>
-                  )}
+          {hasStopGroups
+            ? groupedPending.map((group) => (
+                <div key={group.stop || 'other'} className="divide-y divide-[#F4F6F8]">
+                  <div className="px-4 py-2 bg-[#F9FAFB] flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <MapPin className="w-3.5 h-3.5 text-[#00BA88] shrink-0" />
+                      <span className="text-[11px] font-extrabold text-[#111315] truncate">
+                        {group.stop}
+                      </span>
+                      <span className="text-[10px] font-bold text-[#7E8695]">
+                        ({group.items.length})
+                      </span>
+                    </div>
+                    {group.stop !== 'Other Items' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDraftStop(group.stop);
+                          newLineInputRef.current?.focus();
+                        }}
+                        className="text-[10px] font-bold text-[#00BA88] hover:underline whitespace-nowrap shrink-0"
+                      >
+                        + Add here
+                      </button>
+                    )}
+                  </div>
+                  {group.items.map((item) => renderPendingRow(item))}
                 </div>
+              ))
+            : pendingItems.map((item) => renderPendingRow(item))}
 
+          {/* Target List + Optional Shop/Stop Selector Bar above Input */}
+          <div className="px-4 pt-2.5 pb-1.5 bg-[#FAFAFB]/80 flex items-center gap-2 flex-wrap">
+            <div className="inline-flex items-center gap-1.5 bg-white border border-black/[0.06] rounded-full px-2.5 py-1">
+              <Tag className="w-3 h-3 text-[#00BA88] shrink-0" />
+              <select
+                value={targetListForNewItem}
+                onChange={(e) => {
+                  const chosen = e.target.value;
+                  setDraftListName(chosen);
+                  if (selectedList !== 'All') {
+                    setSelectedList(chosen);
+                  }
+                }}
+                aria-label="Choose list for new items"
+                className="bg-transparent text-[11px] font-bold text-[#111315] focus:outline-none cursor-pointer pr-1"
+              >
+                {availableLists.map((listName) => (
+                  <option key={listName} value={listName}>
+                    {listName}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex-1 min-w-[140px] inline-flex items-center gap-1.5 bg-white border border-black/[0.06] rounded-full px-2.5 py-1">
+              <MapPin className="w-3 h-3 text-[#7E8695] shrink-0" />
+              <input
+                type="text"
+                list="quick-list-stop-suggestions"
+                value={draftStop}
+                onChange={(e) => setDraftStop(e.target.value)}
+                placeholder="Shop / stop (optional, e.g. Kamukunji)"
+                maxLength={40}
+                className="flex-1 min-w-0 bg-transparent text-[11px] font-semibold text-[#111315] placeholder-[#A3AAB8] focus:outline-none"
+              />
+              {draftStop && (
                 <button
                   type="button"
-                  onClick={() => deleteQuickShoppingItem(item.id)}
-                  className="p-1 text-[#C5CCD6] hover:text-[#FF3B69] shrink-0 active:scale-90 transition-transform"
-                  aria-label="Delete item"
+                  onClick={() => setDraftStop('')}
+                  className="text-[#A3AAB8] hover:text-[#111315]"
+                  aria-label="Clear shop stop"
                 >
-                  <X className="w-3.5 h-3.5" />
+                  <X className="w-3 h-3" />
                 </button>
-              </div>
-            );
-          })}
+              )}
+              <datalist id="quick-list-stop-suggestions">
+                {knownStops.map((stop) => (
+                  <option key={stop} value={stop} />
+                ))}
+              </datalist>
+            </div>
+          </div>
 
           {/* Always-Ready Next Checkbox Line */}
-          <div className="px-4 py-3 flex items-center gap-3 bg-[#FAFAFB]/70">
+          <div className="px-4 py-3 flex items-center gap-3 bg-[#FAFAFB]/70 border-t-0">
             <span className="w-5 h-5 rounded-md border-2 border-dashed border-[#C5CCD6] flex items-center justify-center shrink-0 text-[#A3AAB8]">
               <Plus className="w-3 h-3 stroke-[2.6]" />
             </span>
@@ -868,9 +1245,9 @@ export function QuickShoppingList() {
               onKeyDown={handleDraftKeyDown}
               onPaste={handleDraftPaste}
               placeholder={
-                pendingItems.length === 0
-                  ? `Add item to ${targetListForNewItem} (${formatShortDate(effectiveNewItemDate)})...`
-                  : 'Add next item (press Enter)...'
+                draftStop.trim()
+                  ? `Add item at ${draftStop.trim()} (${targetListForNewItem})...`
+                  : `Add item to ${targetListForNewItem} (${formatShortDate(effectiveNewItemDate)})...`
               }
               maxLength={160}
               disabled={spaces.length === 0}
@@ -929,9 +1306,16 @@ export function QuickShoppingList() {
                   <span className="w-5 h-5 rounded-md bg-[#00BA88] text-white flex items-center justify-center shrink-0">
                     <Check className="w-3 h-3 stroke-[3]" />
                   </span>
-                  <p className="text-xs font-semibold text-[#A3AAB8] line-through truncate">
-                    {item.title}
-                  </p>
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-[#A3AAB8] line-through truncate">
+                      {item.title}
+                    </p>
+                    {normalizeStopName(item.note) && (
+                      <p className="text-[10px] text-[#A3AAB8] truncate">
+                        {normalizeStopName(item.note)}
+                      </p>
+                    )}
+                  </div>
                 </div>
 
                 <button
@@ -951,13 +1335,296 @@ export function QuickShoppingList() {
         </div>
       )}
 
+      {/* ====================================================== */}
+      {/* MOVE ITEM / SET SHOP STOP MODAL                        */}
+      {/* ====================================================== */}
+      {organizingItem && (
+        <div className="fixed inset-0 z-[80] bg-black/50 backdrop-blur-sm flex flex-col justify-end sm:justify-center p-3 sm:p-4">
+          <div className="absolute inset-0" onClick={() => setOrganizingItem(null)} />
+          <form
+            onSubmit={handleSaveOrganizeItem}
+            className="relative bg-white rounded-[28px] p-5 max-w-md w-full mx-auto shadow-2xl border border-black/[0.03] space-y-4 max-h-[85dvh] overflow-y-auto overscroll-contain"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h3 className="text-sm font-extrabold text-[#111315] truncate">
+                  Organize &ldquo;{organizingItem.title}&rdquo;
+                </h3>
+                <p className="text-[11px] text-[#7E8695]">
+                  Move to another run or tag the exact shop/stop
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOrganizingItem(null)}
+                className="p-1.5 rounded-full text-[#A3AAB8] hover:text-[#111315] hover:bg-[#F4F6F8]"
+                aria-label="Close organize dialog"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Move to List / Run */}
+            <div className="space-y-2">
+              <label className="block text-[11px] font-bold text-[#7E8695] uppercase tracking-wider">
+                List / Run
+              </label>
+              <div className="flex flex-wrap gap-1.5">
+                {availableLists.map((listName) => {
+                  const active = !orgCustomListName.trim() && orgListName === listName;
+                  return (
+                    <button
+                      key={listName}
+                      type="button"
+                      onClick={() => {
+                        setOrgListName(listName);
+                        setOrgCustomListName('');
+                      }}
+                      className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all ${
+                        active
+                          ? 'bg-[#181A1D] text-white shadow-sm'
+                          : 'bg-[#F4F6F8] text-[#555A64] hover:text-[#111315]'
+                      }`}
+                    >
+                      {listName}
+                    </button>
+                  );
+                })}
+              </div>
+              <input
+                type="text"
+                value={orgCustomListName}
+                onChange={(e) => setOrgCustomListName(e.target.value)}
+                placeholder="Or type a brand new list name..."
+                maxLength={60}
+                className="w-full bg-[#F4F6F8] rounded-2xl px-3.5 py-2.5 text-xs text-[#111315] placeholder-[#A3AAB8] focus:outline-none"
+              />
+            </div>
+
+            {/* Shop / Stop inside the run */}
+            <div className="space-y-2">
+              <label className="block text-[11px] font-bold text-[#7E8695] uppercase tracking-wider">
+                Shop / Stop (optional)
+              </label>
+              <input
+                type="text"
+                value={orgStop}
+                onChange={(e) => setOrgStop(e.target.value)}
+                placeholder="e.g. Supermarket, Kamukunji, Luthuli"
+                maxLength={40}
+                className="w-full bg-[#F4F6F8] rounded-2xl px-3.5 py-2.5 text-xs text-[#111315] placeholder-[#A3AAB8] focus:outline-none"
+              />
+              <div className="flex flex-wrap gap-1.5">
+                {knownStops.slice(0, 8).map((stop) => (
+                  <button
+                    key={stop}
+                    type="button"
+                    onClick={() => setOrgStop(stop)}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-colors ${
+                      orgStop.trim().toLowerCase() === stop.toLowerCase()
+                        ? 'bg-[#E6F8F3] text-[#00BA88] border border-[#00BA88]/30'
+                        : 'bg-[#F9FAFB] text-[#555A64] border border-black/[0.04]'
+                    }`}
+                  >
+                    {stop}
+                  </button>
+                ))}
+                {orgStop && (
+                  <button
+                    type="button"
+                    onClick={() => setOrgStop('')}
+                    className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#FFF0F4] text-[#FF3B69]"
+                  >
+                    Clear stop
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Date */}
+            <div className="space-y-1.5">
+              <label className="block text-[11px] font-bold text-[#7E8695] uppercase tracking-wider">
+                Date
+              </label>
+              <input
+                type="date"
+                value={orgDate}
+                onChange={(e) => setOrgDate(e.target.value)}
+                className="w-full bg-[#F4F6F8] rounded-2xl px-3.5 py-2.5 text-xs font-semibold text-[#111315] focus:outline-none"
+              />
+            </div>
+
+            <button
+              type="submit"
+              className="w-full py-3 rounded-full bg-[#181A1D] text-white text-xs font-bold shadow-md active:scale-98 transition-transform"
+            >
+              Save Changes
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* ====================================================== */}
+      {/* SEND QUICK LIST TO BUDGET PLANNER MODAL                */}
+      {/* ====================================================== */}
+      {showBudgetModal && (
+        <div className="fixed inset-0 z-[80] bg-black/50 backdrop-blur-sm flex flex-col justify-end sm:justify-center p-3 sm:p-4">
+          <div className="absolute inset-0" onClick={() => setShowBudgetModal(false)} />
+          <form
+            onSubmit={handleConfirmSendToBudget}
+            className="relative bg-white rounded-[28px] p-5 max-w-md w-full mx-auto shadow-2xl border border-black/[0.03] space-y-4 max-h-[85dvh] overflow-y-auto overscroll-contain"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-2xl bg-[#181A1D] text-[#00BA88] flex items-center justify-center shrink-0">
+                  <Calculator className="w-4 h-4 stroke-[2.2]" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-extrabold text-[#111315] truncate">
+                    Budget This Quick List
+                  </h3>
+                  <p className="text-[11px] text-[#7E8695]">
+                    Import items into Budget Planner so you can add prices
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowBudgetModal(false)}
+                className="p-1.5 rounded-full text-[#A3AAB8] hover:text-[#111315] hover:bg-[#F4F6F8]"
+                aria-label="Close budget dialog"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {spaceBudgets.length > 0 && (
+              <div className="bg-[#F4F6F8] p-1 rounded-full grid grid-cols-2 gap-1">
+                <button
+                  type="button"
+                  onClick={() => setBudgetMode('new')}
+                  className={`py-2 px-3 rounded-full text-xs font-bold transition-all ${
+                    budgetMode === 'new'
+                      ? 'bg-white text-[#111315] shadow-xs'
+                      : 'text-[#7E8695]'
+                  }`}
+                >
+                  New Budget
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBudgetMode('existing')}
+                  className={`py-2 px-3 rounded-full text-xs font-bold transition-all ${
+                    budgetMode === 'existing'
+                      ? 'bg-white text-[#111315] shadow-xs'
+                      : 'text-[#7E8695]'
+                  }`}
+                >
+                  Add to Existing
+                </button>
+              </div>
+            )}
+
+            {budgetMode === 'new' ? (
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-[#7E8695] mb-1">
+                    Budget Name
+                  </label>
+                  <input
+                    type="text"
+                    value={budgetTitle}
+                    onChange={(e) => setBudgetTitle(e.target.value)}
+                    placeholder="e.g. Supermarket Budget"
+                    maxLength={80}
+                    required
+                    className="w-full bg-[#F4F6F8] rounded-2xl px-4 py-3 text-xs font-semibold text-[#111315] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-[#7E8695] mb-1">
+                    Budget Limit ({getCurrencyPref()}, optional)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={budgetLimitInput}
+                    onChange={(e) => setBudgetLimitInput(e.target.value)}
+                    placeholder="e.g. 5000"
+                    className="w-full bg-[#F4F6F8] rounded-2xl px-4 py-3 text-xs font-semibold text-[#111315] focus:outline-none"
+                  />
+                </div>
+              </div>
+            ) : (
+              <div>
+                <label className="block text-[11px] font-bold text-[#7E8695] mb-1">
+                  Choose Budget
+                </label>
+                <select
+                  value={targetExistingBudgetId}
+                  onChange={(e) => setTargetExistingBudgetId(e.target.value)}
+                  className="w-full bg-[#F4F6F8] rounded-2xl px-4 py-3 text-xs font-semibold text-[#111315] focus:outline-none"
+                >
+                  {spaceBudgets.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.title}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {checkedItems.length > 0 && (
+              <label className="flex items-center gap-2 text-xs font-semibold text-[#555A64] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={includeCheckedInBudget}
+                  onChange={(e) => setIncludeCheckedInBudget(e.target.checked)}
+                  className="rounded accent-[#00BA88]"
+                />
+                <span>Include {checkedItems.length} already checked items</span>
+              </label>
+            )}
+
+            <div className="p-3 rounded-2xl bg-[#F9FAFB] border border-[#EAECEF] text-xs text-[#555A64]">
+              <span className="font-extrabold text-[#111315]">
+                {budgetPreview.itemsToAdd.length}{' '}
+                {budgetPreview.itemsToAdd.length === 1 ? 'item' : 'items'}
+              </span>{' '}
+              will be added to Budget Planner.
+              {budgetPreview.skippedDuplicateCount > 0 && (
+                <span className="block text-[11px] text-[#7E8695] mt-0.5">
+                  {budgetPreview.skippedDuplicateCount} already in that budget will be skipped.
+                </span>
+              )}
+            </div>
+
+            {budgetModalError && (
+              <div className="p-3 rounded-2xl bg-[#FFF0F4] text-[#FF3B69] text-xs font-semibold">
+                {budgetModalError}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={budgetPreview.itemsToAdd.length === 0}
+              className="w-full py-3.5 rounded-full bg-[#00BA88] text-white text-xs font-extrabold shadow-md active:scale-98 transition-transform disabled:opacity-40"
+            >
+              {budgetMode === 'new' ? 'Create & Open Budget' : 'Add Items & Open Budget'}
+            </button>
+          </form>
+        </div>
+      )}
+
       <ScanListModal
         isOpen={showScanner}
         mode="shopping"
-        targetLabel={`${targetListForNewItem} (${formatShortDate(effectiveNewItemDate)})`}
+        targetLabel={`${targetListForNewItem}${draftStop.trim() ? ` (${draftStop.trim()})` : ''}`}
         onClose={() => setShowScanner(false)}
         onImportItems={(scanned: ScannedListItem[]) => {
           const effectiveSpaceId = getEffectiveSpaceId();
+          const cleanStop = normalizeStopName(draftStop) || null;
           const res = addQuickShoppingItems(
             scanned.map((s) => ({
               space_id: effectiveSpaceId,
@@ -965,7 +1632,7 @@ export function QuickShoppingList() {
               list_date: effectiveNewItemDate,
               title: s.title,
               quantity: s.quantity || null,
-              note: null,
+              note: cleanStop,
               is_checked: false,
             }))
           );
