@@ -3,6 +3,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useSynk } from '@/lib/store';
+import {
+  isWebmAudioPath,
+  pickUniversalAudioMime,
+  prepareUniversalVoiceBlob,
+} from '@/lib/voice-audio';
 import { Commitment, SpaceMessage } from '@/types';
 import {
   ArrowLeft,
@@ -136,20 +141,6 @@ function formatAudioTime(seconds: number): string {
   return `${mins}:${secs}`;
 }
 
-function pickSupportedAudioMime(): string | undefined {
-  if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') {
-    return undefined;
-  }
-  const candidates = [
-    'audio/webm;codecs=opus',
-    'audio/webm',
-    'audio/mp4',
-    'audio/ogg;codecs=opus',
-    'audio/ogg',
-  ];
-  return candidates.find((type) => MediaRecorder.isTypeSupported(type));
-}
-
 const WAVEFORM_BARS = [38, 68, 48, 86, 56, 96, 72, 42, 82, 100, 62, 46, 90, 74, 52, 66, 44, 58];
 const MAX_VOICE_SECONDS = 120;
 
@@ -157,28 +148,70 @@ interface VoiceNotePlayerProps {
   audioPath: string;
   durationSec?: number | null;
   isMine: boolean;
-  getVoiceNoteUrl: (path: string) => Promise<string | null>;
+  getVoiceNoteUrl: (path: string, options?: { forceRefresh?: boolean }) => Promise<string | null>;
 }
 
 function VoiceNotePlayer({ audioPath, durationSec, isMine, getVoiceNoteUrl }: VoiceNotePlayerProps) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const [audioUrl, setAudioUrl] = useState<string | null>(
-    audioPath.startsWith('blob:') || audioPath.startsWith('http') ? audioPath : null
-  );
+  const pendingPlayRef = useRef(false);
+  const retriedUrlRef = useRef(false);
+  const isDirectUrl = audioPath.startsWith('blob:') || audioPath.startsWith('http');
+
+  const [fetchedUrl, setFetchedUrl] = useState<{ path: string; url: string } | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [isBuffering, setIsBuffering] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState<number>(durationSec && durationSec > 0 ? durationSec : 0);
   const [loadError, setLoadError] = useState<string | null>(null);
 
+  const audioUrl = isDirectUrl
+    ? audioPath
+    : fetchedUrl?.path === audioPath
+      ? fetchedUrl.url
+      : null;
+
   const progress = duration > 0 ? Math.min(1, Math.max(0, currentTime / duration)) : 0;
 
-  const togglePlay = async (e: React.MouseEvent) => {
+  // Prefetch the signed URL as soon as the voice note mounts so tapping Play starts immediately
+  useEffect(() => {
+    retriedUrlRef.current = false;
+    pendingPlayRef.current = false;
+    if (isDirectUrl) return;
+
+    let cancelled = false;
+    void getVoiceNoteUrl(audioPath).then((resolved) => {
+      if (!cancelled && resolved) {
+        setFetchedUrl({ path: audioPath, url: resolved });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [audioPath, isDirectUrl, getVoiceNoteUrl]);
+
+  // If user tapped Play before prefetch completed, trigger playback as soon as React applies audioUrl
+  useEffect(() => {
+    if (!audioUrl || !pendingPlayRef.current) return;
+    const audio = audioRef.current;
+    if (!audio) return;
+    pendingPlayRef.current = false;
+    const playPromise = audio.play();
+    if (playPromise && typeof playPromise.catch === 'function') {
+      playPromise.catch(() => {
+        setIsBuffering(false);
+        setLoadError('Tap again to play');
+      });
+    }
+  }, [audioUrl]);
+
+  const togglePlay = (e: React.MouseEvent) => {
     e.stopPropagation();
     const audio = audioRef.current;
     if (!audio) return;
 
     if (isPlaying) {
+      pendingPlayRef.current = false;
       audio.pause();
       return;
     }
@@ -191,29 +224,64 @@ function VoiceNotePlayer({ audioPath, durationSec, isMine, getVoiceNoteUrl }: Vo
     });
 
     setLoadError(null);
-    let src = audioUrl;
-    if (!src) {
-      setIsLoading(true);
-      try {
-        src = await getVoiceNoteUrl(audioPath);
-        if (!src) {
+
+    // Fast path: signed URL is already prefetched -> invoke play() synchronously inside tap gesture
+    if (audioUrl) {
+      if (audio.readyState < 3) {
+        setIsBuffering(true);
+      }
+      const playPromise = audio.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.catch(() => {
+          setIsBuffering(false);
+          setLoadError('Tap again to play');
+        });
+      }
+      return;
+    }
+
+    // Slow path: user tapped before prefetch finished -> resolve URL and auto-play once loaded
+    pendingPlayRef.current = true;
+    setIsLoading(true);
+    void getVoiceNoteUrl(audioPath)
+      .then((resolved) => {
+        if (!resolved) {
+          pendingPlayRef.current = false;
           setLoadError('Audio unavailable');
           return;
         }
-        setAudioUrl(src);
-        audio.src = src;
-      } finally {
+        setFetchedUrl({ path: audioPath, url: resolved });
+      })
+      .finally(() => {
         setIsLoading(false);
-      }
-    } else if (audio.src !== src) {
-      audio.src = src;
+      });
+  };
+
+  const handleAudioError = () => {
+    setIsPlaying(false);
+    setIsBuffering(false);
+
+    // Retry once with a fresh signed URL in case a cached URL expired
+    if (!retriedUrlRef.current && !isDirectUrl) {
+      retriedUrlRef.current = true;
+      void getVoiceNoteUrl(audioPath, { forceRefresh: true }).then((fresh) => {
+        if (fresh && fresh !== audioUrl) {
+          setLoadError(null);
+          setFetchedUrl({ path: audioPath, url: fresh });
+        } else {
+          const audio = audioRef.current;
+          const cannotPlayWebm =
+            isWebmAudioPath(audioPath) && (!audio || audio.canPlayType('audio/webm') === '');
+          setLoadError(cannotPlayWebm ? 'Unsupported format on iPhone' : 'Could not play audio');
+        }
+      });
+      return;
     }
 
-    try {
-      await audio.play();
-    } catch {
-      setLoadError('Tap again to play');
-    }
+    const audio = audioRef.current;
+    const cannotPlayWebm =
+      isWebmAudioPath(audioPath) && (!audio || audio.canPlayType('audio/webm') === '');
+    setLoadError(cannotPlayWebm ? 'Unsupported format on iPhone' : 'Could not play audio');
   };
 
   const handleSeek = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -236,11 +304,23 @@ function VoiceNotePlayer({ audioPath, durationSec, isMine, getVoiceNoteUrl }: Vo
       <audio
         ref={audioRef}
         src={audioUrl || undefined}
-        preload="metadata"
+        preload="auto"
+        playsInline
         onPlay={() => setIsPlaying(true)}
-        onPause={() => setIsPlaying(false)}
+        onPlaying={() => {
+          setIsPlaying(true);
+          setIsBuffering(false);
+          setLoadError(null);
+        }}
+        onWaiting={() => setIsBuffering(true)}
+        onCanPlay={() => setIsBuffering(false)}
+        onPause={() => {
+          setIsPlaying(false);
+          setIsBuffering(false);
+        }}
         onEnded={() => {
           setIsPlaying(false);
+          setIsBuffering(false);
           setCurrentTime(0);
         }}
         onLoadedMetadata={(e) => {
@@ -252,15 +332,12 @@ function VoiceNotePlayer({ audioPath, durationSec, isMine, getVoiceNoteUrl }: Vo
         onTimeUpdate={(e) => {
           setCurrentTime(e.currentTarget.currentTime);
         }}
-        onError={() => {
-          setIsPlaying(false);
-          setLoadError('Could not play audio');
-        }}
+        onError={handleAudioError}
       />
 
       <button
         type="button"
-        onClick={(e) => void togglePlay(e)}
+        onClick={togglePlay}
         disabled={isLoading}
         aria-label={isPlaying ? 'Pause voice note' : 'Play voice note'}
         className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-transform active:scale-90 ${
@@ -269,7 +346,7 @@ function VoiceNotePlayer({ audioPath, durationSec, isMine, getVoiceNoteUrl }: Vo
             : 'bg-[#E6F8F3] text-[#00BA88]'
         }`}
       >
-        {isLoading ? (
+        {isLoading || isBuffering ? (
           <Loader2 className="w-4 h-4 animate-spin" />
         ) : isPlaying ? (
           <Pause className="w-4 h-4 fill-current" />
@@ -347,6 +424,7 @@ export function MessagesModule({
     sendSpaceMessage,
     sendVoiceMessage,
     getVoiceNoteUrl,
+    prefetchVoiceNoteUrls,
     toggleMessageReaction,
     deleteSpaceMessage,
     markChatSeen,
@@ -500,6 +578,17 @@ export function MessagesModule({
     markChatSeen();
     markSpaceMessagesSeen(effectiveSpaceId);
   }, [markChatSeen, markSpaceMessagesSeen, chatMessages.length, effectiveSpaceId]);
+
+  // Batch-prefetch signed URLs for voice notes in this thread so Play starts immediately
+  useEffect(() => {
+    if (!effectiveSpaceId) return;
+    const paths = chatMessages
+      .map((m) => m.audio_path)
+      .filter((p): p is string => Boolean(p && !p.startsWith('blob:') && !p.startsWith('http')));
+    if (paths.length > 0) {
+      void prefetchVoiceNoteUrls(paths);
+    }
+  }, [effectiveSpaceId, chatMessages.length, prefetchVoiceNoteUrls]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Auto-scroll only the internal messages feed (never the outer document viewport)
   useEffect(() => {
@@ -706,12 +795,18 @@ export function MessagesModule({
       return;
     }
 
-    const chosenMime = pickSupportedAudioMime();
+    const chosenMime = pickUniversalAudioMime();
     let recorder: MediaRecorder;
     try {
-      recorder = chosenMime ? new MediaRecorder(stream, { mimeType: chosenMime }) : new MediaRecorder(stream);
+      const options: MediaRecorderOptions = { audioBitsPerSecond: 48000 };
+      if (chosenMime) options.mimeType = chosenMime;
+      recorder = new MediaRecorder(stream, options);
     } catch {
-      recorder = new MediaRecorder(stream);
+      try {
+        recorder = chosenMime ? new MediaRecorder(stream, { mimeType: chosenMime }) : new MediaRecorder(stream);
+      } catch {
+        recorder = new MediaRecorder(stream);
+      }
     }
 
     mediaStreamRef.current = stream;
@@ -735,7 +830,7 @@ export function MessagesModule({
       const elapsedSec = Math.max(1, Math.round(recordTicksRef.current / 4));
       const wasCanceled = cancelRecordingRef.current;
       const chunks = [...audioChunksRef.current];
-      const mime = recorder.mimeType || chosenMime || 'audio/webm';
+      const mime = recorder.mimeType || chosenMime || 'audio/mp4';
       const ctx = recordContextRef.current;
 
       stopMicTracks();
@@ -746,27 +841,31 @@ export function MessagesModule({
 
       if (wasCanceled || !ctx?.spaceId || chunks.length === 0) return;
 
-      const blob = new Blob(chunks, { type: mime });
+      const rawBlob = new Blob(chunks, { type: mime });
       setIsUploadingVoice(true);
-      void sendVoiceMessage(
-        ctx.spaceId,
-        blob,
-        elapsedSec,
-        ctx.commitmentId,
-        ctx.replyToId
-      ).then((res) => {
-        setIsUploadingVoice(false);
-        if (!res.success) {
-          setSendError(res.message || 'Could not send voice note.');
-          return;
-        }
-        setReplyingToMessage(null);
-        clearTaggedEvent();
-        setShowEventPicker(false);
-      });
+      void prepareUniversalVoiceBlob(rawBlob)
+        .then((universalBlob) =>
+          sendVoiceMessage(
+            ctx.spaceId,
+            universalBlob,
+            elapsedSec,
+            ctx.commitmentId,
+            ctx.replyToId
+          )
+        )
+        .then((res) => {
+          setIsUploadingVoice(false);
+          if (!res.success) {
+            setSendError(res.message || 'Could not send voice note.');
+            return;
+          }
+          setReplyingToMessage(null);
+          clearTaggedEvent();
+          setShowEventPicker(false);
+        });
     };
 
-    recorder.start(250);
+    recorder.start();
     setShowEventPicker(false);
     setShowEmojiPicker(false);
     setReactingToMessageId(null);

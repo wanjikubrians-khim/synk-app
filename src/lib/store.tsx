@@ -128,7 +128,8 @@ interface SynkContextType {
     commitmentId?: string | null,
     replyToId?: string | null
   ) => Promise<Result>;
-  getVoiceNoteUrl: (audioPath: string) => Promise<string | null>;
+  getVoiceNoteUrl: (audioPath: string, options?: { forceRefresh?: boolean }) => Promise<string | null>;
+  prefetchVoiceNoteUrls: (audioPaths: string[]) => Promise<void>;
   toggleMessageReaction: (messageId: string, emoji: string) => void;
   deleteSpaceMessage: (id: string) => void;
   markChatSeen: () => void;
@@ -281,6 +282,7 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
   const notificationsHydratedRef = useRef<boolean>(false);
   const popupTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const voiceUrlCacheRef = useRef<Map<string, { url: string; expiresAt: number }>>(new Map());
+  const voiceUrlInFlightRef = useRef<Map<string, Promise<string | null>>>(new Map());
   const pendingWritesRef = useRef<PendingWriteTracker>(new PendingWriteTracker());
   const loadSpacesRef = useRef<() => Promise<void>>(async () => {});
   const lastMemberSelfHealAtRef = useRef<number>(0);
@@ -2163,37 +2165,103 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
   };
 
   const getVoiceNoteUrl = useCallback(
-    async (audioPath: string): Promise<string | null> => {
+    async (audioPath: string, options?: { forceRefresh?: boolean }): Promise<string | null> => {
       if (!audioPath) return null;
       if (audioPath.startsWith('blob:') || audioPath.startsWith('http')) {
         return audioPath;
       }
 
-      const cached = voiceUrlCacheRef.current.get(audioPath);
-      if (cached && cached.expiresAt > Date.now()) {
-        return cached.url;
+      if (options?.forceRefresh) {
+        voiceUrlCacheRef.current.delete(audioPath);
+      } else {
+        const cached = voiceUrlCacheRef.current.get(audioPath);
+        if (cached && cached.expiresAt > Date.now()) {
+          return cached.url;
+        }
+      }
+
+      const existingPromise = voiceUrlInFlightRef.current.get(audioPath);
+      if (existingPromise && !options?.forceRefresh) {
+        return existingPromise;
       }
 
       const client = supabase;
       if (!client || !userIdRef.current) return null;
 
-      const { data, error } = await client.storage
-        .from('voice-notes')
-        .createSignedUrl(audioPath, 3600);
+      const req = (async (): Promise<string | null> => {
+        try {
+          const { data, error } = await client.storage
+            .from('voice-notes')
+            .createSignedUrl(audioPath, 3600);
 
-      if (error || !data?.signedUrl) {
-        console.error('[synk] voice note url:', error?.message || 'no url');
-        return null;
-      }
+          if (error || !data?.signedUrl) {
+            console.error('[synk] voice note url:', error?.message || 'no url');
+            return null;
+          }
 
-      voiceUrlCacheRef.current.set(audioPath, {
-        url: data.signedUrl,
-        expiresAt: Date.now() + 45 * 60 * 1000,
-      });
-      return data.signedUrl;
+          voiceUrlCacheRef.current.set(audioPath, {
+            url: data.signedUrl,
+            expiresAt: Date.now() + 45 * 60 * 1000,
+          });
+          return data.signedUrl;
+        } finally {
+          voiceUrlInFlightRef.current.delete(audioPath);
+        }
+      })();
+
+      voiceUrlInFlightRef.current.set(audioPath, req);
+      return req;
     },
     []
   );
+
+  const prefetchVoiceNoteUrls = useCallback(async (audioPaths: string[]): Promise<void> => {
+    const client = supabase;
+    if (!client || !userIdRef.current || audioPaths.length === 0) return;
+
+    const now = Date.now();
+    const missing = Array.from(
+      new Set(
+        audioPaths.filter((p) => {
+          if (!p || p.startsWith('blob:') || p.startsWith('http')) return false;
+          const cached = voiceUrlCacheRef.current.get(p);
+          if (cached && cached.expiresAt > now) return false;
+          if (voiceUrlInFlightRef.current.has(p)) return false;
+          return true;
+        })
+      )
+    ).slice(-25);
+
+    if (missing.length === 0) return;
+
+    const batchPromise = client.storage
+      .from('voice-notes')
+      .createSignedUrls(missing, 3600)
+      .then(({ data, error }) => {
+        if (error || !data) return new Map<string, string>();
+        const map = new Map<string, string>();
+        const expiresAt = Date.now() + 45 * 60 * 1000;
+        for (const item of data) {
+          if (item.path && item.signedUrl) {
+            voiceUrlCacheRef.current.set(item.path, { url: item.signedUrl, expiresAt });
+            map.set(item.path, item.signedUrl);
+          }
+        }
+        return map;
+      })
+      .catch(() => new Map<string, string>());
+
+    for (const path of missing) {
+      const perPath = batchPromise
+        .then((map) => map.get(path) ?? null)
+        .finally(() => {
+          voiceUrlInFlightRef.current.delete(path);
+        });
+      voiceUrlInFlightRef.current.set(path, perPath);
+    }
+
+    await batchPromise;
+  }, []);
 
   const sendVoiceMessage = async (
     spaceId: string,
@@ -2729,6 +2797,7 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
         sendSpaceMessage,
         sendVoiceMessage,
         getVoiceNoteUrl,
+        prefetchVoiceNoteUrls,
         toggleMessageReaction,
         deleteSpaceMessage,
         markChatSeen,
