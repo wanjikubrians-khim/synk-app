@@ -323,11 +323,11 @@ export function CommitmentTimeline({
     return 'KSh';
   };
 
-  const getBudgetDisplayLabel = (linked: { id: string; budget_limit?: number | null }) => {
+  const getBudgetAmountText = (linked: { id: string; budget_limit?: number | null }): string | null => {
     const itemsTotal = getBudgetTotal(linked.id);
     const limit = Math.max(0, Number(linked.budget_limit) || 0);
     const amount = itemsTotal > 0 ? itemsTotal : limit;
-    if (amount <= 0) return 'Budget';
+    if (amount <= 0) return null;
     return `${getCurrencyPref()} ${Math.round(amount).toLocaleString()}`;
   };
 
@@ -718,7 +718,9 @@ export function CommitmentTimeline({
                   >
                     <Calculator className="w-3 h-3" />
                     <span>
-                      Budget: {getBudgetDisplayLabel(linked)}
+                      {getBudgetAmountText(linked)
+                        ? `Budget: ${getBudgetAmountText(linked)}`
+                        : 'Open Budget'}
                     </span>
                   </button>
                 );
@@ -962,7 +964,7 @@ export function CommitmentTimeline({
                           >
                             <Calculator className="w-2.5 h-2.5" />
                             <span>
-                              {getBudgetDisplayLabel(linked)}
+                              {getBudgetAmountText(linked) || 'Open Budget'}
                             </span>
                           </button>
                         );
@@ -1472,7 +1474,7 @@ export function CommitmentTimeline({
                             <span className="truncate">Open Budget: {linked.title}</span>
                           </div>
                           <span className="text-[11px] font-extrabold text-[#00BA88] shrink-0 tabular-nums">
-                            {getBudgetDisplayLabel(linked)}
+                            {getBudgetAmountText(linked) || 'Set amount'}
                           </span>
                         </button>
                       );

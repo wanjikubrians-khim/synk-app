@@ -508,6 +508,22 @@ export function MessagesModule({
     feed.scrollTo({ top: feed.scrollHeight, behavior: 'smooth' });
   }, [chatMessages.length, effectiveSpaceId]);
 
+  // Keep latest messages visible above the soft keyboard on iPhone/Android without shifting outer viewport
+  useEffect(() => {
+    if (!effectiveSpaceId || typeof window === 'undefined' || !window.visualViewport) return;
+    const keepBottomOnKeyboard = () => {
+      const feed = feedRef.current;
+      if (!feed) return;
+      requestAnimationFrame(() => {
+        feed.scrollTop = feed.scrollHeight;
+      });
+    };
+    window.visualViewport.addEventListener('resize', keepBottomOnKeyboard);
+    return () => {
+      window.visualViewport?.removeEventListener('resize', keepBottomOnKeyboard);
+    };
+  }, [effectiveSpaceId]);
+
   // Clean up microphone stream & recorder if user leaves chat
   useEffect(() => {
     return () => {
@@ -1777,6 +1793,10 @@ export function MessagesModule({
                     setShowEmojiPicker(false);
                     setReactingToMessageId(null);
                   }
+                  setTimeout(() => {
+                    const feed = feedRef.current;
+                    if (feed) feed.scrollTop = feed.scrollHeight;
+                  }, 120);
                 }}
                 onChange={(e) => setDraft(e.target.value)}
                 placeholder={
@@ -1787,7 +1807,7 @@ export function MessagesModule({
                       : 'Write a message...'
                 }
                 maxLength={2000}
-                className="flex-1 min-w-0 bg-transparent py-1.5 text-xs text-[#111315] placeholder-[#A3AAB8] focus:outline-none"
+                className="flex-1 min-w-0 bg-transparent py-1.5 text-[16px] sm:text-xs text-[#111315] placeholder-[#A3AAB8] focus:outline-none"
               />
             </div>
 

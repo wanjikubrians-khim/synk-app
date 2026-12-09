@@ -50,7 +50,7 @@ export function RestockModule() {
     addRestockItem 
   } = useSynk();
 
-  const [shoppingMode, setShoppingMode] = useState<'restock' | 'quick'>('restock');
+  const [shoppingMode, setShoppingMode] = useState<'restock' | 'quick'>('quick');
   const [supermarketMode, setSupermarketMode] = useState(false);
   const [showReceiptModal, setShowReceiptModal] = useState(false);
   const [showScanner, setShowScanner] = useState(false);
@@ -255,29 +255,8 @@ export function RestockModule() {
 
   return (
     <div className="space-y-4">
-      {/* Top Mode Switcher: Home Restock vs Quick Shopping List */}
+      {/* Top Mode Switcher: Quick List first, Home Restock second */}
       <div className="bg-[#EAECEF]/80 p-1 rounded-full grid grid-cols-2 gap-1">
-        <button
-          type="button"
-          onClick={() => setShoppingMode('restock')}
-          className={`py-2 px-3 rounded-full text-xs font-bold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap ${
-            shoppingMode === 'restock'
-              ? 'bg-white text-[#111315] shadow-xs'
-              : 'text-[#7E8695] hover:text-[#111315]'
-          }`}
-        >
-          <span>Home Restock</span>
-          {lowItemsCount > 0 && (
-            <span
-              className={`text-[10px] px-1.5 py-0.2 rounded-full ${
-                shoppingMode === 'restock' ? 'bg-[#FFF0F4] text-[#FF3B69]' : 'bg-white/70 text-[#7E8695]'
-              }`}
-            >
-              {lowItemsCount}
-            </span>
-          )}
-        </button>
-
         <button
           type="button"
           onClick={() => setShoppingMode('quick')}
@@ -295,6 +274,27 @@ export function RestockModule() {
               }`}
             >
               {quickPendingCount}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setShoppingMode('restock')}
+          className={`py-2 px-3 rounded-full text-xs font-bold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap ${
+            shoppingMode === 'restock'
+              ? 'bg-white text-[#111315] shadow-xs'
+              : 'text-[#7E8695] hover:text-[#111315]'
+          }`}
+        >
+          <span>Home Restock</span>
+          {lowItemsCount > 0 && (
+            <span
+              className={`text-[10px] px-1.5 py-0.2 rounded-full ${
+                shoppingMode === 'restock' ? 'bg-[#FFF0F4] text-[#FF3B69]' : 'bg-white/70 text-[#7E8695]'
+              }`}
+            >
+              {lowItemsCount}
             </span>
           )}
         </button>
