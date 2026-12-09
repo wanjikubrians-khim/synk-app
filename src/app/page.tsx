@@ -405,7 +405,9 @@ export default function Home() {
             onOpenBudget={handleOpenBudgetFromPlan}
           />
         )}
-        {activeTab === 'restock' && <RestockModule />}
+        {activeTab === 'restock' && (
+          <RestockModule onOpenBudget={handleOpenBudgetFromPlan} />
+        )}
         {activeTab === 'meals' && <MealPlannerModule />}
         {activeTab === 'wishlist' && (
           <WishlistFinancesModule

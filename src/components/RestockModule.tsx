@@ -36,7 +36,11 @@ const CATEGORIES: { key: RestockCategory; label: string }[] = [
   { key: 'personal', label: 'Personal' },
 ];
 
-export function RestockModule() {
+interface RestockModuleProps {
+  onOpenBudget?: (budgetId: string, spaceId?: string) => void;
+}
+
+export function RestockModule({ onOpenBudget }: RestockModuleProps = {}) {
   const { 
     restockItems, 
     quickShoppingItems,
@@ -301,7 +305,7 @@ export function RestockModule() {
       </div>
 
       {shoppingMode === 'quick' ? (
-        <QuickShoppingList />
+        <QuickShoppingList onOpenBudget={onOpenBudget} />
       ) : (
         <>
       {/* Top Header & Serene Actions */}
