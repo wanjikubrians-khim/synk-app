@@ -10,6 +10,13 @@ import {
 } from '@/lib/voice-audio';
 import { Commitment, SpaceMessage } from '@/types';
 import {
+  SWIPE_REPLY_THRESHOLD,
+  canDeleteMessage,
+  canEditMessage,
+  getSwipeOffset,
+  isDeletedMessage,
+} from '@/lib/message-actions';
+import {
   ArrowLeft,
   Calendar,
   Check,
@@ -18,8 +25,10 @@ import {
   Loader2,
   Lock,
   MessageCircle,
+  Ban,
   Mic,
   Pause,
+  Pencil,
   Play,
   Plus,
   RefreshCw,
@@ -400,8 +409,6 @@ function VoiceNotePlayer({ audioPath, durationSec, isMine, getVoiceNoteUrl }: Vo
   );
 }
 
-const SWIPE_REPLY_THRESHOLD = 40;
-const SWIPE_MAX_OFFSET = 60;
 
 export function MessagesModule({
   initialChatSpaceId,
@@ -427,6 +434,7 @@ export function MessagesModule({
     prefetchVoiceNoteUrls,
     toggleMessageReaction,
     deleteSpaceMessage,
+    editSpaceMessage,
     markChatSeen,
     markSpaceMessagesSeen,
     refreshMessages,
@@ -465,6 +473,8 @@ export function MessagesModule({
   const [selectedMessageId, setSelectedMessageId] = useState<string | null>(null);
   const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
   const [replyingToMessage, setReplyingToMessage] = useState<SpaceMessage | null>(null);
+  const [editingMessage, setEditingMessage] = useState<SpaceMessage | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [showEventPicker, setShowEventPicker] = useState(false);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [reactingToMessageId, setReactingToMessageId] = useState<string | null>(null);
@@ -654,9 +664,44 @@ export function MessagesModule({
   };
 
   const startReply = (msg: SpaceMessage) => {
+    if (isDeletedMessage(msg)) return;
+    if (editingMessage) {
+      setEditingMessage(null);
+      setDraft('');
+    }
     setReplyingToMessage(msg);
     setSelectedMessageId(null);
+    setConfirmDeleteId(null);
     setTimeout(() => inputRef.current?.focus(), 20);
+  };
+
+  const startEdit = (msg: SpaceMessage) => {
+    if (!canEditMessage(msg, currentUser.id)) return;
+    setEditingMessage(msg);
+    setReplyingToMessage(null);
+    setDraft(msg.content);
+    setSelectedMessageId(null);
+    setConfirmDeleteId(null);
+    setSendError(null);
+  };
+
+  // Once the composer shows the message being edited, focus it with the caret at the end
+  const editingMessageId = editingMessage?.id ?? null;
+  useEffect(() => {
+    if (!editingMessageId) return;
+    const frame = requestAnimationFrame(() => {
+      const input = inputRef.current;
+      if (!input) return;
+      input.focus();
+      const end = input.value.length;
+      input.setSelectionRange(end, end);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [editingMessageId]);
+
+  const cancelEdit = () => {
+    setEditingMessage(null);
+    setDraft('');
   };
 
   const scrollToMessage = (messageId: string) => {
@@ -681,7 +726,7 @@ export function MessagesModule({
     setSwipeOffset(0);
   };
 
-  const handleTouchMove = (e: React.TouchEvent, msgId: string) => {
+  const handleTouchMove = (e: React.TouchEvent, msgId: string, isMine: boolean) => {
     const start = touchStartRef.current;
     if (!start || start.id !== msgId || e.touches.length !== 1) return;
     const t = e.touches[0];
@@ -696,19 +741,21 @@ export function MessagesModule({
         setSwipeOffset(0);
         return;
       }
-      if (dx > 8 && dx > Math.abs(dy) * 1.2) {
+      // Your own messages slide left (toward the middle); others slide right
+      const towardMiddle = isMine ? dx < -8 : dx > 8;
+      if (towardMiddle && Math.abs(dx) > Math.abs(dy) * 1.2) {
         start.lockedHorizontal = true;
       } else {
         return;
       }
     }
 
-    const offset = Math.max(0, Math.min(SWIPE_MAX_OFFSET, dx * 0.75));
-    setSwipeOffset(offset);
+    setSwipeOffset(getSwipeOffset(dx, isMine));
   };
 
   const handleTouchEnd = (msg: SpaceMessage) => {
-    const shouldReply = swipingId === msg.id && swipeOffset >= SWIPE_REPLY_THRESHOLD;
+    const shouldReply =
+      swipingId === msg.id && Math.abs(swipeOffset) >= SWIPE_REPLY_THRESHOLD && !isDeletedMessage(msg);
     touchStartRef.current = null;
     setSwipingId(null);
     setSwipeOffset(0);
@@ -919,6 +966,18 @@ export function MessagesModule({
   const handleSend = (e: React.FormEvent) => {
     e.preventDefault();
     if (!effectiveSpaceId) return;
+    if (editingMessage) {
+      if (!draft.trim()) return;
+      setSendError(null);
+      const res = editSpaceMessage(editingMessage.id, draft);
+      if (!res.success) {
+        setSendError(res.message || 'Could not edit message.');
+        return;
+      }
+      setEditingMessage(null);
+      setDraft('');
+      return;
+    }
     if (!draft.trim() && !taggedCommitment) return;
     setSendError(null);
     const res = sendSpaceMessage(
@@ -944,6 +1003,8 @@ export function MessagesModule({
     setOpenChatSpaceId(spaceId);
     setSelectedMessageId(null);
     setReplyingToMessage(null);
+    setEditingMessage(null);
+    setConfirmDeleteId(null);
     setShowEventPicker(false);
     setShowEmojiPicker(false);
     setReactingToMessageId(null);
@@ -955,6 +1016,9 @@ export function MessagesModule({
     setOpenChatSpaceId(null);
     setSelectedMessageId(null);
     setReplyingToMessage(null);
+    setEditingMessage(null);
+    setConfirmDeleteId(null);
+    setDraft('');
     clearTaggedEvent();
     setShowEventPicker(false);
     setShowEmojiPicker(false);
@@ -1339,7 +1403,7 @@ export function MessagesModule({
               </div>
               <p className="text-xs font-bold text-[#111315]">Start the conversation</p>
               <p className="text-[11px] max-w-[250px] leading-relaxed">
-                Messages and voice notes stay private to {currentChatSpace?.name}. Slide right on any message to reply, tap any message to react, or tap the mic to record.
+                Messages and voice notes stay private to {currentChatSpace?.name}. Slide any message to reply, tap a message to react, edit or delete it, or tap the mic to record.
               </p>
             </div>
           ) : (
@@ -1364,7 +1428,12 @@ export function MessagesModule({
               const reactionEntries = msg.reactions
                 ? Object.entries(msg.reactions).filter(([, users]) => Array.isArray(users) && users.length > 0)
                 : [];
-              const isBigEmoji = !msg.audio_path && !msg.commitment_id && isEmojiOnlyMessage(msg.content);
+              const isDeleted = isDeletedMessage(msg);
+              const isEdited = Boolean(msg.edited_at) && !isDeleted;
+              const canEdit = canEditMessage(msg, currentUser.id);
+              const canDelete = canDeleteMessage(msg, currentUser.id);
+              const isBigEmoji =
+                !isDeleted && !msg.audio_path && !msg.commitment_id && isEmojiOnlyMessage(msg.content);
 
               return (
                 <React.Fragment key={msg.id}>
@@ -1381,7 +1450,7 @@ export function MessagesModule({
                       messageRefs.current[msg.id] = el;
                     }}
                     onTouchStart={(e) => handleTouchStart(e, msg.id)}
-                    onTouchMove={(e) => handleTouchMove(e, msg.id)}
+                    onTouchMove={(e) => handleTouchMove(e, msg.id, isMine)}
                     onTouchEnd={() => handleTouchEnd(msg)}
                     onTouchCancel={() => {
                       touchStartRef.current = null;
@@ -1393,14 +1462,14 @@ export function MessagesModule({
                     } ${isHighlighted ? 'bg-[#E6F8F3]/80 px-1 py-0.5' : ''}`}
                   >
                     {/* Swipe-to-reply visual indicator behind bubble */}
-                    {activeOffset > 4 && (
+                    {Math.abs(activeOffset) > 4 && (
                       <div
-                        className={`absolute left-1 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full flex items-center justify-center transition-colors ${
-                          activeOffset >= SWIPE_REPLY_THRESHOLD
+                        className={`absolute ${activeOffset > 0 ? 'left-1' : 'right-1'} top-1/2 -translate-y-1/2 w-7 h-7 rounded-full flex items-center justify-center transition-colors ${
+                          Math.abs(activeOffset) >= SWIPE_REPLY_THRESHOLD
                             ? 'bg-[#00BA88] text-white scale-105'
                             : 'bg-[#EAECEF] text-[#7E8695]'
                         }`}
-                        style={{ opacity: Math.min(1, activeOffset / SWIPE_REPLY_THRESHOLD) }}
+                        style={{ opacity: Math.min(1, Math.abs(activeOffset) / SWIPE_REPLY_THRESHOLD) }}
                       >
                         <Reply className="w-3.5 h-3.5" />
                       </div>
@@ -1420,7 +1489,35 @@ export function MessagesModule({
                       )}
 
                       {/* Floating WhatsApp-style Quick Reaction & Action Bar */}
-                      {isSelected && (
+                      {isSelected && !isDeleted && confirmDeleteId === msg.id && (
+                        <div
+                          onClick={(e) => e.stopPropagation()}
+                          className="mb-1.5 self-end inline-flex items-center gap-1.5 bg-white border border-black/[0.06] shadow-md rounded-full pl-3 pr-1 py-1"
+                        >
+                          <span className="text-[11px] font-bold text-[#111315]">Delete for everyone?</span>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="px-2.5 py-1 rounded-full text-[11px] font-bold text-[#7E8695] hover:bg-[#F4F6F8]"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              deleteSpaceMessage(msg.id);
+                              if (editingMessage?.id === msg.id) cancelEdit();
+                              if (replyingToMessage?.id === msg.id) setReplyingToMessage(null);
+                              setConfirmDeleteId(null);
+                              setSelectedMessageId(null);
+                            }}
+                            className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#FF3B69] text-white active:scale-95"
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      )}
+                      {isSelected && !isDeleted && confirmDeleteId !== msg.id && (
                         <div
                           onClick={(e) => e.stopPropagation()}
                           className={`mb-1.5 inline-flex items-center gap-0.5 max-w-full overflow-x-auto no-scrollbar bg-white border border-black/[0.06] shadow-md rounded-full px-2 py-1 ${
@@ -1465,13 +1562,21 @@ export function MessagesModule({
                           >
                             <Reply className="w-3.5 h-3.5" />
                           </button>
-                          {isMine && (
+                          {canEdit && (
                             <button
                               type="button"
-                              onClick={() => {
-                                deleteSpaceMessage(msg.id);
-                                setSelectedMessageId(null);
-                              }}
+                              onClick={() => startEdit(msg)}
+                              className="w-7 h-7 rounded-full flex items-center justify-center text-[#111315] hover:bg-[#F4F6F8] active:scale-90 transition-transform shrink-0"
+                              title="Edit message"
+                              aria-label="Edit message"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          {canDelete && (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(msg.id)}
                               className="w-7 h-7 rounded-full flex items-center justify-center text-[#FF3B69] hover:bg-[#FFF0F4] active:scale-90 transition-transform shrink-0"
                               title="Delete message"
                               aria-label="Delete message"
@@ -1486,14 +1591,29 @@ export function MessagesModule({
                         <div
                           onClick={(e) => {
                             e.stopPropagation();
+                            if (isDeleted) return;
+                            setConfirmDeleteId(null);
                             setSelectedMessageId(isSelected ? null : msg.id);
                           }}
-                          className={`min-w-0 max-w-full px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap break-words space-y-2 cursor-pointer ${
-                            isMine
+                          className={`min-w-0 max-w-full px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap break-words space-y-2 ${
+                            isDeleted ? 'cursor-default' : 'cursor-pointer'
+                          } ${
+                            isDeleted
+                              ? isMine
+                                ? 'bg-[#2A2D31] text-white/60 rounded-2xl rounded-br-md'
+                                : 'bg-white text-[#7E8695] rounded-2xl rounded-bl-md border border-black/[0.05]'
+                              : isMine
                               ? 'bg-[#181A1D] text-white rounded-2xl rounded-br-md'
                               : 'bg-white text-[#111315] rounded-2xl rounded-bl-md border border-black/[0.05] shadow-xs'
                           }`}
                         >
+                          {isDeleted ? (
+                            <div className="flex items-center gap-1.5 italic">
+                              <Ban className="w-3.5 h-3.5 shrink-0" />
+                              <span>{isMine ? 'You deleted this message' : 'This message was deleted'}</span>
+                            </div>
+                          ) : (
+                          <>
                           {/* Quoted Reply Reference */}
                           {msg.reply_to_id && (
                             repliedMsg ? (
@@ -1515,9 +1635,13 @@ export function MessagesModule({
                                 <div
                                   className={`text-[10px] line-clamp-2 ${
                                     isMine ? 'text-white/80' : 'text-[#555A64]'
-                                  }`}
+                                  } ${isDeletedMessage(repliedMsg) ? 'italic' : ''}`}
                                 >
-                                  {repliedMsg.content}
+                                  {isDeletedMessage(repliedMsg)
+                                    ? 'This message was deleted'
+                                    : repliedMsg.audio_path
+                                      ? 'Voice note'
+                                      : repliedMsg.content}
                                 </div>
                               </button>
                             ) : (
@@ -1585,11 +1709,13 @@ export function MessagesModule({
                               {msg.content}
                             </div>
                           )}
+                          </>
+                          )}
                         </div>
                       </div>
 
                       {/* WhatsApp-style Reaction Pills tucked under the bubble */}
-                      {reactionEntries.length > 0 && (
+                      {!isDeleted && reactionEntries.length > 0 && (
                         <div
                           onClick={(e) => e.stopPropagation()}
                           className={`-mt-1.5 z-10 flex flex-wrap items-center gap-1 mx-2 ${
@@ -1624,6 +1750,9 @@ export function MessagesModule({
 
                       {/* Timestamp + Delivered/Seen Ticks */}
                       <div className="flex items-center gap-1 mt-0.5 mx-1.5">
+                        {isEdited && (
+                          <span className="text-[9px] text-[#A3AAB8] italic">Edited</span>
+                        )}
                         <span className="text-[9px] text-[#A3AAB8]">
                           {formatMessageTime(msg.created_at)}
                         </span>
@@ -1710,6 +1839,30 @@ export function MessagesModule({
           </div>
         )}
 
+        {/* Editing Preview Bar */}
+        {editingMessage && (
+          <div className="px-3 py-2 bg-[#F4F6F8] border-t border-[#EAECEF] flex items-center justify-between gap-2 shrink-0">
+            <div className="flex items-center gap-2 min-w-0 border-l-2 border-[#3563E9] pl-2.5">
+              <div className="min-w-0">
+                <div className="text-[10px] font-extrabold text-[#3563E9] flex items-center gap-1">
+                  <Pencil className="w-3 h-3" />
+                  <span>Editing message</span>
+                </div>
+                <div className="text-[11px] text-[#555A64] truncate">{editingMessage.content}</div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={cancelEdit}
+              className="p-1 rounded-full text-[#7E8695] hover:bg-white/80 shrink-0"
+              aria-label="Cancel editing"
+              title="Cancel editing"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
         {/* Replying-To Preview Bar */}
         {replyingToMessage && (
           <div className="px-3 py-2 bg-[#F4F6F8] border-t border-[#EAECEF] flex items-center justify-between gap-2 shrink-0">
@@ -1719,7 +1872,7 @@ export function MessagesModule({
                   Replying to {getSenderName(replyingToMessage.sender_id)}
                 </div>
                 <div className="text-[11px] text-[#555A64] truncate">
-                  {replyingToMessage.content}
+                  {replyingToMessage.audio_path ? 'Voice note' : replyingToMessage.content}
                 </div>
               </div>
             </div>
@@ -1899,7 +2052,9 @@ export function MessagesModule({
                 }}
                 onChange={(e) => setDraft(e.target.value)}
                 placeholder={
-                  replyingToMessage
+                  editingMessage
+                    ? 'Edit your message...'
+                    : replyingToMessage
                     ? 'Write your reply...'
                     : taggedCommitment
                       ? 'Add a note about this plan...'
@@ -1910,7 +2065,17 @@ export function MessagesModule({
               />
             </div>
 
-            {draft.trim() || taggedCommitment ? (
+            {editingMessage ? (
+              <button
+                type="submit"
+                disabled={!draft.trim()}
+                className="w-10 h-10 rounded-full bg-[#00BA88] text-white flex items-center justify-center shrink-0 shadow-sm active:scale-95 transition-transform disabled:opacity-50"
+                aria-label="Save edit"
+                title="Save edit"
+              >
+                <Check className="w-4 h-4 stroke-[2.6]" />
+              </button>
+            ) : draft.trim() || taggedCommitment ? (
               <button
                 type="submit"
                 className="w-10 h-10 rounded-full bg-[#00BA88] text-white flex items-center justify-center shrink-0 shadow-sm active:scale-95 transition-transform"

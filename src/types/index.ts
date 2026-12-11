@@ -165,6 +165,8 @@ export interface SpaceMessage {
   reactions?: Record<string, string[]> | null;
   seen_at?: string | null;
   seen_by?: string | null;
+  edited_at?: string | null;
+  deleted_at?: string | null;
   created_at: string;
 }
 

@@ -24,6 +24,7 @@ import { INITIAL_USER, INITIAL_SPACES, INITIAL_COMMITMENTS, INITIAL_RESTOCK, INI
 import { checkCommitmentClash } from './clash-detector';
 import { supabase, isSupabaseConfigured } from './supabase/client';
 import { rpcErrorMessage } from './rpc-errors';
+import { DELETED_MESSAGE_TEXT, canEditMessage } from './message-actions';
 import { initSoundUnlock, isSoundEnabled, setSoundEnabled, playMessageSound, playNotificationSound } from './sound';
 import { sendLocalNotification } from './notifications';
 import { PendingWriteTracker } from './pending-writes';
@@ -132,6 +133,7 @@ interface SynkContextType {
   prefetchVoiceNoteUrls: (audioPaths: string[]) => Promise<void>;
   toggleMessageReaction: (messageId: string, emoji: string) => void;
   deleteSpaceMessage: (id: string) => void;
+  editSpaceMessage: (id: string, content: string) => Result;
   markChatSeen: () => void;
   markSpaceMessagesSeen: (spaceId: string) => void;
   refreshMessages: () => Promise<void>;
@@ -2478,11 +2480,57 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const replaceMessageLocally = (id: string, patch: Partial<SpaceMessage>) => {
+    setSpaceMessages((prev) => {
+      const next = prev.map((m) => (m.id === id ? { ...m, ...patch } : m));
+      saveState(STORAGE_KEYS.MESSAGES, next);
+      return next;
+    });
+  };
+
+  const editSpaceMessage = (id: string, content: string): Result => {
+    const clean = content.trim();
+    const target = spaceMessages.find((m) => m.id === id);
+    if (!target) return { success: false, message: 'Message not found.' };
+    if (!clean) return { success: false, message: 'Message cannot be empty.' };
+    if (clean.length > 2000) return { success: false, message: 'Message is too long.' };
+    if (!canEditMessage(target, currentUser.id)) {
+      return { success: false, message: 'Messages can only be edited within 15 minutes.' };
+    }
+    if (clean === target.content) return { success: true };
+
+    const previous = { content: target.content, edited_at: target.edited_at ?? null };
+    replaceMessageLocally(id, { content: clean, edited_at: new Date().toISOString() });
+
+    if (cloud && isValidUUID(id)) {
+      cloud
+        .rpc('edit_space_message', { p_message_id: id, p_content: clean })
+        .then(({ data, error }) => {
+          if (error) {
+            replaceMessageLocally(id, previous);
+            reportError('edit message', error.message);
+            return;
+          }
+          if (data && typeof data === 'object' && 'id' in data) {
+            replaceMessageLocally(id, data as SpaceMessage);
+          }
+        });
+    }
+    return { success: true };
+  };
+
   const deleteSpaceMessage = (id: string) => {
     const target = spaceMessages.find((m) => m.id === id);
-    const updated = spaceMessages.filter((m) => m.id !== id);
-    setSpaceMessages(updated);
-    saveState(STORAGE_KEYS.MESSAGES, updated);
+    if (!target || target.deleted_at) return;
+    // "Delete for everyone": keep a placeholder so replies and flow stay intact
+    replaceMessageLocally(id, {
+      content: DELETED_MESSAGE_TEXT,
+      deleted_at: new Date().toISOString(),
+      audio_path: null,
+      audio_duration: null,
+      commitment_id: null,
+      reactions: {},
+    });
     if (target?.audio_path) {
       const cached = voiceUrlCacheRef.current.get(target.audio_path);
       if (cached?.url.startsWith('blob:')) {
@@ -2498,7 +2546,19 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
       }
     }
     if (cloud && isValidUUID(id)) {
-      persist('delete message', 'space_messages', cloud.from('space_messages').delete().eq('id', id));
+      const client = cloud;
+      client.rpc('delete_space_message', { p_message_id: id }).then(({ error }) => {
+        if (!error) return;
+        const fnMissing =
+          error.code === 'PGRST202' || /delete_space_message/i.test(error.message || '');
+        if (fnMissing) {
+          // Older database without the RPC: fall back to a hard delete
+          persist('delete message', 'space_messages', client.from('space_messages').delete().eq('id', id));
+          return;
+        }
+        reportError('delete message', error.message);
+        void loadTable('space_messages');
+      });
     }
   };
 
@@ -2810,6 +2870,7 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
         prefetchVoiceNoteUrls,
         toggleMessageReaction,
         deleteSpaceMessage,
+        editSpaceMessage,
         markChatSeen,
         markSpaceMessagesSeen,
         refreshMessages,
