@@ -167,6 +167,10 @@ export interface SpaceMessage {
   seen_by?: string | null;
   edited_at?: string | null;
   deleted_at?: string | null;
+  is_snap?: boolean | null;
+  snap_path?: string | null;
+  snap_viewed_by?: string[] | null;
+  snap_cleared_at?: string | null;
   created_at: string;
 }
 

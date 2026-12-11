@@ -7,6 +7,7 @@ import {
   normalizeVisionNote,
   type ScanMode,
 } from '@/lib/list-scanner';
+import { sanitizeScanHints } from '@/lib/scan-memory';
 
 export const maxDuration = 30;
 
@@ -45,7 +46,30 @@ interface RawVisionPayload {
   note?: { title?: string | null; content?: string | null };
 }
 
-function buildExtractionPrompt(mode: ScanMode, weekStartIso?: string): string {
+const HANDWRITING_TIPS = [
+  'Handwriting reading tips:',
+  '- Work line by line. Where letters are ambiguous (a/o, u/n, r/v, l/1, 0/O, 5/S, cursive joins), pick the reading that makes a real, plausible word for this kind of page.',
+  '- Never merge two written lines into one or split one line into two.',
+  '- If a word is hard to read, give your best guess instead of dropping the line. Only skip text that is crossed out.',
+  '- Keep the writer\'s own words and local names (English, Swahili or Sheng); do not translate or swap in synonyms.',
+].join('\n');
+
+function buildVocabularyHint(hints: string[]): string {
+  if (hints.length === 0) return '';
+  return [
+    'Words this household often writes (from their own lists and past corrections):',
+    JSON.stringify(hints),
+    'When a handwritten word closely matches one of these, use that exact spelling. Do NOT add any of these words unless they are actually written on the page.',
+  ].join('\n');
+}
+
+function buildExtractionPrompt(mode: ScanMode, weekStartIso?: string, hints: string[] = []): string {
+  return [buildBasePrompt(mode, weekStartIso), HANDWRITING_TIPS, buildVocabularyHint(hints)]
+    .filter(Boolean)
+    .join('\n\n');
+}
+
+function buildBasePrompt(mode: ScanMode, weekStartIso?: string): string {
   if (mode === 'meals') {
     const weekHint = weekStartIso
       ? `The current timetable week starts on Monday ${weekStartIso}. If the handwritten schedule lists weekdays (Monday..Sunday or Mon..Sun), put the weekday name in day_of_week and compute plan_date from Monday ${weekStartIso}. If an explicit calendar date is written, put it in plan_date (YYYY-MM-DD).`
@@ -279,9 +303,10 @@ async function scanWithGemini(
   imageBase64: string,
   mimeType: string,
   mode: ScanMode,
-  weekStartIso?: string
+  weekStartIso?: string,
+  hints: string[] = []
 ): Promise<{ payload: RawVisionPayload | null; modelUsed?: string; errorReason?: string }> {
-  const promptText = buildExtractionPrompt(mode, weekStartIso);
+  const promptText = buildExtractionPrompt(mode, weekStartIso, hints);
   const tried = new Set<string>();
   const errors: string[] = [];
 
@@ -358,7 +383,8 @@ async function scanWithOpenAI(
   imageBase64: string,
   mimeType: string,
   mode: ScanMode,
-  weekStartIso?: string
+  weekStartIso?: string,
+  hints: string[] = []
 ): Promise<{ payload: RawVisionPayload | null; errorReason?: string }> {
   try {
     const res = await fetch('https://api.openai.com/v1/chat/completions', {
@@ -375,7 +401,7 @@ async function scanWithOpenAI(
           {
             role: 'user',
             content: [
-              { type: 'text', text: buildExtractionPrompt(mode, weekStartIso) },
+              { type: 'text', text: buildExtractionPrompt(mode, weekStartIso, hints) },
               {
                 type: 'image_url',
                 image_url: {
@@ -423,6 +449,7 @@ export async function POST(req: NextRequest) {
     mimeType?: string;
     mode?: string;
     weekStartIso?: string;
+    hints?: unknown;
   };
   try {
     body = (await req.json()) as {
@@ -451,6 +478,8 @@ export async function POST(req: NextRequest) {
     typeof body.weekStartIso === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.weekStartIso)
       ? body.weekStartIso
       : undefined;
+
+  const hints = sanitizeScanHints(body.hints);
 
   if (!imageBase64 || imageBase64.length > MAX_BASE64_LENGTH) {
     return NextResponse.json(
@@ -481,13 +510,13 @@ export async function POST(req: NextRequest) {
     let errorReason: string | undefined;
 
     if (geminiKey) {
-      const geminiRes = await scanWithGemini(geminiKey, imageBase64, mimeType, mode, weekStartIso);
+      const geminiRes = await scanWithGemini(geminiKey, imageBase64, mimeType, mode, weekStartIso, hints);
       payload = geminiRes.payload;
       errorReason = geminiRes.errorReason;
     }
 
     if (!payload && openaiKey) {
-      const openaiRes = await scanWithOpenAI(openaiKey, imageBase64, mimeType, mode, weekStartIso);
+      const openaiRes = await scanWithOpenAI(openaiKey, imageBase64, mimeType, mode, weekStartIso, hints);
       payload = openaiRes.payload;
       if (!payload && openaiRes.errorReason) {
         errorReason = openaiRes.errorReason;

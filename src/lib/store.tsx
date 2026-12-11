@@ -24,7 +24,7 @@ import { INITIAL_USER, INITIAL_SPACES, INITIAL_COMMITMENTS, INITIAL_RESTOCK, INI
 import { checkCommitmentClash } from './clash-detector';
 import { supabase, isSupabaseConfigured } from './supabase/client';
 import { rpcErrorMessage } from './rpc-errors';
-import { DELETED_MESSAGE_TEXT, canEditMessage } from './message-actions';
+import { DELETED_MESSAGE_TEXT, SNAP_MAX_BYTES, SNAP_MESSAGE_TEXT, canEditMessage } from './message-actions';
 import { initSoundUnlock, isSoundEnabled, setSoundEnabled, playMessageSound, playNotificationSound } from './sound';
 import { sendLocalNotification } from './notifications';
 import { PendingWriteTracker } from './pending-writes';
@@ -134,6 +134,9 @@ interface SynkContextType {
   toggleMessageReaction: (messageId: string, emoji: string) => void;
   deleteSpaceMessage: (id: string) => void;
   editSpaceMessage: (id: string, content: string) => Result;
+  sendSnap: (spaceId: string, image: Blob, replyToId?: string | null) => Promise<Result>;
+  openSnap: (messageId: string) => Promise<{ success: boolean; url?: string; message?: string }>;
+  expireOldSnaps: (spaceId: string) => Promise<void>;
   markChatSeen: () => void;
   markSpaceMessagesSeen: (spaceId: string) => void;
   refreshMessages: () => Promise<void>;
@@ -2530,7 +2533,11 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
       audio_duration: null,
       commitment_id: null,
       reactions: {},
+      snap_path: null,
     });
+    if (cloud && target.is_snap && target.snap_path && !target.snap_path.startsWith('blob:')) {
+      void cloud.storage.from('snaps').remove([target.snap_path]);
+    }
     if (target?.audio_path) {
       const cached = voiceUrlCacheRef.current.get(target.audio_path);
       if (cached?.url.startsWith('blob:')) {
@@ -2560,6 +2567,163 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
         void loadTable('space_messages');
       });
     }
+  };
+
+  const sendSnap = async (spaceId: string, image: Blob, replyToId?: string | null): Promise<Result> => {
+    const targetSpace = spaces.find((s) => s.id === spaceId);
+    if (!targetSpace || (targetSpace.space_type !== 'couple' && targetSpace.space_type !== 'circle')) {
+      return { success: false, message: 'Pick a shared couple or friend space first.' };
+    }
+    if (!image || image.size === 0) {
+      return { success: false, message: 'That photo was empty. Please try another.' };
+    }
+    if (image.size > SNAP_MAX_BYTES) {
+      return { success: false, message: 'Snap is too large. Please try another photo.' };
+    }
+
+    let validReplyToId: string | null = null;
+    if (replyToId) {
+      const refMsg = spaceMessages.find((m) => m.id === replyToId && m.space_id === targetSpace.id);
+      if (refMsg) validReplyToId = refMsg.id;
+    }
+
+    const msgId = generateUUID();
+    const senderId = authUserId || currentUser.id;
+    const isCloudSend = Boolean(cloud && authUserId && isValidUUID(targetSpace.id));
+    const storagePath = isCloudSend
+      ? `${targetSpace.id}/${senderId}/${msgId}.jpg`
+      : URL.createObjectURL(image);
+
+    const newMsg: SpaceMessage = {
+      id: msgId,
+      space_id: targetSpace.id,
+      sender_id: senderId,
+      content: SNAP_MESSAGE_TEXT,
+      reply_to_id: validReplyToId,
+      is_snap: true,
+      snap_path: storagePath,
+      snap_viewed_by: [],
+      seen_at: null,
+      seen_by: null,
+      created_at: new Date().toISOString(),
+    };
+
+    seenMessageIdsRef.current.add(newMsg.id);
+    setSpaceMessages((prev) => {
+      const next = [...prev, newMsg];
+      saveState(STORAGE_KEYS.MESSAGES, next);
+      return next;
+    });
+
+    if (!isCloudSend || !cloud || !authUserId) return { success: true };
+
+    const rollBack = () => {
+      setSpaceMessages((prev) => {
+        const rolledBack = prev.filter((m) => m.id !== msgId);
+        saveState(STORAGE_KEYS.MESSAGES, rolledBack);
+        return rolledBack;
+      });
+    };
+
+    setSendingMessageIds((prev) => [...prev, msgId]);
+    try {
+      const { error: uploadError } = await cloud.storage
+        .from('snaps')
+        .upload(storagePath, image, { contentType: 'image/jpeg', upsert: false });
+      if (uploadError) {
+        reportError('upload snap', uploadError.message);
+        rollBack();
+        return { success: false, message: 'Could not upload the snap. Please try again.' };
+      }
+
+      const payload: Record<string, unknown> = {
+        id: msgId,
+        space_id: targetSpace.id,
+        sender_id: authUserId,
+        content: SNAP_MESSAGE_TEXT,
+        is_snap: true,
+        snap_path: storagePath,
+      };
+      if (validReplyToId && isValidUUID(validReplyToId)) payload.reply_to_id = validReplyToId;
+
+      const { error: insertError } = await cloud.from('space_messages').insert(payload);
+      if (insertError) {
+        void cloud.storage.from('snaps').remove([storagePath]);
+        reportError('send snap', insertError.message);
+        rollBack();
+        return { success: false, message: 'Could not send the snap. Please try again.' };
+      }
+    } finally {
+      setSendingMessageIds((prev) => prev.filter((id) => id !== msgId));
+    }
+    return { success: true };
+  };
+
+  const openSnap = async (
+    messageId: string
+  ): Promise<{ success: boolean; url?: string; message?: string }> => {
+    const target = spaceMessages.find((m) => m.id === messageId);
+    const uid = authUserId || currentUser.id;
+    if (!target || !target.is_snap) return { success: false, message: 'Snap not found.' };
+    if (!target.snap_path) return { success: false, message: 'This snap has disappeared.' };
+    if ((target.snap_viewed_by || []).includes(uid)) {
+      return { success: false, message: 'You already opened this snap.' };
+    }
+
+    const markViewedLocally = (cleared: boolean) => {
+      replaceMessageLocally(messageId, {
+        snap_viewed_by: [...(target.snap_viewed_by || []), uid],
+        ...(cleared ? { snap_path: null, snap_cleared_at: new Date().toISOString() } : {}),
+      });
+    };
+
+    // Demo / offline snaps live in a local object URL
+    if (target.snap_path.startsWith('blob:') || !cloud || !isValidUUID(messageId)) {
+      markViewedLocally(false);
+      return { success: true, url: target.snap_path };
+    }
+
+    // Download first so the photo is safe in memory before the file is removed
+    const { data: file, error: downloadError } = await cloud.storage
+      .from('snaps')
+      .download(target.snap_path);
+    if (downloadError || !file) {
+      void loadTable('space_messages');
+      return { success: false, message: 'This snap has disappeared.' };
+    }
+    const url = URL.createObjectURL(file);
+
+    const { data, error } = await cloud.rpc('open_space_snap', { p_message_id: messageId });
+    if (error) {
+      URL.revokeObjectURL(url);
+      reportError('open snap', error.message);
+      return { success: false, message: 'Could not open the snap. Please try again.' };
+    }
+    const result = (data || {}) as { status?: string; path?: string | null; cleanup?: boolean };
+    if (result.status !== 'opened') {
+      URL.revokeObjectURL(url);
+      markViewedLocally(result.status === 'gone');
+      return {
+        success: false,
+        message: result.status === 'already_opened' ? 'You already opened this snap.' : 'This snap has disappeared.',
+      };
+    }
+
+    markViewedLocally(Boolean(result.cleanup));
+    if (result.cleanup && result.path) {
+      void cloud.storage.from('snaps').remove([result.path]);
+    }
+    return { success: true, url };
+  };
+
+  const expireOldSnaps = async (spaceId: string) => {
+    if (!cloud || !isValidUUID(spaceId)) return;
+    const { data, error } = await cloud.rpc('expire_space_snaps', { p_space_id: spaceId });
+    if (error) return; // older database or transient error: harmless, try again next time
+    const paths = Array.isArray(data) ? (data as string[]).filter(Boolean) : [];
+    if (paths.length === 0) return;
+    await cloud.storage.from('snaps').remove(paths);
+    void loadTable('space_messages');
   };
 
   const markChatSeen = useCallback(() => {
@@ -2871,6 +3035,9 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
         toggleMessageReaction,
         deleteSpaceMessage,
         editSpaceMessage,
+        sendSnap,
+        openSnap,
+        expireOldSnaps,
         markChatSeen,
         markSpaceMessagesSeen,
         refreshMessages,
