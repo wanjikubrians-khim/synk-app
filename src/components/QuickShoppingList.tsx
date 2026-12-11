@@ -12,6 +12,7 @@ import {
   ImageDown,
   ListPlus,
   MapPin,
+  MoreHorizontal,
   Plus,
   Tag,
   Trash2,
@@ -153,6 +154,9 @@ export function QuickShoppingList({
   const [budgetModalError, setBudgetModalError] = useState<string | null>(null);
 
   const newLineInputRef = useRef<HTMLInputElement | null>(null);
+  const composerRef = useRef<HTMLDivElement | null>(null);
+  const [composerFocused, setComposerFocused] = useState(false);
+  const [showMoreActions, setShowMoreActions] = useState(false);
 
   const showToast = (msg: string) => {
     setStatusToast(msg);
@@ -185,7 +189,8 @@ export function QuickShoppingList({
     spaceItems.forEach((item) => {
       if (item.list_name?.trim()) set.add(item.list_name.trim());
     });
-    DEFAULT_LISTS.forEach((l) => set.add(l));
+    // Suggested lists only fill in when the space has none yet, to keep the row calm
+    if (set.size === 0) set.add(DEFAULT_LISTS[0]);
 
     return Array.from(set).sort((a, b) => {
       const aCount = spaceItems.filter((i) => i.list_name === a && !i.is_checked).length;
@@ -257,6 +262,9 @@ export function QuickShoppingList({
   );
   const hasStopGroups = groupedPending.some((g) => g.stop !== '');
   const totalAllPending = spaceItems.filter((i) => !i.is_checked).length;
+  const listsWithPendingCount = new Set(
+    pendingItems.map((i) => (i.list_name || '').trim().toLowerCase())
+  ).size;
 
   const targetListForNewItem =
     selectedList === 'All'
@@ -265,8 +273,6 @@ export function QuickShoppingList({
         : availableLists[0] || 'Supermarket'
       : selectedList;
   const effectiveNewItemDate = selectedDate !== 'all' ? selectedDate : newItemDate;
-  const activeDateChipLabel =
-    selectedDate === 'all' ? 'All Dates' : formatShortDate(selectedDate);
   const activeDateFullLabel =
     selectedDate === 'all' ? 'All Dates' : formatFullDateLabel(selectedDate);
 
@@ -792,6 +798,9 @@ export function QuickShoppingList({
   const renderPendingRow = (item: QuickShoppingItem) => {
     const currentVal = editingValues[item.id] ?? item.title;
     const itemDateIso = getItemDate(item);
+    // Only label rows with list / date when that actually tells them apart
+    const showListTag = selectedList === 'All' && listsWithPendingCount > 1;
+    const showDateTag = selectedDate === 'all' && savedDates.length > 1 && Boolean(itemDateIso);
     return (
       <div key={item.id} className="px-4 py-2.5 flex items-center gap-2.5 group">
         <button
@@ -823,14 +832,17 @@ export function QuickShoppingList({
           <button
             type="button"
             onClick={() => openOrganizeModal(item)}
-            className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#F4F6F8] text-[#555A64] hover:bg-[#E6F8F3] hover:text-[#00BA88] whitespace-nowrap inline-flex items-center gap-1 transition-colors active:scale-95"
+            className={`text-[10px] font-bold rounded-full text-[#A3AAB8] hover:bg-[#E6F8F3] hover:text-[#00BA88] whitespace-nowrap inline-flex items-center gap-1 transition-colors active:scale-95 ${
+              showListTag ? 'px-2 py-0.5 bg-[#F4F6F8] text-[#555A64]' : 'p-1.5'
+            }`}
             title="Move to another list or set shop/stop"
+            aria-label={`Move ${item.title} or set shop`}
           >
-            <ArrowRightLeft className="w-2.5 h-2.5 shrink-0" />
-            <span>{selectedList === 'All' ? item.list_name : 'Move / Stop'}</span>
+            <ArrowRightLeft className="w-3 h-3 shrink-0" />
+            {showListTag && <span>{item.list_name}</span>}
           </button>
 
-          {selectedDate === 'all' && itemDateIso && (
+          {showDateTag && (
             <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#E6F8F3] text-[#00BA88] whitespace-nowrap">
               {formatShortDate(itemDateIso)}
             </span>
@@ -923,7 +935,8 @@ export function QuickShoppingList({
         </button>
       </div>
 
-      {/* Date Filter Strip: All Dates + saved list dates + direct Select Date */}
+      {/* Date Filter Strip: only when items span more than one day (or a date is picked) */}
+      {(savedDates.length > 1 || selectedDate !== 'all') && (
       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
         <button
           type="button"
@@ -970,26 +983,8 @@ export function QuickShoppingList({
           );
         })}
 
-        <label
-          className="relative px-2.5 py-1 rounded-full text-[11px] font-bold whitespace-nowrap shrink-0 bg-white text-[#555A64] border border-black/[0.05] hover:border-black/[0.12] flex items-center gap-1 cursor-pointer"
-          title="Select a date"
-        >
-          <Calendar className="w-3 h-3 text-[#00BA88]" />
-          <span>Select Date</span>
-          <input
-            type="date"
-            value={effectiveNewItemDate}
-            onChange={(e) => {
-              if (e.target.value) {
-                setSelectedDate(e.target.value);
-                setNewItemDate(e.target.value);
-              }
-            }}
-            className="absolute inset-0 opacity-0 cursor-pointer"
-            aria-label="Select list date"
-          />
-        </label>
       </div>
+      )}
 
       {/* Inline Custom List Name + Date Creator */}
       {showNewListInput && (
@@ -1020,6 +1015,20 @@ export function QuickShoppingList({
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
+          {DEFAULT_LISTS.some((l) => !availableLists.includes(l)) && (
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {DEFAULT_LISTS.filter((l) => !availableLists.includes(l)).map((suggestion) => (
+                <button
+                  key={suggestion}
+                  type="button"
+                  onClick={() => setNewListName(suggestion)}
+                  className="px-2.5 py-1 rounded-full bg-[#F4F6F8] text-[11px] font-bold text-[#555A64] hover:text-[#111315]"
+                >
+                  {suggestion}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#F4F6F8]">
             <input
               type="date"
@@ -1048,84 +1057,100 @@ export function QuickShoppingList({
       {/* CONTINUOUS CHECKLIST PAD (Write all items in one space)*/}
       {/* ====================================================== */}
       <div className="bg-white rounded-[28px] shadow-card border border-black/[0.03] overflow-hidden">
-        {/* Pad Header: List Title + Date + Action Controls */}
-        <div className="px-4 py-3 border-b border-[#F4F6F8] bg-[#FAFAFB] space-y-2.5">
-          <div className="min-w-0 space-y-0.5">
-            <div className="flex items-center gap-1.5 min-w-0">
+        {/* Pad Header: title, count and compact actions */}
+        <div className="px-4 py-3 border-b border-[#F4F6F8]">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
               <h3 className="text-sm font-extrabold text-[#111315] truncate">
-                {selectedList === 'All' ? 'All Quick Lists' : selectedList}
+                {selectedList === 'All' ? 'All Lists' : selectedList}
               </h3>
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#E6F8F3] text-[#00BA88] shrink-0 whitespace-nowrap">
-                {activeDateChipLabel}
-              </span>
+              <p className="text-[11px] font-medium text-[#7E8695] truncate">
+                {pendingItems.length === 0
+                  ? 'Nothing left to get'
+                  : `${pendingItems.length} ${pendingItems.length === 1 ? 'item' : 'items'} left`}
+                {selectedDate !== 'all' ? ` · ${activeDateFullLabel}` : ''}
+              </p>
             </div>
-            <p className="text-[11px] font-medium text-[#7E8695] truncate">
-              {selectedDate === 'all'
-                ? `${pendingItems.length} ${pendingItems.length === 1 ? 'item' : 'items'} left across all dates`
-                : `${activeDateFullLabel} · ${pendingItems.length} ${pendingItems.length === 1 ? 'item' : 'items'} left`}
-            </p>
+
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowScanner(true)}
+                className="w-8 h-8 rounded-full bg-[#F4F6F8] text-[#555A64] hover:text-[#111315] flex items-center justify-center active:scale-95 transition-all"
+                title="Scan a handwritten list photo"
+                aria-label="Scan a handwritten list photo"
+              >
+                <Camera className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowBulkDraft((prev) => !prev)}
+                className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors active:scale-95 ${
+                  showBulkDraft ? 'bg-[#181A1D] text-white' : 'bg-[#F4F6F8] text-[#555A64] hover:text-[#111315]'
+                }`}
+                title="Paste or write multiple lines at once"
+                aria-label="Paste or write multiple lines at once"
+              >
+                <ListPlus className="w-4 h-4" />
+              </button>
+              {filteredItems.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowMoreActions((prev) => !prev)}
+                  className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors active:scale-95 ${
+                    showMoreActions ? 'bg-[#181A1D] text-white' : 'bg-[#F4F6F8] text-[#555A64] hover:text-[#111315]'
+                  }`}
+                  title="Share or budget this list"
+                  aria-label="More list actions"
+                  aria-expanded={showMoreActions}
+                >
+                  <MoreHorizontal className="w-4 h-4" />
+                </button>
+              )}
+            </div>
           </div>
 
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <button
-              type="button"
-              onClick={() => setShowScanner(true)}
-              className="px-2.5 py-1.5 rounded-full bg-[#E6F8F3] text-[#00BA88] text-[11px] font-bold flex items-center gap-1 whitespace-nowrap hover:bg-[#d6f6e1] active:scale-95 transition-all"
-              title="Scan a handwritten list photo"
-            >
-              <Camera className="w-3.5 h-3.5" />
-              <span>Scan</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowBulkDraft((prev) => !prev)}
-              className={`px-2.5 py-1.5 rounded-full text-[11px] font-bold flex items-center gap-1 whitespace-nowrap transition-colors active:scale-95 ${
-                showBulkDraft
-                  ? 'bg-[#181A1D] text-white'
-                  : 'bg-[#F4F6F8] text-[#555A64] hover:text-[#111315]'
-              }`}
-              title="Paste or write multiple lines at once"
-            >
-              <ListPlus className="w-3.5 h-3.5" />
-              <span>Multi-line</span>
-            </button>
-
-            {filteredItems.length > 0 && (
-              <>
-                <button
-                  type="button"
-                  onClick={openBudgetModal}
-                  className="px-2.5 py-1.5 rounded-full bg-[#181A1D] text-white text-[11px] font-bold flex items-center gap-1 whitespace-nowrap hover:bg-[#2a2e33] active:scale-95 transition-all"
-                  title="Send these items to Budget Planner to add prices"
-                >
-                  <Calculator className="w-3.5 h-3.5 text-[#00BA88]" />
-                  <span>Budget</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleShareWhatsAppText}
-                  className="px-2.5 py-1.5 rounded-full bg-[#E6F8F3] text-[#111315] text-[11px] font-bold flex items-center gap-1 whitespace-nowrap hover:bg-[#d6f6e1] active:scale-95 transition-all"
-                  title="Send list as WhatsApp text"
-                >
-                  <WhatsAppIcon className="w-3.5 h-3.5 text-[#25D366]" />
-                  <span>Text</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => void handleShareOrSaveImage()}
-                  disabled={exportingImage}
-                  className="px-2.5 py-1.5 rounded-full bg-[#F4F6F8] text-[#111315] text-[11px] font-bold flex items-center gap-1 whitespace-nowrap hover:bg-[#EAECEF] active:scale-95 transition-all disabled:opacity-50"
-                  title="Share or save list as image"
-                >
-                  <ImageDown className="w-3.5 h-3.5 text-[#00BA88]" />
-                  <span>Image</span>
-                </button>
-              </>
-            )}
-          </div>
+          {showMoreActions && filteredItems.length > 0 && (
+            <div className="mt-2.5 grid grid-cols-3 gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowMoreActions(false);
+                  openBudgetModal();
+                }}
+                className="py-2 rounded-xl bg-[#F4F6F8] text-[#111315] text-[11px] font-bold flex items-center justify-center gap-1 active:scale-95 transition-all"
+                title="Send these items to Budget Planner to add prices"
+              >
+                <Calculator className="w-3.5 h-3.5 text-[#00BA88]" />
+                <span>Budget</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowMoreActions(false);
+                  handleShareWhatsAppText();
+                }}
+                className="py-2 rounded-xl bg-[#F4F6F8] text-[#111315] text-[11px] font-bold flex items-center justify-center gap-1 active:scale-95 transition-all"
+                title="Send list as WhatsApp text"
+              >
+                <WhatsAppIcon className="w-3.5 h-3.5 text-[#25D366]" />
+                <span>WhatsApp</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowMoreActions(false);
+                  void handleShareOrSaveImage();
+                }}
+                disabled={exportingImage}
+                className="py-2 rounded-xl bg-[#F4F6F8] text-[#111315] text-[11px] font-bold flex items-center justify-center gap-1 active:scale-95 transition-all disabled:opacity-50"
+                title="Share or save list as image"
+              >
+                <ImageDown className="w-3.5 h-3.5 text-[#00BA88]" />
+                <span>Image</span>
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Optional Multi-line Bulk Textarea Mode */}
@@ -1201,90 +1226,121 @@ export function QuickShoppingList({
               ))
             : pendingItems.map((item) => renderPendingRow(item))}
 
-          {/* Target List + Optional Shop/Stop Selector Bar above Input */}
-          <div className="px-4 pt-2.5 pb-1.5 bg-[#FAFAFB]/80 flex items-center gap-2 flex-wrap">
-            <div className="inline-flex items-center gap-1.5 bg-white border border-black/[0.06] rounded-full px-2.5 py-1">
-              <Tag className="w-3 h-3 text-[#00BA88] shrink-0" />
-              <select
-                value={targetListForNewItem}
-                onChange={(e) => {
-                  const chosen = e.target.value;
-                  setDraftListName(chosen);
-                  if (selectedList !== 'All') {
-                    setSelectedList(chosen);
-                  }
-                }}
-                aria-label="Choose list for new items"
-                className="bg-transparent text-[11px] font-bold text-[#111315] focus:outline-none cursor-pointer pr-1"
-              >
-                {availableLists.map((listName) => (
-                  <option key={listName} value={listName}>
-                    {listName}
-                  </option>
-                ))}
-              </select>
+          {pendingItems.length === 0 && (
+            <div className="px-4 pt-4 pb-1 text-[11px] text-[#A3AAB8]">
+              Type an item below, paste a list, or scan a photo.
             </div>
+          )}
 
-            <div className="flex-1 min-w-[140px] inline-flex items-center gap-1.5 bg-white border border-black/[0.06] rounded-full px-2.5 py-1">
-              <MapPin className="w-3 h-3 text-[#7E8695] shrink-0" />
+          {/* Always-ready add line; list / shop / date options appear while typing */}
+          <div
+            ref={composerRef}
+            onFocus={() => setComposerFocused(true)}
+            onBlur={() => {
+              setTimeout(() => {
+                const root = composerRef.current;
+                if (root && !root.contains(document.activeElement)) setComposerFocused(false);
+              }, 150);
+            }}
+          >
+            <div className="px-4 py-3 flex items-center gap-3">
+              <span className="w-5 h-5 rounded-md border-2 border-dashed border-[#C5CCD6] flex items-center justify-center shrink-0 text-[#A3AAB8]">
+                <Plus className="w-3 h-3 stroke-[2.6]" />
+              </span>
+
               <input
+                ref={newLineInputRef}
                 type="text"
-                list="quick-list-stop-suggestions"
-                value={draftStop}
-                onChange={(e) => setDraftStop(e.target.value)}
-                placeholder="Shop / stop (optional, e.g. Kamukunji)"
-                maxLength={40}
-                className="flex-1 min-w-0 bg-transparent text-[11px] font-semibold text-[#111315] placeholder-[#A3AAB8] focus:outline-none"
+                value={draftLine}
+                onChange={(e) => setDraftLine(e.target.value)}
+                onKeyDown={handleDraftKeyDown}
+                onPaste={handleDraftPaste}
+                placeholder={
+                  selectedList === 'All' ? `Add item to ${targetListForNewItem}...` : 'Add an item...'
+                }
+                maxLength={160}
+                disabled={spaces.length === 0}
+                className="flex-1 min-w-0 bg-transparent text-[16px] sm:text-xs font-semibold text-[#111315] placeholder-[#A3AAB8] focus:outline-none py-0.5"
               />
-              {draftStop && (
+
+              {draftLine.trim() && (
                 <button
                   type="button"
-                  onClick={() => setDraftStop('')}
-                  className="text-[#A3AAB8] hover:text-[#111315]"
-                  aria-label="Clear shop stop"
+                  onClick={commitDraftLine}
+                  className="px-3 py-1 rounded-full bg-[#181A1D] text-white text-[11px] font-bold whitespace-nowrap active:scale-95 transition-transform shrink-0"
                 >
-                  <X className="w-3 h-3" />
+                  Add
                 </button>
               )}
-              <datalist id="quick-list-stop-suggestions">
-                {knownStops.map((stop) => (
-                  <option key={stop} value={stop} />
-                ))}
-              </datalist>
             </div>
-          </div>
 
-          {/* Always-Ready Next Checkbox Line */}
-          <div className="px-4 py-3 flex items-center gap-3 bg-[#FAFAFB]/70 border-t-0">
-            <span className="w-5 h-5 rounded-md border-2 border-dashed border-[#C5CCD6] flex items-center justify-center shrink-0 text-[#A3AAB8]">
-              <Plus className="w-3 h-3 stroke-[2.6]" />
-            </span>
+            {(composerFocused || draftLine.trim() || draftStop.trim()) && (
+              <div className="px-4 pb-3 -mt-1 flex items-center gap-1.5 flex-wrap">
+                {selectedList === 'All' && (
+                  <div className="inline-flex items-center gap-1 bg-[#F4F6F8] rounded-full px-2.5 py-1">
+                    <Tag className="w-3 h-3 text-[#00BA88] shrink-0" />
+                    <select
+                      value={targetListForNewItem}
+                      onChange={(e) => setDraftListName(e.target.value)}
+                      aria-label="Choose list for new items"
+                      className="bg-transparent text-[11px] font-bold text-[#111315] focus:outline-none cursor-pointer"
+                    >
+                      {availableLists.map((listName) => (
+                        <option key={listName} value={listName}>
+                          {listName}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
 
-            <input
-              ref={newLineInputRef}
-              type="text"
-              value={draftLine}
-              onChange={(e) => setDraftLine(e.target.value)}
-              onKeyDown={handleDraftKeyDown}
-              onPaste={handleDraftPaste}
-              placeholder={
-                draftStop.trim()
-                  ? `Add item at ${draftStop.trim()} (${targetListForNewItem})...`
-                  : `Add item to ${targetListForNewItem} (${formatShortDate(effectiveNewItemDate)})...`
-              }
-              maxLength={160}
-              disabled={spaces.length === 0}
-              className="flex-1 min-w-0 bg-transparent text-xs font-semibold text-[#111315] placeholder-[#A3AAB8] focus:outline-none py-0.5"
-            />
+                <div className="flex-1 min-w-[120px] inline-flex items-center gap-1 bg-[#F4F6F8] rounded-full px-2.5 py-1">
+                  <MapPin className="w-3 h-3 text-[#7E8695] shrink-0" />
+                  <input
+                    type="text"
+                    list="quick-list-stop-suggestions"
+                    value={draftStop}
+                    onChange={(e) => setDraftStop(e.target.value)}
+                    placeholder="Shop (optional)"
+                    maxLength={40}
+                    className="flex-1 min-w-0 bg-transparent text-[16px] sm:text-[11px] font-semibold text-[#111315] placeholder-[#A3AAB8] focus:outline-none"
+                  />
+                  {draftStop && (
+                    <button
+                      type="button"
+                      onClick={() => setDraftStop('')}
+                      className="text-[#A3AAB8] hover:text-[#111315]"
+                      aria-label="Clear shop stop"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                  <datalist id="quick-list-stop-suggestions">
+                    {knownStops.map((stop) => (
+                      <option key={stop} value={stop} />
+                    ))}
+                  </datalist>
+                </div>
 
-            {draftLine.trim() && (
-              <button
-                type="button"
-                onClick={commitDraftLine}
-                className="px-3 py-1 rounded-full bg-[#181A1D] text-white text-[11px] font-bold whitespace-nowrap active:scale-95 transition-transform shrink-0"
-              >
-                Add
-              </button>
+                <label
+                  className="relative inline-flex items-center gap-1 bg-[#F4F6F8] rounded-full px-2.5 py-1 text-[11px] font-bold text-[#555A64] cursor-pointer"
+                  title="Date for new items"
+                >
+                  <Calendar className="w-3 h-3 text-[#00BA88]" />
+                  <span>{effectiveNewItemDate === todayIso ? 'Today' : formatShortDate(effectiveNewItemDate)}</span>
+                  <input
+                    type="date"
+                    value={effectiveNewItemDate}
+                    onChange={(e) => {
+                      if (!e.target.value) return;
+                      setNewItemDate(e.target.value);
+                      if (selectedDate !== 'all') setSelectedDate(e.target.value);
+                    }}
+                    className="absolute inset-0 opacity-0 cursor-pointer"
+                    aria-label="Date for new items"
+                  />
+                </label>
+              </div>
             )}
           </div>
         </div>
