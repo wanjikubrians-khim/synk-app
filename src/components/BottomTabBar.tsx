@@ -11,6 +11,8 @@ interface BottomTabBarProps {
   restockBadgeCount?: number;
   chatBadgeCount?: number;
   hidden?: boolean;
+  /** Tabs turned off for the current space */
+  hiddenTabs?: MobileTab[];
 }
 
 export function BottomTabBar({
@@ -19,10 +21,12 @@ export function BottomTabBar({
   restockBadgeCount = 0,
   chatBadgeCount = 0,
   hidden = false,
+  hiddenTabs = [],
 }: BottomTabBarProps) {
   if (hidden) return null;
 
-  const tabs: { key: MobileTab; label: string; icon: React.ElementType; badge?: number }[] = [
+  type TabDef = { key: MobileTab; label: string; icon: React.ElementType; badge?: number };
+  const allTabs: TabDef[] = [
     { key: 'dates', label: 'Dates', icon: Calendar },
     { key: 'restock', label: 'Restock', icon: ShoppingBag, badge: restockBadgeCount },
     { key: 'meals', label: 'Meals', icon: Utensils },
@@ -30,6 +34,7 @@ export function BottomTabBar({
     { key: 'chat', label: 'Chat', icon: MessageCircle, badge: chatBadgeCount },
     { key: 'notes', label: 'Notes', icon: NotebookPen },
   ];
+  const tabs = allTabs.filter((tab) => !hiddenTabs.includes(tab.key));
 
   return (
     <div className="fixed bottom-4 inset-x-0 z-30 pointer-events-none flex justify-center px-3">

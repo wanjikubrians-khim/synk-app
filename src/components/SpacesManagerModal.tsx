@@ -11,6 +11,7 @@ import {
   Edit3,
   Home,
   KeyRound,
+  LayoutGrid,
   LogOut,
   Plus,
   Search,
@@ -23,6 +24,8 @@ import {
 } from 'lucide-react';
 import { createWhatsAppShareUrl } from '@/lib/whatsapp';
 import { WhatsAppIcon } from './icons/WhatsAppIcon';
+import { SPACE_PAGE_OPTIONS, normalizeHiddenPages, toggleHiddenPage } from '@/lib/space-pages';
+import type { SpacePage } from '@/types';
 
 export type SpacesModalMode = 'switch' | 'create' | 'join' | 'manage';
 
@@ -99,6 +102,8 @@ export function SpacesManagerModal({
   const [renameInput, setRenameInput] = useState('');
   const [renameStatus, setRenameStatus] = useState<{ text: string; isError?: boolean } | null>(null);
   const [isSavingRename, setIsSavingRename] = useState(false);
+  const [pagesStatus, setPagesStatus] = useState<{ text: string; isError?: boolean } | null>(null);
+  const [savingPage, setSavingPage] = useState<SpacePage | null>(null);
 
   // Manage Space: member / space action state
   const [actionError, setActionError] = useState<string | null>(null);
@@ -257,6 +262,21 @@ export function SpacesManagerModal({
   const isOwnerOfManaged =
     Boolean(managedSpace) &&
     (currentMemberRecord?.role === 'owner' || managedSpace?.created_by === currentUser.id);
+
+  const handleTogglePage = async (page: SpacePage) => {
+    if (!managedSpace || !isOwnerOfManaged || savingPage) return;
+    setSavingPage(page);
+    setPagesStatus(null);
+    try {
+      const next = toggleHiddenPage(managedSpace.hidden_pages, page);
+      const res = await updateSpace(managedSpace.id, { hidden_pages: next });
+      if (!res.success) {
+        setPagesStatus({ text: res.message || 'Could not update pages.', isError: true });
+      }
+    } finally {
+      setSavingPage(null);
+    }
+  };
 
   const handleRenameSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -995,6 +1015,65 @@ export function SpacesManagerModal({
                   }`}
                 >
                   {renameStatus.text}
+                </div>
+              )}
+            </div>
+
+            {/* Pages shown in this space */}
+            <div className="p-3.5 rounded-2xl bg-[#F9FAFB] border border-[#EAECEF] space-y-2.5">
+              <div>
+                <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#111315]">
+                  <LayoutGrid className="w-3.5 h-3.5 text-[#00BA88]" />
+                  <span>Pages in this space</span>
+                </div>
+                <p className="text-[10px] text-[#7E8695] mt-0.5">
+                  {isOwnerOfManaged
+                    ? 'Turn off pages this space does not need. Plans, Chat and Notes always stay. Nothing is deleted.'
+                    : 'Only the space owner can change which pages show here.'}
+                </p>
+              </div>
+              <div className="space-y-1.5">
+                {SPACE_PAGE_OPTIONS.map((opt) => {
+                  const hidden = normalizeHiddenPages(managedSpace.hidden_pages).includes(opt.key);
+                  const isOn = !hidden;
+                  return (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      role="switch"
+                      aria-checked={isOn}
+                      disabled={!isOwnerOfManaged || savingPage !== null}
+                      onClick={() => void handleTogglePage(opt.key)}
+                      className="w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl bg-white border border-black/[0.04] text-left disabled:cursor-not-allowed active:scale-[0.99] transition-transform"
+                    >
+                      <div className="min-w-0">
+                        <div className={`text-xs font-bold ${isOn ? 'text-[#111315]' : 'text-[#A3AAB8]'}`}>
+                          {opt.label}
+                        </div>
+                        <div className="text-[10px] text-[#7E8695] truncate">{opt.description}</div>
+                      </div>
+                      <span
+                        className={`relative w-9 h-5 rounded-full shrink-0 transition-colors ${
+                          isOn ? 'bg-[#00BA88]' : 'bg-[#D5D9DF]'
+                        } ${!isOwnerOfManaged ? 'opacity-60' : ''}`}
+                      >
+                        <span
+                          className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow-sm transition-all ${
+                            isOn ? 'left-[18px]' : 'left-0.5'
+                          }`}
+                        />
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              {pagesStatus && (
+                <div
+                  className={`p-2 rounded-xl text-xs font-bold ${
+                    pagesStatus.isError ? 'bg-[#FFF0F4] text-[#FF3B69]' : 'bg-[#E6F8F3] text-[#00BA88]'
+                  }`}
+                >
+                  {pagesStatus.text}
                 </div>
               )}
             </div>

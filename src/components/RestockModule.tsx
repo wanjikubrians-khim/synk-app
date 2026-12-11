@@ -23,6 +23,7 @@ import {
 import { createWhatsAppShareUrl, formatRestockWhatsAppMessage } from '@/lib/whatsapp';
 import { RestockReceiptModal } from './RestockReceiptModal';
 import { QuickShoppingList } from './QuickShoppingList';
+import { getHiddenPagesForSpace } from '@/lib/space-pages';
 import { WhatsAppIcon } from './icons/WhatsAppIcon';
 import { ScanListModal } from './ScanListModal';
 import type { ScannedListItem } from '@/lib/list-scanner';
@@ -38,9 +39,16 @@ const CATEGORIES: { key: RestockCategory; label: string }[] = [
 
 interface RestockModuleProps {
   onOpenBudget?: (budgetId: string, spaceId?: string) => void;
+  /** Quick List to open (e.g. from a plan) */
+  initialQuickListName?: string | null;
+  onClearInitialQuickList?: () => void;
 }
 
-export function RestockModule({ onOpenBudget }: RestockModuleProps = {}) {
+export function RestockModule({
+  onOpenBudget,
+  initialQuickListName,
+  onClearInitialQuickList,
+}: RestockModuleProps = {}) {
   const { 
     restockItems, 
     quickShoppingItems,
@@ -54,7 +62,18 @@ export function RestockModule({ onOpenBudget }: RestockModuleProps = {}) {
     addRestockItem 
   } = useSynk();
 
-  const [shoppingMode, setShoppingMode] = useState<'restock' | 'quick'>('quick');
+  const [shoppingModeChoice, setShoppingMode] = useState<'restock' | 'quick'>('quick');
+  const [prevInitialQuickList, setPrevInitialQuickList] = useState<string | null>(null);
+  if ((initialQuickListName || null) !== prevInitialQuickList) {
+    setPrevInitialQuickList(initialQuickListName || null);
+    if (initialQuickListName) setShoppingMode('quick');
+  }
+  const hiddenPages = getHiddenPagesForSpace(spaces, activeSpaceId);
+  const quickHidden = hiddenPages.has('quick_lists');
+  const restockHidden = hiddenPages.has('restock');
+  const shoppingMode: 'restock' | 'quick' =
+    quickHidden && !restockHidden ? 'restock' : restockHidden ? 'quick' : shoppingModeChoice;
+  const showModeSwitcher = !quickHidden && !restockHidden;
   const [supermarketMode, setSupermarketMode] = useState(false);
   const [showReceiptModal, setShowReceiptModal] = useState(false);
   const [showScanner, setShowScanner] = useState(false);
@@ -260,6 +279,7 @@ export function RestockModule({ onOpenBudget }: RestockModuleProps = {}) {
   return (
     <div className="space-y-4">
       {/* Top Mode Switcher: Quick List first, Home Restock second */}
+      {showModeSwitcher && (
       <div className="bg-[#EAECEF]/80 p-1 rounded-full grid grid-cols-2 gap-1">
         <button
           type="button"
@@ -303,9 +323,14 @@ export function RestockModule({ onOpenBudget }: RestockModuleProps = {}) {
           )}
         </button>
       </div>
+      )}
 
       {shoppingMode === 'quick' ? (
-        <QuickShoppingList onOpenBudget={onOpenBudget} />
+        <QuickShoppingList
+          onOpenBudget={onOpenBudget}
+          initialListName={initialQuickListName}
+          onClearInitialList={onClearInitialQuickList}
+        />
       ) : (
         <>
       {/* Top Header & Serene Actions */}
