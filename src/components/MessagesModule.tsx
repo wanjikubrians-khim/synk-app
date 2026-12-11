@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import dynamic from 'next/dynamic';
 import { useSynk } from '@/lib/store';
 import {
@@ -9,8 +10,12 @@ import {
   prepareUniversalVoiceBlob,
 } from '@/lib/voice-audio';
 import { Commitment, SpaceMessage } from '@/types';
+import { compressSnapImage } from '@/lib/snap-image';
 import {
+  SNAP_STATE_LABEL,
+  SNAP_VIEW_SECONDS,
   SWIPE_REPLY_THRESHOLD,
+  getSnapState,
   canDeleteMessage,
   canEditMessage,
   getSwipeOffset,
@@ -19,8 +24,10 @@ import {
 import {
   ArrowLeft,
   Calendar,
+  Camera,
   Check,
   CheckCheck,
+  ChevronDown,
   ChevronRight,
   Loader2,
   Lock,
@@ -152,6 +159,66 @@ function formatAudioTime(seconds: number): string {
 
 const WAVEFORM_BARS = [38, 68, 48, 86, 56, 96, 72, 42, 82, 100, 62, 46, 90, 74, 52, 66, 44, 58];
 const MAX_VOICE_SECONDS = 120;
+
+interface SnapViewerProps {
+  url: string;
+  senderName: string;
+  onClose: () => void;
+}
+
+/** Full-screen, view-once snap with a countdown bar; closes on tap or when time runs out. */
+function SnapViewer({ url, senderName, onClose }: SnapViewerProps) {
+  const onCloseRef = useRef(onClose);
+  const [started, setStarted] = useState(false);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => setStarted(true));
+    const timer = setTimeout(() => onCloseRef.current(), SNAP_VIEW_SECONDS * 1000);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+    };
+  }, []);
+
+  return (
+    <div
+      className="fixed inset-0 z-[200] bg-black flex flex-col select-none"
+      onClick={() => onCloseRef.current()}
+      onContextMenu={(e) => e.preventDefault()}
+      role="dialog"
+      aria-label={`Snap from ${senderName}`}
+    >
+      <div className="pt-[max(0.75rem,env(safe-area-inset-top))] px-3 space-y-2 shrink-0">
+        <div className="h-1 rounded-full bg-white/25 overflow-hidden">
+          <div
+            className="h-full bg-white rounded-full"
+            style={{
+              width: started ? '0%' : '100%',
+              transition: `width ${SNAP_VIEW_SECONDS}s linear`,
+            }}
+          />
+        </div>
+        <div className="flex items-center justify-between text-white">
+          <span className="text-xs font-extrabold">Snap from {senderName}</span>
+          <span className="text-[10px] font-semibold text-white/60">Tap to close</span>
+        </div>
+      </div>
+      <div className="flex-1 min-h-0 flex items-center justify-center p-2">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={url}
+          alt="Snap"
+          draggable={false}
+          className="max-w-full max-h-full object-contain pointer-events-none"
+        />
+      </div>
+    </div>
+  );
+}
 
 interface VoiceNotePlayerProps {
   audioPath: string;
@@ -435,6 +502,9 @@ export function MessagesModule({
     toggleMessageReaction,
     deleteSpaceMessage,
     editSpaceMessage,
+    sendSnap,
+    openSnap,
+    expireOldSnaps,
     markChatSeen,
     markSpaceMessagesSeen,
     refreshMessages,
@@ -479,6 +549,25 @@ export function MessagesModule({
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [reactingToMessageId, setReactingToMessageId] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
+
+  // Jump-to-latest button when scrolled up
+  const [showJumpToLatest, setShowJumpToLatest] = useState(false);
+  const [unseenWhileScrolledUp, setUnseenWhileScrolledUp] = useState(0);
+  const nearBottomRef = useRef(true);
+  const lastFeedStateRef = useRef<{ spaceId: string; count: number }>({ spaceId: '', count: 0 });
+
+  // Snaps (disappearing photos)
+  const snapInputRef = useRef<HTMLInputElement | null>(null);
+  const [snapDraft, setSnapDraft] = useState<{
+    blob: Blob;
+    url: string;
+    replyTo: SpaceMessage | null;
+  } | null>(null);
+  const [isPreparingSnap, setIsPreparingSnap] = useState(false);
+  const [isSendingSnap, setIsSendingSnap] = useState(false);
+  const [openingSnapId, setOpeningSnapId] = useState<string | null>(null);
+  const [viewingSnap, setViewingSnap] = useState<{ url: string; senderName: string } | null>(null);
+  const snapExpiryCheckedRef = useRef<Set<string>>(new Set());
 
   // Voice note recording state
   const [isRecording, setIsRecording] = useState(false);
@@ -600,12 +689,65 @@ export function MessagesModule({
     }
   }, [effectiveSpaceId, chatMessages.length, prefetchVoiceNoteUrls]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Auto-scroll only the internal messages feed (never the outer document viewport)
+  // Auto-scroll only the internal messages feed (never the outer document viewport).
+  // Like WhatsApp: when you've scrolled up to read older messages, new ones don't yank
+  // you down; they're counted on the jump-to-latest button instead.
   useEffect(() => {
+    if (!effectiveSpaceId) {
+      // Chat closed: reopening any thread (even the same one) starts at the latest message
+      lastFeedStateRef.current = { spaceId: '', count: 0 };
+      return;
+    }
     const feed = feedRef.current;
-    if (!feed || !effectiveSpaceId) return;
+    if (!feed) return;
+    const count = chatMessages.length;
+    const prev = lastFeedStateRef.current;
+    lastFeedStateRef.current = { spaceId: effectiveSpaceId, count };
+    const spaceChanged = prev.spaceId !== effectiveSpaceId;
+    if (spaceChanged) {
+      // Opening a chat lands straight on the latest message (no slow scroll from the top)
+      nearBottomRef.current = true;
+      feed.scrollTop = feed.scrollHeight;
+      const frame = requestAnimationFrame(() => {
+        feed.scrollTop = feed.scrollHeight;
+      });
+      return () => cancelAnimationFrame(frame);
+    }
+    if (count <= prev.count) return;
+    const latest = chatMessages[count - 1];
+    if (nearBottomRef.current || latest?.sender_id === currentUser.id) {
+      feed.scrollTo({ top: feed.scrollHeight, behavior: 'smooth' });
+      return;
+    }
+    const added = count - prev.count;
+    const frame = requestAnimationFrame(() => setUnseenWhileScrolledUp((n) => n + added));
+    return () => cancelAnimationFrame(frame);
+  }, [chatMessages.length, effectiveSpaceId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handleFeedScroll = () => {
+    const feed = feedRef.current;
+    if (!feed) return;
+    const distance = feed.scrollHeight - feed.scrollTop - feed.clientHeight;
+    nearBottomRef.current = distance < 120;
+    const shouldShow = distance > 320;
+    setShowJumpToLatest((prev) => (prev === shouldShow ? prev : shouldShow));
+    if (distance < 120) setUnseenWhileScrolledUp((n) => (n === 0 ? n : 0));
+  };
+
+  const jumpToLatest = () => {
+    const feed = feedRef.current;
+    if (!feed) return;
+    nearBottomRef.current = true;
     feed.scrollTo({ top: feed.scrollHeight, behavior: 'smooth' });
-  }, [chatMessages.length, effectiveSpaceId]);
+    setUnseenWhileScrolledUp(0);
+  };
+
+  // Clear out snaps left unopened for a week (frees their photos in storage)
+  useEffect(() => {
+    if (!effectiveSpaceId || snapExpiryCheckedRef.current.has(effectiveSpaceId)) return;
+    snapExpiryCheckedRef.current.add(effectiveSpaceId);
+    void expireOldSnaps(effectiveSpaceId);
+  }, [effectiveSpaceId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Keep latest messages visible above the soft keyboard on iPhone/Android without shifting outer viewport
   useEffect(() => {
@@ -702,6 +844,60 @@ export function MessagesModule({
   const cancelEdit = () => {
     setEditingMessage(null);
     setDraft('');
+  };
+
+  const handleSnapFile = async (file?: File) => {
+    if (snapInputRef.current) snapInputRef.current.value = '';
+    if (!file || !effectiveSpaceId) return;
+    setSendError(null);
+    setIsPreparingSnap(true);
+    try {
+      const blob = await compressSnapImage(file);
+      setSnapDraft({ blob, url: URL.createObjectURL(blob), replyTo: replyingToMessage });
+    } catch (err: unknown) {
+      setSendError(err instanceof Error ? err.message : 'Could not prepare that photo.');
+    } finally {
+      setIsPreparingSnap(false);
+    }
+  };
+
+  const discardSnapDraft = () => {
+    if (snapDraft) URL.revokeObjectURL(snapDraft.url);
+    setSnapDraft(null);
+  };
+
+  const confirmSendSnap = async () => {
+    if (!snapDraft || !effectiveSpaceId || isSendingSnap) return;
+    setIsSendingSnap(true);
+    const res = await sendSnap(effectiveSpaceId, snapDraft.blob, snapDraft.replyTo?.id ?? null);
+    setIsSendingSnap(false);
+    if (!res.success) {
+      setSendError(res.message || 'Could not send the snap.');
+      return;
+    }
+    URL.revokeObjectURL(snapDraft.url);
+    setSnapDraft(null);
+    if (snapDraft.replyTo) setReplyingToMessage(null);
+  };
+
+  const handleOpenSnap = async (msg: SpaceMessage) => {
+    if (openingSnapId) return;
+    setOpeningSnapId(msg.id);
+    setSendError(null);
+    const res = await openSnap(msg.id);
+    setOpeningSnapId(null);
+    if (!res.success || !res.url) {
+      setSendError(res.message || 'Could not open the snap.');
+      return;
+    }
+    setViewingSnap({ url: res.url, senderName: getSenderName(msg.sender_id) });
+  };
+
+  const closeSnapViewer = () => {
+    setViewingSnap((prev) => {
+      if (prev?.url.startsWith('blob:')) URL.revokeObjectURL(prev.url);
+      return null;
+    });
   };
 
   const scrollToMessage = (messageId: string) => {
@@ -1389,8 +1585,10 @@ export function MessagesModule({
         </div>
 
         {/* Messages Feed */}
+        <div className="relative flex-1 min-h-0 flex flex-col">
         <div
           ref={feedRef}
+          onScroll={handleFeedScroll}
           onClick={() => {
             if (selectedMessageId) setSelectedMessageId(null);
           }}
@@ -1403,7 +1601,7 @@ export function MessagesModule({
               </div>
               <p className="text-xs font-bold text-[#111315]">Start the conversation</p>
               <p className="text-[11px] max-w-[250px] leading-relaxed">
-                Messages and voice notes stay private to {currentChatSpace?.name}. Slide any message to reply, tap a message to react, edit or delete it, or tap the mic to record.
+                Messages and voice notes stay private to {currentChatSpace?.name}. Slide any message to reply, tap a message to react, edit or delete it, tap the camera to send a disappearing snap, or tap the mic to record.
               </p>
             </div>
           ) : (
@@ -1432,8 +1630,12 @@ export function MessagesModule({
               const isEdited = Boolean(msg.edited_at) && !isDeleted;
               const canEdit = canEditMessage(msg, currentUser.id);
               const canDelete = canDeleteMessage(msg, currentUser.id);
+              const snapState =
+                msg.is_snap && !isDeleted
+                  ? getSnapState(msg, currentUser.id, { isSending })
+                  : null;
               const isBigEmoji =
-                !isDeleted && !msg.audio_path && !msg.commitment_id && isEmojiOnlyMessage(msg.content);
+                !snapState && !isDeleted && !msg.audio_path && !msg.commitment_id && isEmojiOnlyMessage(msg.content);
 
               return (
                 <React.Fragment key={msg.id}>
@@ -1592,6 +1794,10 @@ export function MessagesModule({
                           onClick={(e) => {
                             e.stopPropagation();
                             if (isDeleted) return;
+                            if (snapState === 'ready' && !isSelected) {
+                              void handleOpenSnap(msg);
+                              return;
+                            }
                             setConfirmDeleteId(null);
                             setSelectedMessageId(isSelected ? null : msg.id);
                           }}
@@ -1639,9 +1845,11 @@ export function MessagesModule({
                                 >
                                   {isDeletedMessage(repliedMsg)
                                     ? 'This message was deleted'
-                                    : repliedMsg.audio_path
-                                      ? 'Voice note'
-                                      : repliedMsg.content}
+                                    : repliedMsg.is_snap
+                                      ? 'Snap'
+                                      : repliedMsg.audio_path
+                                        ? 'Voice note'
+                                        : repliedMsg.content}
                                 </div>
                               </button>
                             ) : (
@@ -1697,7 +1905,32 @@ export function MessagesModule({
                             )
                           )}
 
-                          {msg.audio_path ? (
+                          {snapState ? (
+                            <div className="flex items-center gap-2 py-0.5">
+                              <span
+                                className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                                  snapState === 'ready'
+                                    ? 'bg-[#00BA88] text-white'
+                                    : isMine
+                                      ? 'bg-white/10 text-white/70'
+                                      : 'bg-[#F4F6F8] text-[#7E8695]'
+                                }`}
+                              >
+                                {openingSnapId === msg.id || snapState === 'sending' ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <Camera className="w-3.5 h-3.5 stroke-[2.3]" />
+                                )}
+                              </span>
+                              <span
+                                className={`font-bold ${snapState === 'ready' ? 'text-[#00BA88]' : ''} ${
+                                  snapState === 'gone' || snapState === 'viewed' ? 'italic opacity-70' : ''
+                                }`}
+                              >
+                                {openingSnapId === msg.id ? 'Opening snap...' : SNAP_STATE_LABEL[snapState]}
+                              </span>
+                            </div>
+                          ) : msg.audio_path ? (
                             <VoiceNotePlayer
                               audioPath={msg.audio_path}
                               durationSec={msg.audio_duration}
@@ -1779,6 +2012,28 @@ export function MessagesModule({
             })
           )}
           <div ref={bottomRef} />
+        </div>
+
+        {showJumpToLatest && (
+          <button
+            type="button"
+            onClick={jumpToLatest}
+            className="absolute bottom-3 right-3 w-10 h-10 rounded-full bg-white text-[#111315] border border-black/[0.06] shadow-md flex items-center justify-center active:scale-90 transition-transform"
+            aria-label={
+              unseenWhileScrolledUp > 0
+                ? `Jump to latest, ${unseenWhileScrolledUp} new`
+                : 'Jump to latest message'
+            }
+            title="Jump to latest"
+          >
+            <ChevronDown className="w-5 h-5 stroke-[2.4]" />
+            {unseenWhileScrolledUp > 0 && (
+              <span className="absolute -top-1.5 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#00BA88] text-white text-[10px] font-extrabold flex items-center justify-center tabular-nums">
+                {unseenWhileScrolledUp > 99 ? '99+' : unseenWhileScrolledUp}
+              </span>
+            )}
+          </button>
+        )}
         </div>
 
         {/* Inline Plan Picker Drawer */}
@@ -1872,7 +2127,11 @@ export function MessagesModule({
                   Replying to {getSenderName(replyingToMessage.sender_id)}
                 </div>
                 <div className="text-[11px] text-[#555A64] truncate">
-                  {replyingToMessage.audio_path ? 'Voice note' : replyingToMessage.content}
+                  {replyingToMessage.is_snap
+                    ? 'Snap'
+                    : replyingToMessage.audio_path
+                      ? 'Voice note'
+                      : replyingToMessage.content}
                 </div>
               </div>
             </div>
@@ -2063,6 +2322,29 @@ export function MessagesModule({
                 maxLength={2000}
                 className="flex-1 min-w-0 bg-transparent py-1.5 text-[16px] sm:text-xs text-[#111315] placeholder-[#A3AAB8] focus:outline-none"
               />
+              {!editingMessage && !draft.trim() && (
+                <button
+                  type="button"
+                  onClick={() => snapInputRef.current?.click()}
+                  disabled={isPreparingSnap}
+                  className="w-8 h-8 -mr-2 rounded-full flex items-center justify-center shrink-0 text-[#7E8695] hover:text-[#111315] transition-colors active:scale-90 disabled:opacity-50"
+                  title="Send a snap (disappears once opened)"
+                  aria-label="Send a snap"
+                >
+                  {isPreparingSnap ? (
+                    <Loader2 className="w-[18px] h-[18px] animate-spin" />
+                  ) : (
+                    <Camera className="w-[18px] h-[18px] stroke-[2.1]" />
+                  )}
+                </button>
+              )}
+              <input
+                ref={snapInputRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => void handleSnapFile(e.target.files?.[0])}
+              />
             </div>
 
             {editingMessage ? (
@@ -2103,6 +2385,59 @@ export function MessagesModule({
           </form>
         )}
       </div>
+
+      {typeof document !== 'undefined' &&
+        snapDraft &&
+        createPortal(
+          <div className="fixed inset-0 z-[200] bg-black flex flex-col" role="dialog" aria-label="Send a snap">
+            <div className="pt-[max(0.75rem,env(safe-area-inset-top))] px-3 pb-2 flex items-center justify-between text-white shrink-0">
+              <button
+                type="button"
+                onClick={discardSnapDraft}
+                disabled={isSendingSnap}
+                className="w-9 h-9 rounded-full bg-white/10 flex items-center justify-center active:scale-90 disabled:opacity-50"
+                aria-label="Discard snap"
+                title="Discard"
+              >
+                <X className="w-4 h-4" />
+              </button>
+              <span className="text-xs font-extrabold">Snap to {currentChatSpace?.name || 'chat'}</span>
+              <span className="w-9" />
+            </div>
+            <div className="flex-1 min-h-0 flex items-center justify-center p-2">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={snapDraft.url} alt="Snap preview" className="max-w-full max-h-full object-contain" />
+            </div>
+            <div className="px-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-2.5 shrink-0">
+              {snapDraft.replyTo && (
+                <p className="text-[11px] text-white/70 text-center truncate">
+                  Replying to {getSenderName(snapDraft.replyTo.sender_id)}
+                </p>
+              )}
+              <p className="text-[11px] text-white/60 text-center">
+                Each person can open it once, for {SNAP_VIEW_SECONDS} seconds. Then it disappears.
+              </p>
+              {sendError && <p className="text-[11px] text-[#FF8A8A] text-center">{sendError}</p>}
+              <button
+                type="button"
+                onClick={() => void confirmSendSnap()}
+                disabled={isSendingSnap}
+                className="w-full h-12 rounded-full bg-[#00BA88] text-white text-sm font-extrabold flex items-center justify-center gap-2 active:scale-[0.98] transition-transform disabled:opacity-60"
+              >
+                {isSendingSnap ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                <span>{isSendingSnap ? 'Sending...' : 'Send Snap'}</span>
+              </button>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {typeof document !== 'undefined' &&
+        viewingSnap &&
+        createPortal(
+          <SnapViewer url={viewingSnap.url} senderName={viewingSnap.senderName} onClose={closeSnapViewer} />,
+          document.body
+        )}
     </div>
   );
 }

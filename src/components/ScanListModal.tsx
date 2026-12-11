@@ -15,6 +15,14 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import type { RestockCategory } from '@/types';
+import { useSynk } from '@/lib/store';
+import {
+  applyLearnedCorrection,
+  buildScanHints,
+  learnFromEdits,
+  loadScanMemory,
+  saveScanMemory,
+} from '@/lib/scan-memory';
 import {
   scanHandwrittenList,
   type ScanMode,
@@ -77,6 +85,9 @@ export function ScanListModal({
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
   const appendModeRef = useRef(false);
+  // What the scanner originally read for each row, so fixes can be learned on import
+  const scannedTitlesRef = useRef<Map<string, string>>(new Map());
+  const { quickShoppingItems, restockItems, budgetItems, mealPlans } = useSynk();
 
   const [step, setStep] = useState<'pick' | 'scanning' | 'review'>('pick');
   const [progressStage, setProgressStage] = useState('Preparing photo...');
@@ -125,6 +136,7 @@ export function ScanListModal({
     setNoteContent('');
     setErrorMsg(null);
     appendModeRef.current = false;
+    scannedTitlesRef.current = new Map();
     if (cameraInputRef.current) cameraInputRef.current.value = '';
     if (galleryInputRef.current) galleryInputRef.current.value = '';
   };
@@ -142,6 +154,19 @@ export function ScanListModal({
     setProgressStage('Preparing photo...');
     setProgressPct(10);
 
+    const memory = loadScanMemory();
+    const knownTitles =
+      mode === 'meals'
+        ? mealPlans.map((m) => m.title)
+        : mode === 'notes'
+          ? []
+          : [
+              ...quickShoppingItems.map((i) => i.title),
+              ...restockItems.map((i) => i.name),
+              ...budgetItems.map((i) => i.title),
+            ];
+    const hints = buildScanHints(knownTitles, memory);
+
     try {
       const result = await scanHandwrittenList(
         file,
@@ -150,14 +175,21 @@ export function ScanListModal({
           setProgressStage(stage);
           setProgressPct(pct);
         },
-        { weekStartIso, rotateDegrees: nextRotation }
+        { weekStartIso, rotateDegrees: nextRotation, hints }
       );
+      if (!shouldAppend) scannedTitlesRef.current = new Map();
+      const withLearnedFixes = <T extends { id: string; title: string }>(rows: T[]): T[] =>
+        rows.map((row) => {
+          scannedTitlesRef.current.set(row.id, row.title);
+          const fixed = applyLearnedCorrection(row.title, memory);
+          return fixed === row.title ? row : { ...row, title: fixed };
+        });
       setPreviewUrl(result.previewUrl);
       setEngineUsed(result.engine);
       setFallbackReason(result.fallbackReason || null);
 
       if (mode === 'meals') {
-        const nextMeals = result.meals || [];
+        const nextMeals = withLearnedFixes(result.meals || []);
         setMeals((prev) => (shouldAppend ? [...prev, ...nextMeals] : nextMeals));
       } else if (mode === 'notes') {
         if (result.note) {
@@ -174,7 +206,7 @@ export function ScanListModal({
           }
         }
       } else {
-        const nextItems = result.items || [];
+        const nextItems = withLearnedFixes(result.items || []);
         setItems((prev) => (shouldAppend ? [...prev, ...nextItems] : nextItems));
       }
 
@@ -271,9 +303,18 @@ export function ScanListModal({
         )
       : 0;
 
+  const rememberFixes = (rows: Array<{ id: string; title: string }>) => {
+    const edits = rows
+      .map((row) => ({ scanned: scannedTitlesRef.current.get(row.id) || '', final: row.title.trim() }))
+      .filter((e) => e.scanned && e.scanned.trim() !== e.final);
+    if (edits.length === 0) return;
+    saveScanMemory(learnFromEdits(loadScanMemory(), edits));
+  };
+
   const handleConfirmImport = () => {
     if (mode === 'meals') {
       if (selectedMeals.length === 0 || !onImportMeals) return;
+      rememberFixes(selectedMeals);
       onImportMeals(
         selectedMeals.map((m) => ({
           ...m,
@@ -297,6 +338,7 @@ export function ScanListModal({
     }
 
     if (selectedItems.length === 0 || !onImportItems) return;
+    rememberFixes(selectedItems);
     onImportItems(
       selectedItems.map((i) => ({
         ...i,

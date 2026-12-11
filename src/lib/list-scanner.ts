@@ -1,4 +1,5 @@
 import type { RestockCategory } from '@/types';
+import { computeAutoLevels } from './scan-memory';
 
 export type ScanMode = 'shopping' | 'restock' | 'budget' | 'meals' | 'notes';
 
@@ -592,6 +593,30 @@ export async function prepareImageForScan(
   ctx.drawImage(img, -drawW / 2, -drawH / 2, drawW, drawH);
   ctx.restore();
 
+  // Stretch brightness on dim photos / faint pencil so strokes stand out for the AI
+  try {
+    const levelData = ctx.getImageData(0, 0, width, height);
+    const px = levelData.data;
+    const histogram = new Uint32Array(256);
+    for (let i = 0; i < px.length; i += 16) {
+      histogram[Math.round(0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2])]++;
+    }
+    const levels = computeAutoLevels(histogram);
+    if (levels) {
+      const scale = 255 / (levels.high - levels.low);
+      const lut = new Uint8ClampedArray(256);
+      for (let v = 0; v < 256; v++) lut[v] = (v - levels.low) * scale;
+      for (let i = 0; i < px.length; i += 4) {
+        px[i] = lut[px[i]];
+        px[i + 1] = lut[px[i + 1]];
+        px[i + 2] = lut[px[i + 2]];
+      }
+      ctx.putImageData(levelData, 0, 0);
+    }
+  } catch {
+    // Canvas readback can be blocked on some devices; the unadjusted photo still works
+  }
+
   const jpegDataUrl = canvas.toDataURL('image/jpeg', 0.9);
   const jpegBase64 = jpegDataUrl.split(',')[1] || '';
 
@@ -668,7 +693,7 @@ export async function scanHandwrittenList(
   file: File,
   mode: ScanMode,
   onProgress?: (stage: string, pct: number) => void,
-  options?: { weekStartIso?: string; rotateDegrees?: number }
+  options?: { weekStartIso?: string; rotateDegrees?: number; hints?: string[] }
 ): Promise<ScanListResult & { previewUrl: string }> {
   onProgress?.('Enhancing photo...', 15);
   const { jpegBase64, mimeType, enhancedDataUrl, previewUrl } = await prepareImageForScan(
@@ -696,6 +721,7 @@ export async function scanHandwrittenList(
         mimeType,
         mode,
         weekStartIso: options?.weekStartIso,
+        hints: options?.hints && options.hints.length > 0 ? options.hints : undefined,
       }),
     });
 
