@@ -11,6 +11,7 @@ import {
 } from '@/lib/voice-audio';
 import { Commitment, SpaceMessage } from '@/types';
 import { compressSnapImage } from '@/lib/snap-image';
+import { SnapCamera } from './SnapCamera';
 import {
   SNAP_STATE_LABEL,
   SNAP_VIEW_SECONDS,
@@ -564,6 +565,7 @@ export function MessagesModule({
     replyTo: SpaceMessage | null;
   } | null>(null);
   const [isPreparingSnap, setIsPreparingSnap] = useState(false);
+  const [showSnapCamera, setShowSnapCamera] = useState(false);
   const [isSendingSnap, setIsSendingSnap] = useState(false);
   const [openingSnapId, setOpeningSnapId] = useState<string | null>(null);
   const [viewingSnap, setViewingSnap] = useState<{ url: string; senderName: string } | null>(null);
@@ -853,12 +855,31 @@ export function MessagesModule({
     setIsPreparingSnap(true);
     try {
       const blob = await compressSnapImage(file);
+      setShowSnapCamera(false);
       setSnapDraft({ blob, url: URL.createObjectURL(blob), replyTo: replyingToMessage });
     } catch (err: unknown) {
       setSendError(err instanceof Error ? err.message : 'Could not prepare that photo.');
     } finally {
       setIsPreparingSnap(false);
     }
+  };
+
+  const openSnapCamera = () => {
+    setSendError(null);
+    setShowEmojiPicker(false);
+    setShowEventPicker(false);
+    setShowSnapCamera(true);
+  };
+
+  const handleCameraCapture = (photo: Blob) => {
+    setShowSnapCamera(false);
+    setSnapDraft({ blob: photo, url: URL.createObjectURL(photo), replyTo: replyingToMessage });
+  };
+
+  const retakeSnap = () => {
+    if (snapDraft) URL.revokeObjectURL(snapDraft.url);
+    setSnapDraft(null);
+    setShowSnapCamera(true);
   };
 
   const discardSnapDraft = () => {
@@ -1210,6 +1231,7 @@ export function MessagesModule({
   const resetChatThreadState = () => {
     if (isRecording) cancelRecording();
     setOpenChatSpaceId(null);
+    setShowSnapCamera(false);
     setSelectedMessageId(null);
     setReplyingToMessage(null);
     setEditingMessage(null);
@@ -2325,7 +2347,7 @@ export function MessagesModule({
               {!editingMessage && !draft.trim() && (
                 <button
                   type="button"
-                  onClick={() => snapInputRef.current?.click()}
+                  onClick={openSnapCamera}
                   disabled={isPreparingSnap}
                   className="w-8 h-8 -mr-2 rounded-full flex items-center justify-center shrink-0 text-[#7E8695] hover:text-[#111315] transition-colors active:scale-90 disabled:opacity-50"
                   title="Send a snap (disappears once opened)"
@@ -2402,7 +2424,16 @@ export function MessagesModule({
                 <X className="w-4 h-4" />
               </button>
               <span className="text-xs font-extrabold">Snap to {currentChatSpace?.name || 'chat'}</span>
-              <span className="w-9" />
+              <button
+                type="button"
+                onClick={retakeSnap}
+                disabled={isSendingSnap}
+                className="h-9 px-3 rounded-full bg-white/10 text-[11px] font-extrabold flex items-center gap-1.5 active:scale-95 disabled:opacity-50"
+                aria-label="Retake snap"
+              >
+                <Camera className="w-3.5 h-3.5" />
+                Retake
+              </button>
             </div>
             <div className="flex-1 min-h-0 flex items-center justify-center p-2">
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -2429,6 +2460,19 @@ export function MessagesModule({
               </button>
             </div>
           </div>,
+          document.body
+        )}
+
+      {typeof document !== 'undefined' &&
+        showSnapCamera &&
+        !snapDraft &&
+        createPortal(
+          <SnapCamera
+            title={`Snap to ${currentChatSpace?.name || 'chat'}`}
+            onCapture={handleCameraCapture}
+            onPickFromGallery={() => snapInputRef.current?.click()}
+            onClose={() => setShowSnapCamera(false)}
+          />,
           document.body
         )}
 
