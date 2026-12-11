@@ -18,11 +18,18 @@ import {
   Check,
   Edit3,
   MessageCircle,
+  ShoppingCart,
   X
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { createWhatsAppShareUrl, formatCommitmentWhatsAppMessage } from '@/lib/whatsapp';
 import { WhatsAppIcon } from './icons/WhatsAppIcon';
+import {
+  cleanQuickListName,
+  isSpacePageVisible,
+  listQuickListNames,
+  summarizeQuickList,
+} from '@/lib/space-pages';
 import { 
   requestNotificationPermission, 
   sendLocalNotification, 
@@ -74,6 +81,7 @@ interface CommitmentTimelineProps {
   onClearFocusedCommitment?: () => void;
   onDiscussInChat?: (commitment: Commitment) => void;
   onOpenBudget?: (budgetId: string, spaceId?: string) => void;
+  onOpenQuickList?: (listName: string, spaceId: string) => void;
 }
 
 export function CommitmentTimeline({
@@ -81,11 +89,13 @@ export function CommitmentTimeline({
   onClearFocusedCommitment,
   onDiscussInChat,
   onOpenBudget,
+  onOpenQuickList,
 }: CommitmentTimelineProps = {}) {
   const { 
     commitments, 
     budgetPlans,
     budgetItems,
+    quickShoppingItems,
     activeSpaceId, 
     setActiveSpaceId, 
     activeSpace,
@@ -160,6 +170,11 @@ export function CommitmentTimeline({
   const [attachBudgetLimit, setAttachBudgetLimit] = useState('');
   const [attachExistingBudgetId, setAttachExistingBudgetId] = useState('');
 
+  // Optional attached Quick List state when creating a plan
+  const [listAttachMode, setListAttachMode] = useState<'none' | 'create' | 'existing'>('none');
+  const [attachExistingListName, setAttachExistingListName] = useState('');
+  const [showListPicker, setShowListPicker] = useState(false);
+
   // Re-sync picker when activeSpaceId changes (adjusting state during render)
   const [prevActiveSpaceId, setPrevActiveSpaceId] = useState(activeSpaceId);
   const [targetSpaceId, setTargetSpaceId] = useState(activeSpaceId !== 'all' ? activeSpaceId : '');
@@ -200,6 +215,7 @@ export function CommitmentTimeline({
   };
 
   const closeActionSheet = () => {
+    setShowListPicker(false);
     setActiveActionCommitment(null);
     setIsEditingAction(false);
     setEditError(null);
@@ -331,7 +347,33 @@ export function CommitmentTimeline({
     return `${getCurrencyPref()} ${Math.round(amount).toLocaleString()}`;
   };
 
+  const canShowBudgetFor = (spaceId: string) => isSpacePageVisible(spaces, spaceId, 'budget');
+  const canShowQuickListFor = (spaceId: string) =>
+    isSpacePageVisible(spaces, spaceId, 'quick_lists');
+
+  const getQuickListChipText = (c: Commitment): string | null => {
+    if (!c.quick_list_name || !canShowQuickListFor(c.space_id)) return null;
+    const { total, pending } = summarizeQuickList(quickShoppingItems, c.space_id, c.quick_list_name);
+    if (total === 0) return c.quick_list_name;
+    if (pending === 0) return `${c.quick_list_name} · done`;
+    return `${c.quick_list_name} · ${pending} left`;
+  };
+
+  const attachQuickListToPlan = (target: Commitment, listName: string) => {
+    const clean = cleanQuickListName(listName);
+    if (!clean) return;
+    updateCommitment(target.id, { quick_list_name: clean });
+    setActiveActionCommitment({ ...target, quick_list_name: clean });
+    setShowListPicker(false);
+  };
+
+  const detachQuickListFromPlan = (target: Commitment) => {
+    updateCommitment(target.id, { quick_list_name: null });
+    setActiveActionCommitment({ ...target, quick_list_name: null });
+  };
+
   const attachBudgetToCommitment = (created: Commitment) => {
+    if (!canShowBudgetFor(created.space_id)) return;
     const startIsoDate = toLocalDateKey(created.start_time);
     const endIsoDate = toLocalDateKey(created.end_time);
     if (budgetAttachMode === 'create') {
@@ -427,6 +469,18 @@ export function CommitmentTimeline({
       reminder,
     };
 
+    if (isSpacePageVisible(spaces, effectiveSpaceId, 'quick_lists')) {
+      const attachedListName =
+        listAttachMode === 'create'
+          ? cleanQuickListName(title)
+          : listAttachMode === 'existing'
+            ? cleanQuickListName(attachExistingListName)
+            : '';
+      if (attachedListName) {
+        data.quick_list_name = attachedListName;
+      }
+    }
+
     const result = addCommitment(data);
     if (!result.success) {
       if (result.conflict) {
@@ -499,6 +553,8 @@ export function CommitmentTimeline({
     setBudgetAttachMode('none');
     setAttachBudgetLimit('');
     setAttachExistingBudgetId('');
+    setListAttachMode('none');
+    setAttachExistingListName('');
     setTargetSpaceId(activeSpaceId !== 'all' ? activeSpaceId : '');
     setShowAddSheet(false);
   };
@@ -705,16 +761,32 @@ export function CommitmentTimeline({
               </div>
 
               {(() => {
-                const linked = getLinkedBudget(heroPlan.id);
-                if (!linked) return null;
+                const linked = canShowBudgetFor(heroPlan.space_id) ? getLinkedBudget(heroPlan.id) : null;
+                const listText = onOpenQuickList ? getQuickListChipText(heroPlan) : null;
+                if (!linked && !listText) return null;
                 return (
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                  {listText && heroPlan.quick_list_name && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenQuickList?.(heroPlan.quick_list_name || '', heroPlan.space_id);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#EEF4FF] text-[#3563E9] text-[11px] font-bold active:scale-95 transition-transform max-w-full"
+                    >
+                      <ShoppingCart className="w-3 h-3 shrink-0" />
+                      <span className="truncate">{listText}</span>
+                    </button>
+                  )}
+                  {linked && (
                   <button
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
                       onOpenBudget?.(linked.id, linked.space_id);
                     }}
-                    className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#E6F8F3] text-[#00BA88] text-[11px] font-bold active:scale-95 transition-transform"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#E6F8F3] text-[#00BA88] text-[11px] font-bold active:scale-95 transition-transform"
                   >
                     <Calculator className="w-3 h-3" />
                     <span>
@@ -723,6 +795,8 @@ export function CommitmentTimeline({
                         : 'Open Budget'}
                     </span>
                   </button>
+                  )}
+                  </div>
                 );
               })()}
 
@@ -950,8 +1024,21 @@ export function CommitmentTimeline({
                           {spaces.find((s) => s.id === c.space_id)?.name || 'Space'}
                         </span>
                       )}
+                      {onOpenQuickList && getQuickListChipText(c) && c.quick_list_name && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onOpenQuickList(c.quick_list_name || '', c.space_id);
+                          }}
+                          className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#EEF4FF] text-[#3563E9] shrink-0 max-w-[140px] active:scale-95 transition-transform"
+                        >
+                          <ShoppingCart className="w-2.5 h-2.5 shrink-0" />
+                          <span className="truncate">{getQuickListChipText(c)}</span>
+                        </button>
+                      )}
                       {(() => {
-                        const linked = getLinkedBudget(c.id);
+                        const linked = canShowBudgetFor(c.space_id) ? getLinkedBudget(c.id) : null;
                         if (!linked) return null;
                         return (
                           <button
@@ -1457,7 +1544,100 @@ export function CommitmentTimeline({
                     <span>Edit Date & Details</span>
                   </button>
 
-                  {onOpenBudget && (() => {
+                  {onOpenQuickList && canShowQuickListFor(activeActionCommitment.space_id) && (() => {
+                    const target = activeActionCommitment;
+                    if (target.quick_list_name) {
+                      const summary = summarizeQuickList(quickShoppingItems, target.space_id, target.quick_list_name);
+                      return (
+                        <div className="flex items-stretch gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              closeActionSheet();
+                              onOpenQuickList(target.quick_list_name || '', target.space_id);
+                            }}
+                            className="flex-1 min-w-0 p-3.5 rounded-2xl bg-[#EEF4FF] text-[#111315] font-bold text-xs flex items-center justify-between gap-2 active:scale-98 transition-transform"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <ShoppingCart className="w-4 h-4 text-[#3563E9] shrink-0" />
+                              <span className="truncate">Open List: {target.quick_list_name}</span>
+                            </div>
+                            <span className="text-[11px] font-extrabold text-[#3563E9] shrink-0 tabular-nums">
+                              {summary.total === 0
+                                ? 'Empty'
+                                : summary.pending === 0
+                                  ? 'All done'
+                                  : `${summary.pending} left`}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => detachQuickListFromPlan(target)}
+                            className="px-3 rounded-2xl bg-[#F9FAFB] text-[#7E8695] hover:text-[#FF3B69] active:scale-95 transition-transform"
+                            aria-label="Detach quick list from this plan"
+                            title="Detach list (items are kept)"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+                      );
+                    }
+                    const existingLists = listQuickListNames(quickShoppingItems, target.space_id);
+                    const newListName = cleanQuickListName(target.title);
+                    return (
+                      <div className="rounded-2xl bg-[#F9FAFB] overflow-hidden">
+                        <button
+                          type="button"
+                          onClick={() => setShowListPicker((v) => !v)}
+                          className="w-full p-3.5 text-[#111315] font-bold text-xs flex items-center justify-between gap-2 hover:bg-[#F4F6F8] active:scale-98 transition-transform"
+                        >
+                          <div className="flex items-center gap-2">
+                            <ShoppingCart className="w-4 h-4 text-[#3563E9]" />
+                            <span>Attach a Quick List</span>
+                          </div>
+                          <span className="text-[10px] font-bold text-[#3563E9]">
+                            {showListPicker ? 'Cancel' : '+ Attach'}
+                          </span>
+                        </button>
+                        {showListPicker && (
+                          <div className="px-3 pb-3 space-y-1.5">
+                            {newListName && !existingLists.some((n) => n.toLowerCase() === newListName.toLowerCase()) && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  attachQuickListToPlan(target, newListName);
+                                  closeActionSheet();
+                                  onOpenQuickList(newListName, target.space_id);
+                                }}
+                                className="w-full text-left px-3 py-2.5 rounded-xl bg-white border border-black/[0.04] text-[11px] font-bold text-[#111315] flex items-center gap-2 active:scale-98"
+                              >
+                                <Plus className="w-3.5 h-3.5 text-[#3563E9] shrink-0" />
+                                <span className="truncate">New list: {newListName}</span>
+                              </button>
+                            )}
+                            {existingLists.map((name) => {
+                              const summary = summarizeQuickList(quickShoppingItems, target.space_id, name);
+                              return (
+                                <button
+                                  key={name}
+                                  type="button"
+                                  onClick={() => attachQuickListToPlan(target, name)}
+                                  className="w-full text-left px-3 py-2.5 rounded-xl bg-white border border-black/[0.04] text-[11px] font-bold text-[#111315] flex items-center justify-between gap-2 active:scale-98"
+                                >
+                                  <span className="truncate">{name}</span>
+                                  <span className="text-[10px] text-[#7E8695] shrink-0">
+                                    {summary.pending} left
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
+
+                  {onOpenBudget && canShowBudgetFor(activeActionCommitment.space_id) && (() => {
                     const linked = getLinkedBudget(activeActionCommitment.id);
                     if (linked) {
                       return (
@@ -1909,7 +2089,64 @@ export function CommitmentTimeline({
                 </div>
               </div>
 
+              {/* Optional Attach Quick List to this Plan */}
+              {(() => {
+                const formSpaceId = activeSpaceId !== 'all' ? activeSpaceId : targetSpaceId;
+                if (!formSpaceId || !canShowQuickListFor(formSpaceId)) return null;
+                const existingLists = listQuickListNames(quickShoppingItems, formSpaceId);
+                return (
+                  <div className="bg-[#F9FAFB] rounded-2xl p-3 space-y-2.5 border border-black/[0.03]">
+                    <span className="text-[11px] font-extrabold text-[#111315] flex items-center gap-1.5">
+                      <ShoppingCart className="w-3.5 h-3.5 text-[#3563E9]" />
+                      <span>Attach a Quick List (optional)</span>
+                    </span>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {[
+                        { id: 'none' as const, label: 'None' },
+                        { id: 'create' as const, label: 'New List' },
+                        { id: 'existing' as const, label: 'Link Existing' },
+                      ].map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setListAttachMode(opt.id)}
+                          disabled={opt.id === 'existing' && existingLists.length === 0}
+                          className={`py-2 px-2 rounded-xl text-[11px] font-bold transition-all disabled:opacity-40 ${
+                            listAttachMode === opt.id
+                              ? 'bg-[#181A1D] text-white shadow-xs'
+                              : 'bg-white text-[#555A64] border border-black/[0.04]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                    {listAttachMode === 'create' && (
+                      <p className="text-[10px] text-[#7E8695] px-0.5">
+                        Creates a Quick List named after this plan
+                        {cleanQuickListName(title) ? ` ("${cleanQuickListName(title)}")` : ''} for things to buy or bring.
+                      </p>
+                    )}
+                    {listAttachMode === 'existing' && (
+                      <select
+                        value={attachExistingListName}
+                        onChange={(e) => setAttachExistingListName(e.target.value)}
+                        className="w-full bg-white border border-black/[0.05] rounded-xl px-3.5 py-2.5 text-xs text-[#111315] focus:outline-none"
+                      >
+                        <option value="">Choose a Quick List...</option>
+                        {existingLists.map((name) => (
+                          <option key={name} value={name}>
+                            {name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+                );
+              })()}
+
               {/* Optional Attach Budget to this Plan */}
+              {canShowBudgetFor(activeSpaceId !== 'all' ? activeSpaceId : targetSpaceId) && (
               <div className="bg-[#F9FAFB] rounded-2xl p-3 space-y-2.5 border border-black/[0.03]">
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-extrabold text-[#111315] flex items-center gap-1.5">
@@ -1978,6 +2215,7 @@ export function CommitmentTimeline({
                   </select>
                 )}
               </div>
+              )}
 
               <button
                 type="submit"

@@ -21,6 +21,7 @@ import {
   markAppGuideSeen,
 } from '@/lib/app-guide';
 import { Commitment } from '@/types';
+import { getHiddenPagesForSpace, isTabVisible } from '@/lib/space-pages';
 import { Calendar, AlertCircle, Bell, MessageCircle, X } from 'lucide-react';
 
 function isTextEntryElement(el: EventTarget | null): boolean {
@@ -39,6 +40,7 @@ export default function Home() {
     currentUser,
     restockItems,
     spaces,
+    activeSpaceId,
     setActiveSpaceId,
     unreadMessageCount,
     incomingPopup,
@@ -54,6 +56,8 @@ export default function Home() {
   const [activeTab, setActiveTab] = useState<MobileTab>('dates');
   const [focusedCommitmentId, setFocusedCommitmentId] = useState<string | null>(null);
   const [focusedBudgetId, setFocusedBudgetId] = useState<string | null>(null);
+  const [focusedQuickListName, setFocusedQuickListName] = useState<string | null>(null);
+  const clearFocusedQuickList = useCallback(() => setFocusedQuickListName(null), []);
   const [chatTaggedCommitmentId, setChatTaggedCommitmentId] = useState<string | null>(null);
   const [pendingChatSpaceId, setPendingChatSpaceId] = useState<string | null>(null);
   const [isChatThreadOpen, setIsChatThreadOpen] = useState(false);
@@ -253,6 +257,14 @@ export default function Home() {
 
   const lowStockCount = restockItems.filter((i) => i.is_low && !i.is_completed).length;
 
+  // Pages the space owner turned off for the selected space
+  const hiddenPages = getHiddenPagesForSpace(spaces, activeSpaceId);
+  const hiddenTabs = (['restock', 'meals', 'wishlist'] as MobileTab[]).filter(
+    (tab) => !isTabVisible(hiddenPages, tab)
+  );
+  // If the current tab was hidden (e.g. after switching space), fall back to Plans
+  const visibleTab: MobileTab = hiddenTabs.includes(activeTab) ? 'dates' : activeTab;
+
   const handleNotificationNavigate = (tab: MobileTab, spaceId?: string) => {
     if (tab === 'chat') {
       // Open the chat thread directly without changing the app's global active space
@@ -291,6 +303,14 @@ export default function Home() {
     }
     setFocusedBudgetId(budgetId);
     navigateToTab('wishlist');
+  };
+
+  const handleOpenQuickListFromPlan = (listName: string, spaceId: string) => {
+    if (spaces.some((s) => s.id === spaceId)) {
+      setActiveSpaceId(spaceId);
+    }
+    setFocusedQuickListName(listName);
+    navigateToTab('restock');
   };
 
   const handlePopupClick = () => {
@@ -360,7 +380,7 @@ export default function Home() {
 
       {/* Top Header (kept mounted so Space Manager modal works inside open chats) */}
       <TopBar
-        activeTab={activeTab}
+        activeTab={visibleTab}
         onOpenNotifications={() => navigateToTab('notifications')}
         onOpenAppGuide={handleOpenAppGuideFromSettings}
         externalManageSpaceId={managingSpaceId}
@@ -397,26 +417,31 @@ export default function Home() {
             : `flex-1 max-w-md w-full mx-auto px-5 pt-2 ${isTyping ? 'pb-6' : 'pb-28'}`
         }
       >
-        {activeTab === 'dates' && (
+        {visibleTab === 'dates' && (
           <CommitmentTimeline
             focusedCommitmentId={focusedCommitmentId}
             onClearFocusedCommitment={() => setFocusedCommitmentId(null)}
             onDiscussInChat={handleDiscussCommitmentInChat}
             onOpenBudget={handleOpenBudgetFromPlan}
+            onOpenQuickList={handleOpenQuickListFromPlan}
           />
         )}
-        {activeTab === 'restock' && (
-          <RestockModule onOpenBudget={handleOpenBudgetFromPlan} />
+        {visibleTab === 'restock' && (
+          <RestockModule
+            onOpenBudget={handleOpenBudgetFromPlan}
+            initialQuickListName={focusedQuickListName}
+            onClearInitialQuickList={clearFocusedQuickList}
+          />
         )}
-        {activeTab === 'meals' && <MealPlannerModule />}
-        {activeTab === 'wishlist' && (
+        {visibleTab === 'meals' && <MealPlannerModule />}
+        {visibleTab === 'wishlist' && (
           <WishlistFinancesModule
             initialBudgetId={focusedBudgetId}
             onClearInitialBudget={() => setFocusedBudgetId(null)}
             onOpenCommitment={handleOpenCommitmentFromChat}
           />
         )}
-        {activeTab === 'chat' && (
+        {visibleTab === 'chat' && (
           <MessagesModule
             initialChatSpaceId={pendingChatSpaceId}
             onClearInitialChatSpace={() => setPendingChatSpaceId(null)}
@@ -427,16 +452,17 @@ export default function Home() {
             onThreadOpenChange={setIsChatThreadOpen}
           />
         )}
-        {activeTab === 'notes' && <NotepadModule />}
-        {activeTab === 'notifications' && (
+        {visibleTab === 'notes' && <NotepadModule />}
+        {visibleTab === 'notifications' && (
           <NotificationsModule onNavigate={handleNotificationNavigate} />
         )}
       </main>
 
       {/* Floating Dark Island Dock Navigation (hidden while typing or inside an open chat conversation) */}
       <BottomTabBar
-        activeTab={activeTab}
+        activeTab={visibleTab}
         onTabChange={navigateToTab}
+        hiddenTabs={hiddenTabs}
         restockBadgeCount={lowStockCount}
         chatBadgeCount={unreadMessageCount}
         hidden={isTyping || isFullScreenChat}

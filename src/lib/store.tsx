@@ -185,7 +185,7 @@ const LEGACY_KEYS = [
 ];
 
 // Columns the client is allowed to write, per table (prevents sending UI-only fields or ids)
-const COMMITMENT_COLS = ['title', 'notes', 'location', 'start_time', 'end_time', 'status', 'visibility', 'category', 'space_id', 'reminder', 'partner_approved'] as const;
+const COMMITMENT_COLS = ['title', 'notes', 'location', 'start_time', 'end_time', 'status', 'visibility', 'category', 'space_id', 'reminder', 'partner_approved', 'quick_list_name'] as const;
 const RESTOCK_COLS = ['name', 'category', 'quantity', 'is_low', 'is_completed', 'space_id'] as const;
 const QUICK_SHOPPING_COLS = ['space_id', 'list_name', 'list_date', 'title', 'quantity', 'note', 'is_checked'] as const;
 const MEAL_COLS = ['plan_date', 'meal_type', 'title', 'notes', 'space_id', 'is_leftover', 'is_eating_out', 'batch_id'] as const;
@@ -193,7 +193,7 @@ const WISHLIST_COLS = ['title', 'url', 'target_amount', 'current_amount', 'frequ
 const BUDGET_PLAN_COLS = ['space_id', 'title', 'budget_limit', 'start_date', 'end_date', 'commitment_id'] as const;
 const BUDGET_ITEM_COLS = ['budget_id', 'space_id', 'title', 'unit_cost', 'quantity', 'is_paid'] as const;
 const PROFILE_COLS = ['full_name', 'username', 'avatar_url', 'tagline', 'default_space_id'] as const;
-const SPACE_COLS = ['name', 'partner_name'] as const;
+const SPACE_COLS = ['name', 'partner_name', 'hidden_pages'] as const;
 const NOTE_COLS = ['title', 'content', 'is_pinned', 'updated_at'] as const;
 
 export function pick<T extends object>(obj: Partial<T>, cols: readonly string[]): Record<string, unknown> {
@@ -630,7 +630,7 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     const [spacesRes, membersRes] = await Promise.all([
       client
         .from('space_members')
-        .select('spaces(id, name, space_type, invite_code, created_by, partner_name)')
+        .select('spaces(id, name, space_type, invite_code, created_by, partner_name, hidden_pages)')
         .eq('user_id', uid),
       client
         .from('space_members')
@@ -638,16 +638,25 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
     ]);
     let rawSpacesData = spacesRes.data;
     if (spacesRes.error) {
-      if (spacesRes.error.message.includes('partner_name')) {
-        const retryRes = await client
-          .from('space_members')
-          .select('spaces(id, name, space_type, invite_code, created_by)')
-          .eq('user_id', uid);
-        if (retryRes.error) return reportError('load spaces', retryRes.error.message);
-        rawSpacesData = retryRes.data as unknown as typeof spacesRes.data;
-      } else {
-        return reportError('load spaces', spacesRes.error.message);
+      // Graceful fallback while newer optional columns are not yet migrated
+      const fallbackSelects = [
+        'spaces(id, name, space_type, invite_code, created_by, partner_name)',
+        'spaces(id, name, space_type, invite_code, created_by)',
+      ];
+      let lastError = spacesRes.error;
+      let recovered = false;
+      if (lastError.message.includes('hidden_pages') || lastError.message.includes('partner_name')) {
+        for (const sel of fallbackSelects) {
+          const retryRes = await client.from('space_members').select(sel).eq('user_id', uid);
+          if (!retryRes.error) {
+            rawSpacesData = retryRes.data as unknown as typeof spacesRes.data;
+            recovered = true;
+            break;
+          }
+          lastError = retryRes.error;
+        }
       }
+      if (!recovered) return reportError('load spaces', lastError.message);
     }
 
     type ProfileSummary = { id: string; full_name: string | null; username: string };
@@ -968,6 +977,7 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'notifications' }, () => void loadTable('notifications'))
       .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'notifications' }, () => void loadTable('notifications'))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'space_members' }, () => void loadSpaces())
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'spaces' }, () => void loadSpaces())
       .on('postgres_changes', { event: '*', schema: 'public', table: 'space_invitations' }, () => void loadInvites())
       .subscribe((status) => {
         if (status === 'SUBSCRIBED') {
@@ -1161,7 +1171,7 @@ export function SynkProvider({ children }: { children: React.ReactNode }) {
       setSpaces(previous);
       saveState(STORAGE_KEYS.SPACES, previous);
       reportError('update space', error.message);
-      return { success: false, message: 'Only the space owner can rename it.' };
+      return { success: false, message: 'Only the space owner can change these settings.' };
     }
     return { success: true };
   };

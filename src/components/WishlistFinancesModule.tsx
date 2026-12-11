@@ -5,6 +5,7 @@ import { useSynk } from '@/lib/store';
 import { WishlistItem, GoalFrequency, Commitment } from '@/types';
 import { PiggyBank, Plus, CheckCircle2, ExternalLink, Calendar, Edit3, Trash2, X } from 'lucide-react';
 import { BudgetPlannerModule } from './BudgetPlannerModule';
+import { getHiddenPagesForSpace } from '@/lib/space-pages';
 
 interface WishlistFinancesModuleProps {
   initialBudgetId?: string | null;
@@ -44,7 +45,13 @@ export function WishlistFinancesModule({
   onOpenCommitment,
 }: WishlistFinancesModuleProps = {}) {
   const { wishlistItems, budgetPlans, activeSpaceId, spaces, addWishlistItem, updateWishlistItem, deleteWishlistItem, contributeToWishlist } = useSynk();
-  const [financeMode, setFinanceMode] = useState<'goals' | 'budget'>(initialBudgetId ? 'budget' : 'goals');
+  const [financeModeChoice, setFinanceMode] = useState<'goals' | 'budget'>(initialBudgetId ? 'budget' : 'goals');
+  const hiddenPages = getHiddenPagesForSpace(spaces, activeSpaceId);
+  const goalsHidden = hiddenPages.has('goals');
+  const budgetHidden = hiddenPages.has('budget');
+  const financeMode: 'goals' | 'budget' =
+    goalsHidden && !budgetHidden ? 'budget' : budgetHidden ? 'goals' : financeModeChoice;
+  const showFinanceSwitcher = !goalsHidden && !budgetHidden;
   const [prevInitialBudgetId, setPrevInitialBudgetId] = useState<string | null>(initialBudgetId || null);
 
   if ((initialBudgetId || null) !== prevInitialBudgetId) {
@@ -279,6 +286,7 @@ export function WishlistFinancesModule({
   return (
     <div className="space-y-4">
       {/* Top Mode Switcher: Savings Goals vs Budget Plan */}
+      {showFinanceSwitcher && (
       <div className="bg-[#EAECEF]/80 p-1 rounded-full grid grid-cols-2 gap-1">
         <button
           type="button"
@@ -312,6 +320,7 @@ export function WishlistFinancesModule({
           )}
         </button>
       </div>
+      )}
 
       {/* Top Header & Shared Currency Selector */}
       <div className="flex items-center justify-between gap-2">

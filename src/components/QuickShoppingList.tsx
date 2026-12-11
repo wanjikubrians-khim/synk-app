@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSynk } from '@/lib/store';
 import type { QuickShoppingItem } from '@/types';
 import {
@@ -32,6 +32,9 @@ const DEFAULT_LISTS = ['Supermarket', 'Town Run', 'Gifts'];
 
 interface QuickShoppingListProps {
   onOpenBudget?: (budgetId: string, spaceId?: string) => void;
+  /** Open straight onto this list (e.g. tapped from a plan) */
+  initialListName?: string | null;
+  onClearInitialList?: () => void;
 }
 
 function getLocalIso(offsetDays = 0): string {
@@ -73,7 +76,11 @@ function parseLinesIntoTitles(raw: string): string[] {
     .filter(Boolean);
 }
 
-export function QuickShoppingList({ onOpenBudget }: QuickShoppingListProps = {}) {
+export function QuickShoppingList({
+  onOpenBudget,
+  initialListName,
+  onClearInitialList,
+}: QuickShoppingListProps = {}) {
   const {
     quickShoppingItems,
     budgetPlans,
@@ -102,6 +109,22 @@ export function QuickShoppingList({ onOpenBudget }: QuickShoppingListProps = {})
   const [showNewListInput, setShowNewListInput] = useState(false);
   const [newListName, setNewListName] = useState('');
   const [newListDate, setNewListDate] = useState<string>(todayIso);
+
+  // Jump to a specific list when opened from a plan
+  const [prevInitialListName, setPrevInitialListName] = useState<string | null>(null);
+  if ((initialListName || null) !== prevInitialListName) {
+    setPrevInitialListName(initialListName || null);
+    const target = initialListName?.trim();
+    if (target) {
+      setSelectedList(target);
+      setDraftListName(target);
+      setSelectedDate('all');
+      setCustomLists((prev) => (prev.includes(target) ? prev : [...prev, target]));
+    }
+  }
+  useEffect(() => {
+    if (initialListName) onClearInitialList?.();
+  }, [initialListName, onClearInitialList]);
 
   // Continuous checklist line state
   const [draftLine, setDraftLine] = useState('');

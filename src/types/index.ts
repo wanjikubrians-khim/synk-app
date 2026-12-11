@@ -1,5 +1,8 @@
 export type SpaceType = 'personal' | 'couple' | 'circle';
 
+/** Optional pages a space owner can hide. Plans, Chat and Notes always stay. */
+export type SpacePage = 'quick_lists' | 'restock' | 'meals' | 'goals' | 'budget';
+
 export interface Profile {
   id: string;
   username: string;
@@ -17,6 +20,7 @@ export interface Space {
   invite_code?: string;
   created_by?: string;
   partner_name?: string;
+  hidden_pages?: SpacePage[] | null;
 }
 
 export interface SpaceMember {
@@ -60,6 +64,8 @@ export interface Commitment {
   reminder?: ReminderOption;
   source?: 'app' | 'booking';
   proposer_name?: string | null;
+  /** Name of a Quick List in the same space attached to this plan */
+  quick_list_name?: string | null;
 }
 
 export type RestockCategory = 'produce' | 'fridge' | 'pantry' | 'household' | 'snacks' | 'personal';
