@@ -222,7 +222,7 @@ function LeftoverSchedulePicker({
                 : 'bg-white text-[#555A64] border border-black/[0.06] hover:border-black/15'
             }`}
           >
-            {scheduleMode === 'night' ? '+ Next shift (Pre & Mid)' : '+ Next day Lunch & Supper'}
+            {scheduleMode === 'night' ? '+ Next shift' : '+ Next day Lunch & Supper'}
           </button>
         )}
       </div>
@@ -1098,8 +1098,8 @@ export function MealPlannerModule() {
                       className="w-full text-left py-2.5 px-3 rounded-2xl bg-[#F9FAFB] text-[11px] text-[#A3AAB8] font-semibold hover:bg-[#F4F6F8] transition-colors"
                     >
                       {scheduleMode === 'night'
-                        ? 'No shift meals yet. Tap to fill Pre-Shift, Mid-Shift & Post-Shift.'
-                        : 'No meals yet. Tap to fill Morning, Midday Buffer & Evening.'}
+                        ? 'No shift meals yet. Tap to fill Wake-Up, Before Work, At Work & After Work.'
+                        : 'No meals yet. Tap to fill Morning, Afternoon & Main Supper.'}
                     </button>
                   ) : (
                     <div className="space-y-1.5">

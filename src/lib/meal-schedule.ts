@@ -18,69 +18,69 @@ export interface FillDaySlotTemplate {
 }
 
 export const DAY_PRESET_SLOTS: MealSlotPreset[] = [
-  { value: 'breakfast', label: 'Breakfast' },
+  { value: 'breakfast', label: 'Morning' },
   { value: 'brunch', label: 'Brunch' },
-  { value: 'buffer', label: 'Midday Buffer' },
+  { value: 'buffer', label: 'Afternoon' },
   { value: 'lunch', label: 'Lunch' },
   { value: 'snack', label: 'Snack' },
-  { value: 'supper', label: 'Supper' },
+  { value: 'supper', label: 'Main Supper' },
   { value: 'prep', label: 'Prep' },
 ];
 
 export const NIGHT_PRESET_SLOTS: MealSlotPreset[] = [
-  { value: 'pre-shift', label: 'Pre-Shift' },
-  { value: 'mid-shift', label: 'Mid-Shift' },
-  { value: 'night buffer', label: 'Night Buffer' },
-  { value: 'post-shift', label: 'Post-Shift' },
   { value: 'wake-up', label: 'Wake-Up' },
-  { value: 'prep', label: 'Batch Prep' },
+  { value: 'pre-shift', label: 'Before Work' },
+  { value: 'mid-shift', label: 'At Work' },
+  { value: 'night buffer', label: 'Night Snack' },
+  { value: 'post-shift', label: 'After Work' },
+  { value: 'prep', label: 'Prep' },
 ];
 
 export const FILL_DAY_TEMPLATES: Record<MealScheduleMode, FillDaySlotTemplate[]> = {
   day: [
     {
       slot: 'breakfast',
-      label: 'Morning (Breakfast)',
-      helper: 'Start of day',
+      label: 'Morning',
+      helper: 'Breakfast',
       placeholder: 'e.g. Porridge (uji) + 2 boiled/fried eggs',
     },
     {
       slot: 'buffer',
-      label: 'Midday / Afternoon Buffer',
-      helper: '4-5 hrs later',
+      label: 'Afternoon',
+      helper: 'Light meal or snack',
       placeholder: 'e.g. 2 ripe bananas + 2 slices of bread',
     },
     {
       slot: 'supper',
-      label: 'Evening (Main Supper)',
-      helper: 'Main cooked meal or batch',
+      label: 'Main Supper',
+      helper: 'Evening cooked meal',
       placeholder: 'e.g. Kamande + potatoes (waru) + rice',
       isMainCookSlot: true,
     },
   ],
   night: [
     {
+      slot: 'wake-up',
+      label: 'Wake-Up',
+      helper: 'First meal when you wake up',
+      placeholder: 'e.g. 2 ripe bananas + bread or porridge',
+    },
+    {
       slot: 'pre-shift',
-      label: 'Pre-Shift (Evening Main)',
+      label: 'Before Work (Main Supper)',
       helper: 'Main cooked meal before shift',
       placeholder: 'e.g. Beef stew + cabbage + rice',
       isMainCookSlot: true,
     },
     {
       slot: 'mid-shift',
-      label: 'Mid-Shift (Overnight)',
-      helper: 'Packed meal during shift',
+      label: 'At Work',
+      helper: 'Packed overnight meal',
       placeholder: 'e.g. Reheated kamande + waru + rice',
     },
     {
-      slot: 'night buffer',
-      label: 'Night Buffer',
-      helper: 'Light energy 4-5 hrs in',
-      placeholder: 'e.g. 2 ripe bananas + bread or porridge',
-    },
-    {
       slot: 'post-shift',
-      label: 'Post-Shift (Morning)',
+      label: 'After Work',
       helper: 'Light meal before sleep',
       placeholder: 'e.g. 2 boiled eggs + tea + bread',
     },
@@ -104,23 +104,27 @@ const NIGHT_SHIFT_SLOTS = new Set([
 const PREP_SLOTS = new Set(['prep', 'meal prep', 'batch prep']);
 
 const SLOT_DISPLAY_LABELS: Record<string, string> = {
-  breakfast: 'Breakfast',
+  breakfast: 'Morning',
   brunch: 'Brunch',
-  buffer: 'Midday Buffer',
-  'midday buffer': 'Midday Buffer',
-  'afternoon buffer': 'Afternoon Buffer',
+  buffer: 'Afternoon',
+  'midday buffer': 'Afternoon',
+  'afternoon buffer': 'Afternoon',
   lunch: 'Lunch',
   snack: 'Snack',
   'late snack': 'Late Snack',
-  supper: 'Supper',
-  dinner: 'Dinner',
+  supper: 'Main Supper',
+  dinner: 'Main Supper',
   prep: 'Prep',
   'meal prep': 'Meal Prep',
-  'batch prep': 'Batch Prep',
-  'pre-shift': 'Pre-Shift',
-  'mid-shift': 'Mid-Shift',
-  'night buffer': 'Night Buffer',
-  'post-shift': 'Post-Shift',
+  'batch prep': 'Prep',
+  'pre-shift': 'Before Work',
+  'before work': 'Before Work',
+  'mid-shift': 'At Work',
+  'at work': 'At Work',
+  'night buffer': 'Night Snack',
+  'night snack': 'Night Snack',
+  'post-shift': 'After Work',
+  'after work': 'After Work',
   'wake-up': 'Wake-Up',
 };
 

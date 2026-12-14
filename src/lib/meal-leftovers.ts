@@ -2,20 +2,20 @@ import type { MealPlan } from '@/types';
 import type { MealScheduleMode } from './meal-schedule';
 
 export const LEFTOVER_SLOT_OPTIONS = [
-  { value: 'breakfast', label: 'Breakfast' },
+  { value: 'breakfast', label: 'Morning' },
   { value: 'brunch', label: 'Brunch' },
-  { value: 'buffer', label: 'Midday Buffer' },
+  { value: 'buffer', label: 'Afternoon' },
   { value: 'lunch', label: 'Lunch' },
-  { value: 'supper', label: 'Supper' },
+  { value: 'supper', label: 'Main Supper' },
   { value: 'snack', label: 'Snack' },
 ] as const;
 
 export const NIGHT_LEFTOVER_SLOT_OPTIONS = [
-  { value: 'pre-shift', label: 'Pre-Shift' },
-  { value: 'mid-shift', label: 'Mid-Shift' },
-  { value: 'night buffer', label: 'Night Buffer' },
-  { value: 'post-shift', label: 'Post-Shift' },
   { value: 'wake-up', label: 'Wake-Up' },
+  { value: 'pre-shift', label: 'Before Work' },
+  { value: 'mid-shift', label: 'At Work' },
+  { value: 'night buffer', label: 'Night Snack' },
+  { value: 'post-shift', label: 'After Work' },
 ] as const;
 
 export function getLeftoverSlotOptions(mode: MealScheduleMode = 'day') {
