@@ -47,26 +47,46 @@ const VALID_CATEGORIES: RestockCategory[] = [
   'personal',
 ];
 
-const VALID_MEAL_SLOTS = ['breakfast', 'brunch', 'lunch', 'supper', 'snack', 'prep'] as const;
+const VALID_MEAL_SLOTS = [
+  'breakfast',
+  'brunch',
+  'buffer',
+  'lunch',
+  'supper',
+  'snack',
+  'prep',
+  'pre-shift',
+  'mid-shift',
+  'night buffer',
+  'post-shift',
+  'wake-up',
+] as const;
 
 const DAY_NAME_TO_OFFSET: Record<string, number> = {
   monday: 0,
   mon: 0,
+  day1: 0,
   tuesday: 1,
   tue: 1,
   tues: 1,
+  day2: 1,
   wednesday: 2,
   wed: 2,
+  day3: 2,
   thursday: 3,
   thu: 3,
   thur: 3,
   thurs: 3,
+  day4: 3,
   friday: 4,
   fri: 4,
+  day5: 4,
   saturday: 5,
   sat: 5,
+  day6: 5,
   sunday: 6,
   sun: 6,
+  day7: 6,
 };
 
 const CATEGORY_KEYWORDS: Record<RestockCategory, string[]> = {
@@ -174,12 +194,30 @@ export function normalizeCategory(raw?: string | null, fallbackTitle = ''): Rest
 }
 
 export function normalizeMealSlot(raw?: string | null): string {
-  const lower = (raw || '').trim().toLowerCase();
+  const lower = (raw || '').trim().toLowerCase().replace(/\s+/g, ' ');
   if (!lower) return 'supper';
-  if (lower === 'dinner' || lower === 'evening' || lower === 'night') return 'supper';
+  if (lower === 'pre-shift' || lower === 'preshift' || lower === 'pre shift' || lower === 'before shift') {
+    return 'pre-shift';
+  }
+  if (lower === 'mid-shift' || lower === 'midshift' || lower === 'mid shift' || lower === 'shift meal' || lower === 'overnight') {
+    return 'mid-shift';
+  }
+  if (lower === 'night buffer' || lower === 'shift buffer' || lower === 'shift snack') {
+    return 'night buffer';
+  }
+  if (lower === 'post-shift' || lower === 'postshift' || lower === 'post shift' || lower === 'after shift') {
+    return 'post-shift';
+  }
+  if (lower === 'wake-up' || lower === 'wakeup' || lower === 'wake up') {
+    return 'wake-up';
+  }
+  if (lower === 'buffer' || lower.includes('buffer')) {
+    return lower.includes('night') || lower.includes('shift') ? 'night buffer' : 'buffer';
+  }
+  if (lower === 'dinner' || lower === 'evening' || lower === 'night' || lower.includes('main supper')) return 'supper';
   if (lower === 'morning' || lower === 'tea' || lower === 'b/fast' || lower === 'bfast') return 'breakfast';
   if (lower === 'midday' || lower === 'afternoon') return 'lunch';
-  if (lower === 'meal prep') return 'prep';
+  if (lower === 'meal prep' || lower === 'batch prep') return 'prep';
   if (lower === 'snacks' || lower === 'late snack') return 'snack';
   if ((VALID_MEAL_SLOTS as readonly string[]).includes(lower)) return lower;
   return 'supper';
@@ -193,7 +231,7 @@ function resolveMealDate(
   if (rawDate && /^\d{4}-\d{2}-\d{2}$/.test(rawDate.trim())) {
     return rawDate.trim();
   }
-  const dayKey = (rawDay || '').trim().toLowerCase().replace(/[^a-z]/g, '');
+  const dayKey = (rawDay || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
   if (dayKey && dayKey in DAY_NAME_TO_OFFSET) {
     return addDaysToIso(weekStartIso, DAY_NAME_TO_OFFSET[dayKey]);
   }
@@ -432,22 +470,24 @@ export function parseScannedMealsText(rawText: string, weekStartIso?: string): S
     if (!working || !/[a-zA-Z]{2,}/.test(working)) continue;
     if (/^(meal\s*(plan|timetable|schedule)|weekly\s*menu|menu):?$/i.test(working)) continue;
 
-    // Standalone weekday heading: "Monday" / "Tue:"
-    const pureDayMatch = working.match(/^(mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\s*[:\-–—]?\s*$/i);
+    // Standalone weekday or Day N heading: "Monday" / "Tue:" / "Day 1"
+    const pureDayMatch = working.match(
+      /^(mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?|day\s*[1-7])\s*[:\-–—]?\s*$/i
+    );
     if (pureDayMatch) {
-      const key = pureDayMatch[1].toLowerCase();
+      const key = pureDayMatch[1].toLowerCase().replace(/\s+/g, '');
       if (key in DAY_NAME_TO_OFFSET) {
         currentDate = addDaysToIso(mondayIso, DAY_NAME_TO_OFFSET[key]);
       }
       continue;
     }
 
-    // Inline weekday prefix: "Monday: Lunch - Rice & Beans" or "Tue - Ugali & Sukuma"
+    // Inline weekday or Day N prefix: "Monday: Lunch - Rice & Beans" or "Day 1: Pre-Shift - Rice"
     const inlineDayMatch = working.match(
-      /^(mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\s*[:\-–—|\s]\s*(.+)$/i
+      /^(mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?|day\s*[1-7])\s*[:\-–—|\s]\s*(.+)$/i
     );
     if (inlineDayMatch) {
-      const key = inlineDayMatch[1].toLowerCase();
+      const key = inlineDayMatch[1].toLowerCase().replace(/\s+/g, '');
       if (key in DAY_NAME_TO_OFFSET) {
         currentDate = addDaysToIso(mondayIso, DAY_NAME_TO_OFFSET[key]);
       }
@@ -461,7 +501,7 @@ export function parseScannedMealsText(rawText: string, weekStartIso?: string): S
       let dishText = seg.trim();
 
       const slotMatch = dishText.match(
-        /^(breakfast|b\/fast|bfast|brunch|lunch|supper|dinner|snack|prep|meal\s*prep)\s*[:\-–—]\s*(.+)$/i
+        /^(breakfast|b\/fast|bfast|brunch|midday\s*buffer|afternoon\s*buffer|buffer|lunch|supper|dinner|snack|prep|meal\s*prep|batch\s*prep|pre[\s-]*shift|mid[\s-]*shift|night\s*buffer|post[\s-]*shift|wake[\s-]*up)\s*[:\-–—]\s*(.+)$/i
       );
       if (slotMatch) {
         slot = normalizeMealSlot(slotMatch[1]);

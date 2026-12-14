@@ -143,6 +143,40 @@ describe('list-scanner parsing', () => {
     ]);
   });
 
+  it('parses Day 1-7 and night-shift meal timetables', () => {
+    const visionMeals = normalizeVisionMeals(
+      [
+        { day_of_week: 'Day 1', meal_type: 'Midday / Afternoon Buffer', title: '2 ripe bananas + bread' },
+        { day_of_week: 'Day 2', meal_type: 'Pre-Shift', title: 'Beef stew + cabbage + rice' },
+        { day_of_week: 'Day 2', meal_type: 'Mid-Shift', title: 'Reheated beef stew', is_leftover: true },
+        { day_of_week: 'Day 2', meal_type: 'Night Buffer', title: 'Porridge' },
+        { day_of_week: 'Day 2', meal_type: 'Post-Shift', title: '2 boiled eggs' },
+      ],
+      '2026-12-14'
+    );
+
+    expect(visionMeals.map((m) => ({ date: m.plan_date, slot: m.meal_type, leftover: m.is_leftover }))).toEqual([
+      { date: '2026-12-14', slot: 'buffer', leftover: false },
+      { date: '2026-12-15', slot: 'pre-shift', leftover: false },
+      { date: '2026-12-15', slot: 'mid-shift', leftover: true },
+      { date: '2026-12-15', slot: 'night buffer', leftover: false },
+      { date: '2026-12-15', slot: 'post-shift', leftover: false },
+    ]);
+
+    const ocrRaw = `
+      Day 1
+      Pre-Shift: Kamande + waru + rice
+      Mid-Shift: Leftover kamande
+      Post-Shift: Tea + bread
+    `;
+    const ocrMeals = parseScannedMealsText(ocrRaw, '2026-12-14');
+    expect(ocrMeals.map((m) => ({ date: m.plan_date, slot: m.meal_type, title: m.title }))).toEqual([
+      { date: '2026-12-14', slot: 'pre-shift', title: 'Kamande + waru + rice' },
+      { date: '2026-12-14', slot: 'mid-shift', title: 'Leftover kamande' },
+      { date: '2026-12-14', slot: 'post-shift', title: 'Tea + bread' },
+    ]);
+  });
+
   it('extracts title and multi-line content for scanned personal notes', () => {
     const visionNote = normalizeVisionNote({
       title: 'Weekend Checklist',

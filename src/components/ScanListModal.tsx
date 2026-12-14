@@ -56,9 +56,15 @@ const RESTOCK_CATEGORY_OPTIONS: { value: RestockCategory; label: string }[] = [
 const MEAL_SLOT_OPTIONS: { value: string; label: string }[] = [
   { value: 'breakfast', label: 'Breakfast' },
   { value: 'brunch', label: 'Brunch' },
+  { value: 'buffer', label: 'Midday Buffer' },
   { value: 'lunch', label: 'Lunch' },
   { value: 'supper', label: 'Supper' },
   { value: 'snack', label: 'Snack' },
+  { value: 'pre-shift', label: 'Pre-Shift' },
+  { value: 'mid-shift', label: 'Mid-Shift' },
+  { value: 'night buffer', label: 'Night Buffer' },
+  { value: 'post-shift', label: 'Post-Shift' },
+  { value: 'wake-up', label: 'Wake-Up' },
   { value: 'prep', label: 'Prep' },
 ];
 

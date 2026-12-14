@@ -72,20 +72,21 @@ function buildExtractionPrompt(mode: ScanMode, weekStartIso?: string, hints: str
 function buildBasePrompt(mode: ScanMode, weekStartIso?: string): string {
   if (mode === 'meals') {
     const weekHint = weekStartIso
-      ? `The current timetable week starts on Monday ${weekStartIso}. If the handwritten schedule lists weekdays (Monday..Sunday or Mon..Sun), put the weekday name in day_of_week and compute plan_date from Monday ${weekStartIso}. If an explicit calendar date is written, put it in plan_date (YYYY-MM-DD).`
-      : 'If weekdays (Monday..Sunday) are written, put the weekday name in day_of_week. If explicit dates are written, put them in plan_date (YYYY-MM-DD).';
+      ? `The current timetable week starts on Monday ${weekStartIso}. If the schedule lists weekdays (Monday..Sunday or Mon..Sun) OR numbered days (Day 1..Day 7, where Day 1 = Monday), put the weekday or day label in day_of_week and compute plan_date from Monday ${weekStartIso}. If an explicit calendar date is written, put it in plan_date (YYYY-MM-DD).`
+      : 'If weekdays (Monday..Sunday) or numbered days (Day 1..Day 7) are written, put them in day_of_week. If explicit dates are written, put them in plan_date (YYYY-MM-DD).';
 
     return [
-      'You are an expert handwriting reader transcribing a photo of a handwritten or printed meal timetable / weekly menu.',
+      'You are an expert handwriting and table reader transcribing a photo or screenshot of a meal timetable / weekly menu (including day-shift and night-shift schedules).',
       weekHint,
       'Process:',
-      '1. First carefully read every handwritten line in raw_lines.',
+      '1. First carefully read every line or table row in raw_lines.',
       '2. Then map them into structured meals.',
       'Rules:',
-      '- Read cursive, slanted, or shadowed handwriting carefully, including East African / Kenyan dishes (e.g. Ugali, Sukuma, Chapati, Pilau, Githeri, Mukimo, Nduma, Kamande, Wimbi, Nyama Choma, Ndengu, Maharagwe, Matoke, Mandazi, Chai, Uji, Omena, Samaki, Viazi Karai).',
+      '- Read cursive, slanted, shadowed handwriting, or tabular screenshots carefully, including East African / Kenyan dishes (e.g. Ugali, Sukuma, Chapati, Pilau, Githeri, Mukimo, Nduma, Kamande, Waru, Wimbi, Nyama Choma, Ndengu, Maharagwe, Matoke, Mandazi, Chai, Uji, Omena, Samaki, Viazi Karai).',
       '- Ignore crossed-out dishes and decorative page headers.',
-      '- Map each meal slot to one of: breakfast, brunch, lunch, supper, snack, prep (use supper for dinner).',
-      '- If a meal is marked as leftover or carryover, set is_leftover to true. If marked eat out / restaurant / takeaway, set is_eating_out to true.',
+      '- Map each meal slot to one of: breakfast, brunch, buffer (for Midday / Afternoon Buffer), lunch, supper (for dinner / Evening Main Supper), snack, prep, pre-shift, mid-shift, night buffer, post-shift, wake-up.',
+      '- If the timetable includes a "Cooking & Leftover Plan" or batch prep column/note for a day, attach that note to the notes field of the main cooked meal for that day.',
+      '- If a meal is marked as leftover, reheated, or finish batch, set is_leftover to true. If marked eat out / restaurant / takeaway, set is_eating_out to true.',
       '- Return STRICT JSON ONLY matching: {"raw_lines":["..."],"meals":[{"day_of_week":"monday","plan_date":"YYYY-MM-DD","meal_type":"supper","title":"string","notes":"string","is_leftover":false,"is_eating_out":false}]}',
     ].join('\n');
   }

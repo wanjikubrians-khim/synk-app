@@ -1,22 +1,45 @@
 import type { MealPlan } from '@/types';
+import type { MealScheduleMode } from './meal-schedule';
 
 export const LEFTOVER_SLOT_OPTIONS = [
   { value: 'breakfast', label: 'Breakfast' },
   { value: 'brunch', label: 'Brunch' },
+  { value: 'buffer', label: 'Midday Buffer' },
   { value: 'lunch', label: 'Lunch' },
   { value: 'supper', label: 'Supper' },
   { value: 'snack', label: 'Snack' },
 ] as const;
 
+export const NIGHT_LEFTOVER_SLOT_OPTIONS = [
+  { value: 'pre-shift', label: 'Pre-Shift' },
+  { value: 'mid-shift', label: 'Mid-Shift' },
+  { value: 'night buffer', label: 'Night Buffer' },
+  { value: 'post-shift', label: 'Post-Shift' },
+  { value: 'wake-up', label: 'Wake-Up' },
+] as const;
+
+export function getLeftoverSlotOptions(mode: MealScheduleMode = 'day') {
+  return mode === 'night' ? NIGHT_LEFTOVER_SLOT_OPTIONS : LEFTOVER_SLOT_OPTIONS;
+}
+
 const SLOT_ORDER: Record<string, number> = {
   breakfast: 1,
   brunch: 2,
-  lunch: 3,
-  snack: 4,
-  dinner: 5,
-  supper: 5,
-  prep: 6,
-  'meal prep': 6,
+  buffer: 3,
+  'midday buffer': 3,
+  'afternoon buffer': 3,
+  lunch: 4,
+  snack: 5,
+  dinner: 6,
+  supper: 6,
+  'wake-up': 7,
+  'pre-shift': 8,
+  'mid-shift': 9,
+  'night buffer': 10,
+  'post-shift': 11,
+  prep: 12,
+  'meal prep': 12,
+  'batch prep': 12,
 };
 
 export interface LeftoverSelection {
@@ -81,15 +104,41 @@ export function toggleLeftoverKey(
   return [...keys, target];
 }
 
-export function getRestOfDayLeftoverKeys(mainSlot: string): string[] {
+export function getRestOfDayLeftoverKeys(
+  mainSlot: string,
+  mode: MealScheduleMode = 'day'
+): string[] {
   const cleanMain = mainSlot.trim().toLowerCase();
+  if (mode === 'night') {
+    if (cleanMain === 'wake-up' || cleanMain === 'prep' || cleanMain === 'batch prep' || cleanMain === 'meal prep') {
+      return [makeLeftoverKey(0, 'pre-shift'), makeLeftoverKey(0, 'mid-shift')];
+    }
+    if (cleanMain === 'pre-shift') {
+      return [makeLeftoverKey(0, 'mid-shift'), makeLeftoverKey(0, 'post-shift')];
+    }
+    if (cleanMain === 'mid-shift' || cleanMain === 'night buffer') {
+      return [makeLeftoverKey(0, 'post-shift')];
+    }
+    return [];
+  }
+
   if (cleanMain === 'breakfast' || cleanMain === 'brunch' || cleanMain === 'prep' || cleanMain === 'meal prep') {
     return [makeLeftoverKey(0, 'lunch'), makeLeftoverKey(0, 'supper')];
+  }
+  if (cleanMain === 'buffer' || cleanMain === 'midday buffer' || cleanMain === 'afternoon buffer') {
+    return [makeLeftoverKey(0, 'supper')];
   }
   if (cleanMain === 'lunch' || cleanMain === 'snack') {
     return [makeLeftoverKey(0, 'supper')];
   }
   return [];
+}
+
+export function getNextCycleLeftoverKeys(mode: MealScheduleMode = 'day'): string[] {
+  if (mode === 'night') {
+    return [makeLeftoverKey(1, 'pre-shift'), makeLeftoverKey(1, 'mid-shift')];
+  }
+  return [makeLeftoverKey(1, 'lunch'), makeLeftoverKey(1, 'supper')];
 }
 
 export function buildLeftoverMealRows(params: {
