@@ -25,12 +25,14 @@ describe('meal-schedule helpers', () => {
   });
 
   it('formats labels and classifies tones for day, night, and prep slots', () => {
-    expect(formatMealSlotLabel('buffer')).toBe('Midday Buffer');
-    expect(formatMealSlotLabel('pre-shift')).toBe('Pre-Shift');
-    expect(formatMealSlotLabel('mid-shift')).toBe('Mid-Shift');
-    expect(formatMealSlotLabel('night buffer')).toBe('Night Buffer');
-    expect(formatMealSlotLabel('post-shift')).toBe('Post-Shift');
+    expect(formatMealSlotLabel('breakfast')).toBe('Morning');
+    expect(formatMealSlotLabel('buffer')).toBe('Afternoon');
+    expect(formatMealSlotLabel('supper')).toBe('Main Supper');
     expect(formatMealSlotLabel('wake-up')).toBe('Wake-Up');
+    expect(formatMealSlotLabel('pre-shift')).toBe('Before Work');
+    expect(formatMealSlotLabel('mid-shift')).toBe('At Work');
+    expect(formatMealSlotLabel('night buffer')).toBe('Night Snack');
+    expect(formatMealSlotLabel('post-shift')).toBe('After Work');
 
     expect(isNightShiftSlot('pre-shift')).toBe(true);
     expect(isNightShiftSlot('post-shift')).toBe(true);

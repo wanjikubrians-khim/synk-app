@@ -79,11 +79,11 @@ describe('meal-leftovers helpers', () => {
 
   it('supports night-shift leftover slots and quick cycle helpers', () => {
     expect(getLeftoverSlotOptions('night').map((o) => o.value)).toEqual([
+      'wake-up',
       'pre-shift',
       'mid-shift',
       'night buffer',
       'post-shift',
-      'wake-up',
     ]);
     expect(getRestOfDayLeftoverKeys('pre-shift', 'night')).toEqual([
       '0:mid-shift',

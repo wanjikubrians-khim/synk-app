@@ -196,16 +196,36 @@ export function normalizeCategory(raw?: string | null, fallbackTitle = ''): Rest
 export function normalizeMealSlot(raw?: string | null): string {
   const lower = (raw || '').trim().toLowerCase().replace(/\s+/g, ' ');
   if (!lower) return 'supper';
-  if (lower === 'pre-shift' || lower === 'preshift' || lower === 'pre shift' || lower === 'before shift') {
+  if (
+    lower === 'pre-shift' ||
+    lower === 'preshift' ||
+    lower === 'pre shift' ||
+    lower === 'before shift' ||
+    lower === 'before work'
+  ) {
     return 'pre-shift';
   }
-  if (lower === 'mid-shift' || lower === 'midshift' || lower === 'mid shift' || lower === 'shift meal' || lower === 'overnight') {
+  if (
+    lower === 'mid-shift' ||
+    lower === 'midshift' ||
+    lower === 'mid shift' ||
+    lower === 'shift meal' ||
+    lower === 'at work' ||
+    lower === 'during shift' ||
+    lower === 'overnight'
+  ) {
     return 'mid-shift';
   }
-  if (lower === 'night buffer' || lower === 'shift buffer' || lower === 'shift snack') {
+  if (lower === 'night buffer' || lower === 'night snack' || lower === 'shift buffer' || lower === 'shift snack') {
     return 'night buffer';
   }
-  if (lower === 'post-shift' || lower === 'postshift' || lower === 'post shift' || lower === 'after shift') {
+  if (
+    lower === 'post-shift' ||
+    lower === 'postshift' ||
+    lower === 'post shift' ||
+    lower === 'after shift' ||
+    lower === 'after work'
+  ) {
     return 'post-shift';
   }
   if (lower === 'wake-up' || lower === 'wakeup' || lower === 'wake up') {
