@@ -12,9 +12,12 @@ import {
   ChevronRight,
   Copy,
   Edit3,
+  Layers,
+  Moon,
   Plus,
   Repeat,
   ShoppingBag,
+  Sun,
   Trash2,
   Utensils,
   X,
@@ -24,38 +27,38 @@ import { WhatsAppIcon } from './icons/WhatsAppIcon';
 import { ScanListModal } from './ScanListModal';
 import type { ScannedMealItem } from '@/lib/list-scanner';
 import {
-  LEFTOVER_SLOT_OPTIONS,
   buildLeftoverMealRows,
+  getLeftoverSlotOptions,
+  getNextCycleLeftoverKeys,
   getRestOfDayLeftoverKeys,
   makeLeftoverKey,
   normalizeLeftoverSelections,
   toggleLeftoverKey,
 } from '@/lib/meal-leftovers';
+import {
+  FILL_DAY_TEMPLATES,
+  buildFillDayMealRows,
+  formatMealSlotLabel,
+  getDefaultSlotForMode,
+  getMealSlotSortOrder,
+  getMealSlotTone,
+  getPresetSlotsForMode,
+  isNightShiftSlot,
+  readStoredScheduleMode,
+  writeStoredScheduleMode,
+  type MealScheduleMode,
+} from '@/lib/meal-schedule';
 
 type ViewMode = 'timetable' | 'list';
 type DurationFilter = 'week' | 'weekend' | 'two-weeks' | 'month' | 'all';
+type AddSheetMode = 'single' | 'fill-day';
 
-const PRESET_MEAL_TYPES = [
-  'Brunch',
-  'Supper',
-  'Breakfast',
-  'Lunch',
-  'Prep',
-  'Snack',
-  'Custom',
-];
-
-const MEAL_ORDER: Record<string, number> = {
-  breakfast: 1,
-  brunch: 2,
-  lunch: 3,
-  snack: 4,
-  'late snack': 4,
-  dinner: 5,
-  supper: 5,
-  prep: 6,
-  'meal prep': 6,
-};
+function getSlotBadgeClasses(mealType: string): string {
+  const tone = getMealSlotTone(mealType);
+  if (tone === 'night') return 'bg-[#EEF2FF] text-[#4F46E5]';
+  if (tone === 'prep') return 'bg-[#E6F8F3] text-[#00BA88]';
+  return 'bg-[#FEF3C7] text-[#B45309]';
+}
 
 function getTodayIso(): string {
   const d = new Date();
@@ -92,16 +95,6 @@ function getMondayOfWeek(baseDate: Date): Date {
   return d;
 }
 
-function formatMealSlotLabel(raw: string): string {
-  const lower = (raw || '').trim().toLowerCase();
-  if (!lower) return 'Meal';
-  return lower.charAt(0).toUpperCase() + lower.slice(1);
-}
-
-function getMealSortOrder(mealType: string): number {
-  return MEAL_ORDER[(mealType || '').trim().toLowerCase()] ?? 7;
-}
-
 function makeBatchUuid(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
@@ -123,6 +116,7 @@ interface LeftoverSchedulePickerProps {
   existingKeys?: Set<string>;
   heading: string;
   icon: 'repeat' | 'copy';
+  scheduleMode: MealScheduleMode;
 }
 
 function LeftoverSchedulePicker({
@@ -135,15 +129,19 @@ function LeftoverSchedulePicker({
   existingKeys,
   heading,
   icon,
+  scheduleMode,
 }: LeftoverSchedulePickerProps) {
   const cleanMain = mainSlot.trim().toLowerCase();
+  const slotOptions = getLeftoverSlotOptions(scheduleMode);
   const normalized = normalizeLeftoverSelections(selectedKeys, cleanMain).filter(
     ({ dayOffset, slot }) => !existingKeys?.has(makeLeftoverKey(dayOffset, slot))
   );
   const selectedSet = new Set(normalized.map((s) => makeLeftoverKey(s.dayOffset, s.slot)));
 
-  const restOfDayKeys = getRestOfDayLeftoverKeys(cleanMain).filter((k) => !existingKeys?.has(k));
-  const nextDayLunchSupperKeys = [makeLeftoverKey(1, 'lunch'), makeLeftoverKey(1, 'supper')].filter(
+  const restOfDayKeys = getRestOfDayLeftoverKeys(cleanMain, scheduleMode).filter(
+    (k) => !existingKeys?.has(k)
+  );
+  const nextCycleKeys = getNextCycleLeftoverKeys(scheduleMode).filter(
     (k) => !existingKeys?.has(k)
   );
 
@@ -211,20 +209,20 @@ function LeftoverSchedulePicker({
                 : 'bg-white text-[#555A64] border border-black/[0.06] hover:border-black/15'
             }`}
           >
-            + Rest of same day
+            {scheduleMode === 'night' ? '+ Rest of same shift' : '+ Rest of same day'}
           </button>
         )}
-        {nextDayLunchSupperKeys.length > 0 && (
+        {nextCycleKeys.length > 0 && (
           <button
             type="button"
-            onClick={() => toggleGroup(nextDayLunchSupperKeys)}
+            onClick={() => toggleGroup(nextCycleKeys)}
             className={`px-2.5 py-1 rounded-full text-[10px] font-bold transition-all ${
-              nextDayLunchSupperKeys.every((k) => selectedSet.has(k))
+              nextCycleKeys.every((k) => selectedSet.has(k))
                 ? 'bg-[#181A1D] text-white'
                 : 'bg-white text-[#555A64] border border-black/[0.06] hover:border-black/15'
             }`}
           >
-            + Next day Lunch & Supper
+            {scheduleMode === 'night' ? '+ Next shift (Pre & Mid)' : '+ Next day Lunch & Supper'}
           </button>
         )}
       </div>
@@ -238,7 +236,18 @@ function LeftoverSchedulePicker({
             month: 'short',
             day: 'numeric',
           });
-          const dayPrefix = offset === 0 ? 'Same day' : offset === 1 ? 'Next day' : `+${offset} days`;
+          const dayPrefix =
+            scheduleMode === 'night'
+              ? offset === 0
+                ? 'Same shift'
+                : offset === 1
+                  ? 'Next shift'
+                  : `+${offset} shifts`
+              : offset === 0
+                ? 'Same day'
+                : offset === 1
+                  ? 'Next day'
+                  : `+${offset} days`;
 
           return (
             <div key={offset} className="space-y-1">
@@ -249,7 +258,7 @@ function LeftoverSchedulePicker({
               </div>
 
               <div className="flex flex-wrap gap-1.5">
-                {LEFTOVER_SLOT_OPTIONS.map((slotOpt) => {
+                {slotOptions.map((slotOpt) => {
                   const key = makeLeftoverKey(offset, slotOpt.value);
                   const isPrimary = offset === 0 && slotOpt.value === cleanMain;
                   const isAlreadyOnPlan = Boolean(existingKeys?.has(key));
@@ -345,16 +354,23 @@ export function MealPlannerModule() {
   const [viewMode, setViewMode] = useState<ViewMode>('timetable');
   const [weekOffset, setWeekOffset] = useState(0);
   const [durationFilter, setDurationFilter] = useState<DurationFilter>('week');
+  const [scheduleModeBySpace, setScheduleModeBySpace] = useState<Record<string, MealScheduleMode>>(() => {
+    const initial: Record<string, MealScheduleMode> = {};
+    const stored = readStoredScheduleMode(activeSpaceId);
+    if (stored) initial[activeSpaceId] = stored;
+    return initial;
+  });
 
   const [showAddSheet, setShowAddSheet] = useState(false);
+  const [addSheetMode, setAddSheetMode] = useState<AddSheetMode>('fill-day');
   const [showScanModal, setShowScanModal] = useState(false);
   const [pickerSpaceId, setPickerSpaceId] = useState('');
   const [addError, setAddError] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  // Add meal form state
+  // Add meal form state (Single meal)
   const [planDate, setPlanDate] = useState<string>(todayIso);
-  const [mealTypeChoice, setMealTypeChoice] = useState('Supper');
+  const [mealTypeChoice, setMealTypeChoice] = useState('supper');
   const [customMealType, setCustomMealType] = useState('');
   const [title, setTitle] = useState('');
   const [notes, setNotes] = useState('');
@@ -362,6 +378,11 @@ export function MealPlannerModule() {
   const [isLeftoverNew, setIsLeftoverNew] = useState(false);
   const [leftoverKeys, setLeftoverKeys] = useState<string[]>([]);
   const [leftoverVisibleDays, setLeftoverVisibleDays] = useState<number>(3);
+
+  // Fill Day / Fill Shift form state
+  const [fillSlotValues, setFillSlotValues] = useState<Record<string, string>>({});
+  const [fillSlotLeftovers, setFillSlotLeftovers] = useState<Record<string, boolean>>({});
+  const [fillCookingPlan, setFillCookingPlan] = useState('');
 
   // Edit meal state
   const [editingMeal, setEditingMeal] = useState<MealPlan | null>(null);
@@ -387,6 +408,25 @@ export function MealPlannerModule() {
       }),
     [mealPlans, activeSpaceId]
   );
+
+  const scheduleMode: MealScheduleMode = useMemo(() => {
+    const explicit = scheduleModeBySpace[activeSpaceId];
+    if (explicit) return explicit;
+    const stored = readStoredScheduleMode(activeSpaceId);
+    if (stored) return stored;
+    if (filteredMealsBySpace.some((m) => isNightShiftSlot(m.meal_type))) {
+      return 'night';
+    }
+    return 'day';
+  }, [scheduleModeBySpace, activeSpaceId, filteredMealsBySpace]);
+
+  const handleSetScheduleMode = (nextMode: MealScheduleMode) => {
+    setScheduleModeBySpace((prev) => ({ ...prev, [activeSpaceId]: nextMode }));
+    writeStoredScheduleMode(activeSpaceId, nextMode);
+  };
+
+  const presetSlots = useMemo(() => getPresetSlotsForMode(scheduleMode), [scheduleMode]);
+  const fillDayTemplates = useMemo(() => FILL_DAY_TEMPLATES[scheduleMode], [scheduleMode]);
 
   // Recent distinct dish names for 1-tap reuse
   const recentDishNames = useMemo(() => {
@@ -441,11 +481,15 @@ export function MealPlannerModule() {
       map.set(m.plan_date, list);
     }
     for (const [key, list] of map.entries()) {
-      list.sort((a, b) => getMealSortOrder(a.meal_type) - getMealSortOrder(b.meal_type));
+      list.sort(
+        (a, b) =>
+          getMealSlotSortOrder(a.meal_type, scheduleMode) -
+          getMealSlotSortOrder(b.meal_type, scheduleMode)
+      );
       map.set(key, list);
     }
     return map;
-  }, [filteredMealsBySpace]);
+  }, [filteredMealsBySpace, scheduleMode]);
 
   const weekMealCount = useMemo(
     () => weekDays.reduce((acc, day) => acc + (mealsByDate.get(day.iso)?.length || 0), 0),
@@ -480,12 +524,15 @@ export function MealPlannerModule() {
       .sort((a, b) => {
         const diff = parseLocalDate(a.plan_date).getTime() - parseLocalDate(b.plan_date).getTime();
         if (diff !== 0) return diff;
-        return getMealSortOrder(a.meal_type) - getMealSortOrder(b.meal_type);
+        return (
+          getMealSlotSortOrder(a.meal_type, scheduleMode) -
+          getMealSlotSortOrder(b.meal_type, scheduleMode)
+        );
       });
-  }, [filteredMealsBySpace, durationFilter, todayIso]);
+  }, [filteredMealsBySpace, durationFilter, todayIso, scheduleMode]);
 
   const activeNewMainSlot =
-    mealTypeChoice === 'Custom' && customMealType.trim()
+    mealTypeChoice === 'custom' && customMealType.trim()
       ? customMealType.trim().toLowerCase()
       : mealTypeChoice.trim().toLowerCase();
 
@@ -525,9 +572,19 @@ export function MealPlannerModule() {
     [editIsEatingOut, editLeftoverKeys, editMealType, editExistingLeftoverKeys]
   );
 
-  const handleOpenAddSheet = (prefillDate?: string, prefillSlot?: string) => {
+  const resetFillDayFields = () => {
+    setFillSlotValues({});
+    setFillSlotLeftovers({});
+    setFillCookingPlan('');
+  };
+
+  const handleOpenAddSheet = (
+    prefillDate?: string,
+    prefillSlot?: string,
+    initialMode: AddSheetMode = 'single'
+  ) => {
     setPlanDate(prefillDate || todayIso);
-    setMealTypeChoice(prefillSlot || 'Supper');
+    setMealTypeChoice((prefillSlot || getDefaultSlotForMode(scheduleMode)).toLowerCase());
     setCustomMealType('');
     setTitle('');
     setNotes('');
@@ -535,9 +592,60 @@ export function MealPlannerModule() {
     setIsLeftoverNew(false);
     setLeftoverKeys([]);
     setLeftoverVisibleDays(3);
+    resetFillDayFields();
+    setAddSheetMode(initialMode);
     setPickerSpaceId('');
     setAddError(null);
     setShowAddSheet(true);
+  };
+
+  const handleFillDaySubmit = (advanceNextDay: boolean) => {
+    const effectiveSpaceId = activeSpaceId !== 'all' ? activeSpaceId : pickerSpaceId;
+    if (!effectiveSpaceId) {
+      setAddError('Pick a space first.');
+      return;
+    }
+
+    const rows = buildFillDayMealRows({
+      spaceId: effectiveSpaceId,
+      planDate,
+      mode: scheduleMode,
+      entries: fillDayTemplates.map((tpl) => ({
+        slot: tpl.slot,
+        title: fillSlotValues[tpl.slot] || '',
+        isLeftover: Boolean(fillSlotLeftovers[tpl.slot]),
+      })),
+      cookingPlan: fillCookingPlan,
+    });
+
+    if (rows.length === 0) {
+      setAddError('Fill at least one meal slot first.');
+      return;
+    }
+
+    const res = rows.length > 1 ? addMealPlans(rows) : addMealPlan(rows[0]);
+    if (!res.success) {
+      setAddError(res.message || 'Could not save meals.');
+      return;
+    }
+
+    const savedDayName = parseLocalDate(planDate).toLocaleDateString('en-US', { weekday: 'long' });
+    setAddError(null);
+
+    if (advanceNextDay) {
+      const nextIso = addDaysIso(planDate, 1);
+      const nextDayName = parseLocalDate(nextIso).toLocaleDateString('en-US', { weekday: 'long' });
+      setPlanDate(nextIso);
+      resetFillDayFields();
+      showToast(
+        `Saved ${savedDayName} (${rows.length} ${rows.length === 1 ? 'meal' : 'meals'}). Ready for ${nextDayName}.`
+      );
+    } else {
+      showToast(
+        `Saved ${savedDayName} (${rows.length} ${rows.length === 1 ? 'meal' : 'meals'})`
+      );
+      setShowAddSheet(false);
+    }
   };
 
   const handleOpenEditMeal = (m: MealPlan) => {
@@ -719,7 +827,8 @@ export function MealPlannerModule() {
           const entries = dayMeals
             .map((m) => {
               const tag = m.is_eating_out ? ' [Going out]' : m.is_leftover ? ' (leftover)' : '';
-              return `  - ${formatMealSlotLabel(m.meal_type)}: ${m.title}${tag}`;
+              const noteSuffix = m.notes ? `\n    Plan: ${m.notes}` : '';
+              return `  - ${formatMealSlotLabel(m.meal_type)}: ${m.title}${tag}${noteSuffix}`;
             })
             .join('\n');
           return `*${day.dayName} (${day.shortDate})*\n${entries}`;
@@ -826,7 +935,7 @@ export function MealPlannerModule() {
 
           <button
             type="button"
-            onClick={() => handleOpenAddSheet()}
+            onClick={() => handleOpenAddSheet(undefined, undefined, 'fill-day')}
             disabled={spaces.length === 0}
             className="flex items-center gap-1 px-3.5 py-2 rounded-full bg-[#181A1D] text-white text-xs font-bold whitespace-nowrap shadow-soft active:scale-95 transition-transform disabled:opacity-50 disabled:pointer-events-none"
           >
@@ -834,6 +943,46 @@ export function MealPlannerModule() {
             <span>Plan</span>
           </button>
         </div>
+      </div>
+
+      {/* Routine Switcher: Day Schedule vs Night Shift */}
+      <div className="flex items-center justify-between gap-2 bg-white rounded-[20px] px-3 py-2 shadow-card border border-black/[0.02]">
+        <div className="flex items-center bg-[#F4F6F8] p-0.5 rounded-full">
+          <button
+            type="button"
+            onClick={() => handleSetScheduleMode('day')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold transition-all ${
+              scheduleMode === 'day'
+                ? 'bg-white text-[#111315] shadow-xs'
+                : 'text-[#7E8695] hover:text-[#111315]'
+            }`}
+          >
+            <Sun className="w-3.5 h-3.5 text-[#D97706]" />
+            <span>Day</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleSetScheduleMode('night')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold transition-all ${
+              scheduleMode === 'night'
+                ? 'bg-[#181A1D] text-white shadow-xs'
+                : 'text-[#7E8695] hover:text-[#111315]'
+            }`}
+          >
+            <Moon className="w-3.5 h-3.5 text-[#818CF8]" />
+            <span>Night Shift</span>
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => handleOpenAddSheet(todayIso, undefined, 'fill-day')}
+          disabled={spaces.length === 0}
+          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#E6F8F3] text-[#00BA88] text-[11px] font-extrabold hover:bg-[#d6f5ec] active:scale-95 transition-all disabled:opacity-40 whitespace-nowrap"
+        >
+          <Layers className="w-3 h-3 stroke-[2.4]" />
+          <span>{scheduleMode === 'night' ? 'Fill Shift' : 'Fill Day'}</span>
+        </button>
       </div>
 
       {toastMessage && (
@@ -919,26 +1068,38 @@ export function MealPlannerModule() {
                       )}
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => handleOpenAddSheet(day.iso)}
-                      disabled={spaces.length === 0}
-                      className="w-7 h-7 rounded-full bg-[#F4F6F8] text-[#555A64] hover:bg-[#181A1D] hover:text-white flex items-center justify-center active:scale-90 transition-colors disabled:opacity-40"
-                      title={`Add meal for ${day.dayName}`}
-                      aria-label={`Add meal for ${day.dayName}`}
-                    >
-                      <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                    </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenAddSheet(day.iso, undefined, 'fill-day')}
+                        disabled={spaces.length === 0}
+                        className="px-2.5 py-1 rounded-full bg-[#F4F6F8] text-[#555A64] hover:bg-[#E6F8F3] hover:text-[#00BA88] text-[10px] font-bold active:scale-95 transition-colors disabled:opacity-40 whitespace-nowrap"
+                      >
+                        {scheduleMode === 'night' ? 'Fill shift' : 'Fill day'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenAddSheet(day.iso, undefined, 'single')}
+                        disabled={spaces.length === 0}
+                        className="w-7 h-7 rounded-full bg-[#F4F6F8] text-[#555A64] hover:bg-[#181A1D] hover:text-white flex items-center justify-center active:scale-90 transition-colors disabled:opacity-40"
+                        title={`Add single meal for ${day.dayName}`}
+                        aria-label={`Add single meal for ${day.dayName}`}
+                      >
+                        <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                      </button>
+                    </div>
                   </div>
 
                   {dayMeals.length === 0 ? (
                     <button
                       type="button"
-                      onClick={() => handleOpenAddSheet(day.iso)}
+                      onClick={() => handleOpenAddSheet(day.iso, undefined, 'fill-day')}
                       disabled={spaces.length === 0}
-                      className="w-full text-left py-2 px-3 rounded-2xl bg-[#F9FAFB] text-[11px] text-[#A3AAB8] font-semibold hover:bg-[#F4F6F8] transition-colors"
+                      className="w-full text-left py-2.5 px-3 rounded-2xl bg-[#F9FAFB] text-[11px] text-[#A3AAB8] font-semibold hover:bg-[#F4F6F8] transition-colors"
                     >
-                      No meals yet. Tap to add brunch, lunch, or supper.
+                      {scheduleMode === 'night'
+                        ? 'No shift meals yet. Tap to fill Pre-Shift, Mid-Shift & Post-Shift.'
+                        : 'No meals yet. Tap to fill Morning, Midday Buffer & Evening.'}
                     </button>
                   ) : (
                     <div className="space-y-1.5">
@@ -950,7 +1111,9 @@ export function MealPlannerModule() {
                         >
                           <div className="min-w-0 flex-1 space-y-1">
                             <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="text-[9px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#FEF3C7] text-[#B45309]">
+                              <span
+                                className={`text-[9px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full ${getSlotBadgeClasses(meal.meal_type)}`}
+                              >
                                 {formatMealSlotLabel(meal.meal_type)}
                               </span>
                               {meal.is_leftover && (
@@ -976,7 +1139,7 @@ export function MealPlannerModule() {
                             </p>
 
                             {meal.notes && (
-                              <p className="text-[11px] text-[#7E8695] truncate">
+                              <p className="text-[11px] text-[#7E8695] leading-snug break-words line-clamp-3">
                                 {meal.notes}
                               </p>
                             )}
@@ -1061,7 +1224,9 @@ export function MealPlannerModule() {
                         className="space-y-1 min-w-0 flex-1 cursor-pointer hover:opacity-85 transition-opacity"
                       >
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="text-[9px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#FEF3C7] text-[#B45309]">
+                          <span
+                            className={`text-[9px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full ${getSlotBadgeClasses(meal.meal_type)}`}
+                          >
                             {formatMealSlotLabel(meal.meal_type)}
                           </span>
                           {meal.is_leftover && (
@@ -1134,15 +1299,89 @@ export function MealPlannerModule() {
           <div className="relative bg-white rounded-[32px] p-5 sm:p-6 max-w-md w-full mx-auto shadow-2xl space-y-4 max-h-[85dvh] overflow-y-auto overscroll-contain my-auto sm:my-0">
             <div className="w-12 h-1.5 rounded-full bg-[#EAECEF] mx-auto -mt-2 mb-1" />
 
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-extrabold text-[#111315]">Plan a Meal</h3>
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h3 className="text-base font-extrabold text-[#111315]">
+                  {addSheetMode === 'fill-day'
+                    ? scheduleMode === 'night'
+                      ? 'Fill Night Shift'
+                      : 'Fill Day Timetable'
+                    : 'Plan a Meal'}
+                </h3>
+                <p className="text-[11px] text-[#7E8695]">
+                  {addSheetMode === 'fill-day'
+                    ? 'Fill all slots for a day at once, then jump straight to the next day.'
+                    : 'Add one meal slot and optionally carry leftovers over.'}
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setShowAddSheet(false)}
-                className="p-1.5 rounded-full text-[#7E8695] hover:bg-[#F4F6F8]"
+                className="p-1.5 rounded-full text-[#7E8695] hover:bg-[#F4F6F8] shrink-0"
                 aria-label="Close"
               >
                 <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Mode Switcher: Fill Day vs Single Meal + Day/Night toggle */}
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center bg-[#F4F6F8] p-0.5 rounded-full">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAddSheetMode('fill-day');
+                    setAddError(null);
+                  }}
+                  className={`px-3 py-1.5 rounded-full text-[11px] font-bold transition-all ${
+                    addSheetMode === 'fill-day'
+                      ? 'bg-white text-[#111315] shadow-xs'
+                      : 'text-[#7E8695] hover:text-[#111315]'
+                  }`}
+                >
+                  {scheduleMode === 'night' ? 'Fill Shift' : 'Fill Day'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAddSheetMode('single');
+                    setAddError(null);
+                  }}
+                  className={`px-3 py-1.5 rounded-full text-[11px] font-bold transition-all ${
+                    addSheetMode === 'single'
+                      ? 'bg-white text-[#111315] shadow-xs'
+                      : 'text-[#7E8695] hover:text-[#111315]'
+                  }`}
+                >
+                  Single Meal
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const next: MealScheduleMode = scheduleMode === 'night' ? 'day' : 'night';
+                  handleSetScheduleMode(next);
+                  setMealTypeChoice(getDefaultSlotForMode(next));
+                }}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold transition-colors ${
+                  scheduleMode === 'night'
+                    ? 'bg-[#EEF2FF] text-[#4F46E5]'
+                    : 'bg-[#FEF3C7] text-[#B45309]'
+                }`}
+                title="Switch between Day and Night Shift slots"
+              >
+                {scheduleMode === 'night' ? (
+                  <>
+                    <Moon className="w-3 h-3" />
+                    <span>Night Shift</span>
+                  </>
+                ) : (
+                  <>
+                    <Sun className="w-3 h-3" />
+                    <span>Day</span>
+                  </>
+                )}
               </button>
             </div>
 
@@ -1152,6 +1391,141 @@ export function MealPlannerModule() {
               </div>
             )}
 
+            {addSheetMode === 'fill-day' ? (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  handleFillDaySubmit(false);
+                }}
+                className="space-y-3.5"
+              >
+                {activeSpaceId === 'all' && (
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Space</label>
+                    <select
+                      value={pickerSpaceId}
+                      onChange={(e) => setPickerSpaceId(e.target.value)}
+                      className="w-full bg-[#F4F6F8] rounded-2xl px-4 py-2.5 text-xs text-[#111315] focus:outline-none"
+                      required
+                    >
+                      <option value="" disabled>Select a space...</option>
+                      {spaces.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name} ({s.space_type})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-[11px] font-bold text-[#7E8695]">
+                      {scheduleMode === 'night' ? 'Shift Date' : 'Date'}
+                    </label>
+                    <span className="text-[11px] font-extrabold text-[#00BA88]">
+                      {parseLocalDate(planDate).toLocaleDateString('en-US', {
+                        weekday: 'long',
+                        month: 'short',
+                        day: 'numeric',
+                      })}
+                    </span>
+                  </div>
+                  <input
+                    type="date"
+                    value={planDate}
+                    onChange={(e) => setPlanDate(e.target.value)}
+                    className="w-full bg-[#F4F6F8] rounded-2xl px-3.5 py-2.5 text-xs text-[#111315] focus:outline-none"
+                    required
+                  />
+                </div>
+
+                {/* Slot rows for the full day/shift */}
+                <div className="space-y-2.5">
+                  {fillDayTemplates.map((tpl) => {
+                    const val = fillSlotValues[tpl.slot] || '';
+                    const isLo = Boolean(fillSlotLeftovers[tpl.slot]);
+                    return (
+                      <div
+                        key={tpl.slot}
+                        className="bg-[#F9FAFB] rounded-2xl p-3 space-y-1.5 border border-black/[0.03]"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <span className="text-[11px] font-extrabold text-[#111315]">
+                              {tpl.label}
+                            </span>
+                            <span className="text-[10px] text-[#7E8695] ml-1.5">
+                              {tpl.helper}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setFillSlotLeftovers((prev) => ({
+                                ...prev,
+                                [tpl.slot]: !prev[tpl.slot],
+                              }))
+                            }
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold transition-all shrink-0 inline-flex items-center gap-0.5 ${
+                              isLo
+                                ? 'bg-[#E6F8F3] text-[#00BA88] border border-[#00BA88]/40'
+                                : 'bg-white text-[#7E8695] border border-black/[0.06] hover:text-[#111315]'
+                            }`}
+                            aria-pressed={isLo}
+                          >
+                            <Repeat className="w-2.5 h-2.5" />
+                            <span>Leftover</span>
+                          </button>
+                        </div>
+
+                        <input
+                          type="text"
+                          placeholder={tpl.placeholder}
+                          value={val}
+                          onChange={(e) =>
+                            setFillSlotValues((prev) => ({
+                              ...prev,
+                              [tpl.slot]: e.target.value,
+                            }))
+                          }
+                          className="w-full bg-white rounded-xl px-3.5 py-2.5 text-xs text-[#111315] placeholder-[#A3AAB8] border border-black/[0.04] focus:outline-none focus:border-[#00BA88]/50"
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-[#7E8695] mb-1">
+                    Cooking &amp; Leftover Plan (optional)
+                  </label>
+                  <textarea
+                    rows={2}
+                    placeholder="e.g. Cook enough kamande + waru for tonight and tomorrow."
+                    value={fillCookingPlan}
+                    onChange={(e) => setFillCookingPlan(e.target.value)}
+                    className="w-full bg-[#F4F6F8] rounded-2xl px-4 py-2.5 text-xs text-[#111315] placeholder-[#A3AAB8] focus:outline-none"
+                  />
+                </div>
+
+                <div className="flex gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => handleFillDaySubmit(true)}
+                    className="flex-1 py-3.5 rounded-full bg-[#181A1D] text-white text-xs font-bold active:scale-[0.98] transition-transform shadow-lg"
+                  >
+                    {scheduleMode === 'night' ? 'Save & Next Shift' : 'Save & Next Day'}
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-4 py-3.5 rounded-full bg-[#E6F8F3] text-[#00BA88] hover:bg-[#d6f5ec] text-xs font-extrabold active:scale-[0.98] transition-all whitespace-nowrap"
+                  >
+                    Save &amp; Done
+                  </button>
+                </div>
+              </form>
+            ) : (
             <form onSubmit={handleAddSubmit} className="space-y-3.5">
               {activeSpaceId === 'all' && (
                 <div>
@@ -1249,31 +1623,48 @@ export function MealPlannerModule() {
 
               {/* Meal Slot Pills */}
               <div>
-                <label className="block text-[11px] font-bold text-[#7E8695] mb-1.5">Meal Slot</label>
+                <label className="block text-[11px] font-bold text-[#7E8695] mb-1.5">
+                  {scheduleMode === 'night' ? 'Shift Meal Slot' : 'Meal Slot'}
+                </label>
                 <div className="flex flex-wrap gap-1.5">
-                  {PRESET_MEAL_TYPES.map((slot) => (
+                  {presetSlots.map((slot) => (
                     <button
-                      key={slot}
+                      key={slot.value}
                       type="button"
-                      onClick={() => setMealTypeChoice(slot)}
+                      onClick={() => setMealTypeChoice(slot.value)}
                       className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all ${
-                        mealTypeChoice === slot
+                        mealTypeChoice === slot.value
                           ? 'bg-[#181A1D] text-white shadow-xs'
                           : 'bg-[#F4F6F8] text-[#555A64] hover:text-[#111315]'
                       }`}
                     >
-                      {slot}
+                      {slot.label}
                     </button>
                   ))}
+                  <button
+                    type="button"
+                    onClick={() => setMealTypeChoice('custom')}
+                    className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all ${
+                      mealTypeChoice === 'custom'
+                        ? 'bg-[#181A1D] text-white shadow-xs'
+                        : 'bg-[#F4F6F8] text-[#555A64] hover:text-[#111315]'
+                    }`}
+                  >
+                    Custom
+                  </button>
                 </div>
               </div>
 
-              {mealTypeChoice === 'Custom' && (
+              {mealTypeChoice === 'custom' && (
                 <div>
                   <label className="block text-[11px] font-bold text-[#7E8695] mb-1">Custom Slot Name</label>
                   <input
                     type="text"
-                    placeholder="e.g. Evening Tea or Post-Gym"
+                    placeholder={
+                      scheduleMode === 'night'
+                        ? 'e.g. 3 AM Tea or Pre-Sleep Snack'
+                        : 'e.g. Evening Tea or Post-Gym'
+                    }
                     value={customMealType}
                     onChange={(e) => setCustomMealType(e.target.value)}
                     maxLength={40}
@@ -1295,6 +1686,7 @@ export function MealPlannerModule() {
                     onAddDay={() => setLeftoverVisibleDays((d) => Math.min(7, d + 1))}
                     heading="Also eat leftovers at..."
                     icon="repeat"
+                    scheduleMode={scheduleMode}
                   />
 
                   {normalizedNewLeftovers.length === 0 && (
@@ -1313,11 +1705,11 @@ export function MealPlannerModule() {
 
               <div>
                 <label className="block text-[11px] font-bold text-[#7E8695] mb-1">
-                  Ingredients / Notes (optional)
+                  Cooking &amp; Leftover Plan / Notes (optional)
                 </label>
                 <textarea
                   rows={2}
-                  placeholder="e.g. Buy liver, sukuma, tomatoes"
+                  placeholder="e.g. Cook enough kamande + waru for tonight and tomorrow"
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   className="w-full bg-[#F4F6F8] rounded-2xl px-4 py-2.5 text-xs text-[#111315] placeholder-[#A3AAB8] focus:outline-none"
@@ -1333,6 +1725,7 @@ export function MealPlannerModule() {
                   : 'Save Meal'}
               </button>
             </form>
+            )}
           </div>
         </div>
       )}
@@ -1450,6 +1843,7 @@ export function MealPlannerModule() {
                     existingKeys={editExistingLeftoverKeys}
                     heading="Add leftovers to other slots"
                     icon="copy"
+                    scheduleMode={scheduleMode}
                   />
 
                   {normalizedEditLeftovers.length > 0 && (

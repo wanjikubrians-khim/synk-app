@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildLeftoverMealRows,
+  getLeftoverSlotOptions,
+  getNextCycleLeftoverKeys,
   getRestOfDayLeftoverKeys,
   makeLeftoverKey,
   normalizeLeftoverSelections,
@@ -73,5 +75,21 @@ describe('meal-leftovers helpers', () => {
     expect(getRestOfDayLeftoverKeys('prep')).toEqual(['0:lunch', '0:supper']);
     expect(getRestOfDayLeftoverKeys('lunch')).toEqual(['0:supper']);
     expect(getRestOfDayLeftoverKeys('supper')).toEqual([]);
+  });
+
+  it('supports night-shift leftover slots and quick cycle helpers', () => {
+    expect(getLeftoverSlotOptions('night').map((o) => o.value)).toEqual([
+      'pre-shift',
+      'mid-shift',
+      'night buffer',
+      'post-shift',
+      'wake-up',
+    ]);
+    expect(getRestOfDayLeftoverKeys('pre-shift', 'night')).toEqual([
+      '0:mid-shift',
+      '0:post-shift',
+    ]);
+    expect(getRestOfDayLeftoverKeys('mid-shift', 'night')).toEqual(['0:post-shift']);
+    expect(getNextCycleLeftoverKeys('night')).toEqual(['1:pre-shift', '1:mid-shift']);
   });
 });
