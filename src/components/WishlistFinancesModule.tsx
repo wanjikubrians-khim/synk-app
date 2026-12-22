@@ -5,6 +5,7 @@ import { useSynk } from '@/lib/store';
 import { WishlistItem, GoalFrequency, Commitment } from '@/types';
 import { PiggyBank, Plus, CheckCircle2, ExternalLink, Calendar, Edit3, Trash2, X } from 'lucide-react';
 import { BudgetPlannerModule } from './BudgetPlannerModule';
+import { LifeVisionModule } from './LifeVisionModule';
 import { getHiddenPagesForSpace } from '@/lib/space-pages';
 
 interface WishlistFinancesModuleProps {
@@ -45,12 +46,20 @@ export function WishlistFinancesModule({
   onOpenCommitment,
 }: WishlistFinancesModuleProps = {}) {
   const { wishlistItems, budgetPlans, activeSpaceId, spaces, addWishlistItem, updateWishlistItem, deleteWishlistItem, contributeToWishlist } = useSynk();
-  const [financeModeChoice, setFinanceMode] = useState<'goals' | 'budget'>(initialBudgetId ? 'budget' : 'goals');
+  const [financeModeChoice, setFinanceMode] = useState<'goals' | 'vision' | 'budget'>(
+    initialBudgetId ? 'budget' : 'goals'
+  );
   const hiddenPages = getHiddenPagesForSpace(spaces, activeSpaceId);
   const goalsHidden = hiddenPages.has('goals');
   const budgetHidden = hiddenPages.has('budget');
-  const financeMode: 'goals' | 'budget' =
-    goalsHidden && !budgetHidden ? 'budget' : budgetHidden ? 'goals' : financeModeChoice;
+  const financeMode: 'goals' | 'vision' | 'budget' =
+    financeModeChoice === 'vision'
+      ? 'vision'
+      : goalsHidden && !budgetHidden
+        ? 'budget'
+        : budgetHidden
+          ? 'goals'
+          : financeModeChoice;
   const showFinanceSwitcher = !goalsHidden && !budgetHidden;
   const [prevInitialBudgetId, setPrevInitialBudgetId] = useState<string | null>(initialBudgetId || null);
 
@@ -285,30 +294,41 @@ export function WishlistFinancesModule({
 
   return (
     <div className="space-y-4">
-      {/* Top Mode Switcher: Savings Goals vs Budget Plan */}
+      {/* Top Mode Switcher: Savings Goals | Life Vision | Budget Plan */}
       {showFinanceSwitcher && (
-      <div className="bg-[#EAECEF]/80 p-1 rounded-full grid grid-cols-2 gap-1">
+      <div className="bg-[#EAECEF]/80 p-1 rounded-full grid grid-cols-3 gap-1">
         <button
           type="button"
           onClick={() => setFinanceMode('goals')}
-          className={`py-2 px-3 rounded-full text-xs font-bold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap ${
+          className={`py-2 px-2.5 rounded-full text-xs font-bold transition-all flex items-center justify-center gap-1 whitespace-nowrap ${
             financeMode === 'goals'
               ? 'bg-white text-[#111315] shadow-xs'
               : 'text-[#7E8695] hover:text-[#111315]'
           }`}
         >
-          <span>Savings Goals</span>
+          <span>Savings</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setFinanceMode('vision')}
+          className={`py-2 px-2.5 rounded-full text-xs font-bold transition-all flex items-center justify-center gap-1 whitespace-nowrap ${
+            financeMode === 'vision'
+              ? 'bg-white text-[#111315] shadow-xs'
+              : 'text-[#7E8695] hover:text-[#111315]'
+          }`}
+        >
+          <span>Life Vision</span>
         </button>
         <button
           type="button"
           onClick={() => setFinanceMode('budget')}
-          className={`py-2 px-3 rounded-full text-xs font-bold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap ${
+          className={`py-2 px-2.5 rounded-full text-xs font-bold transition-all flex items-center justify-center gap-1 whitespace-nowrap ${
             financeMode === 'budget'
               ? 'bg-white text-[#111315] shadow-xs'
               : 'text-[#7E8695] hover:text-[#111315]'
           }`}
         >
-          <span>Budget Plan</span>
+          <span>Budget</span>
           {budgetCount > 0 && (
             <span
               className={`text-[10px] px-1.5 py-0.2 rounded-full ${
@@ -323,6 +343,7 @@ export function WishlistFinancesModule({
       )}
 
       {/* Top Header & Shared Currency Selector */}
+      {financeMode !== 'vision' && (
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">
           <h2 className="text-base font-extrabold text-[#111315] tracking-tight">
@@ -361,8 +382,11 @@ export function WishlistFinancesModule({
           )}
         </div>
       </div>
+      )}
 
-      {financeMode === 'budget' ? (
+      {financeMode === 'vision' ? (
+        <LifeVisionModule />
+      ) : financeMode === 'budget' ? (
         <BudgetPlannerModule
           currency={currency}
           formatMoney={formatMoney}
